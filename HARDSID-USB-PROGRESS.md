@@ -106,6 +106,20 @@ direction of and with testing by the repository owner.
 - The owner's quick tests of x64sc, x128 and vsid: the support works, and
   settings changed mid-run apply as they should.
 
+### 2026-11-18 (late): macOS distributions
+
+- Built `vice-arm64-gtk3-3.10-hardsid-unofficial-2026-11-18.dmg` and
+  `vice-arm64-sdl2-...` with VICE's own `make bindistzip` from the Homebrew
+  libraries (ad-hoc signed only, on purpose; `dist/`, not in git). They need
+  Apple Silicon and macOS 27 (the Homebrew libraries' minimum here). The
+  owner will build the Intel ones on an Intel Mac with macOS 26.
+- SDL2 didn't start: Homebrew's sdl2 is sdl2-compat, which loads SDL3 at
+  runtime, and VICE's bundle script didn't copy it. Fixed in the script.
+- GTK3 seemed not to start: a `Directory="inst/share/vice"` (relative, from
+  the development command line) had been saved in the owner's vicerc, so the
+  app found no ROMs and quit. Removed (backup kept). Not a bundle problem.
+- The owner: both GTK3 and SDL2 builds work on this Mac.
+
 ## Open questions
 
 - Windows: the latency default (40 ms) is to be confirmed by measurement there.
