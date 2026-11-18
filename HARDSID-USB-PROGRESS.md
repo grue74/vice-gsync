@@ -14,11 +14,11 @@ direction of and with testing by the repository owner.
 | 3. Design | Done: `HARDSID-USB-DESIGN.md` |
 | 4. Library | Done (`vice/src/lib/libhardsidusb`); 2.9 million checks in its standalone tests pass, against a simulated 4U |
 | 5. Engine | Done (`vice/src/sid/hardsidusb.c`); builds with no warnings (GTK3 and SDL2, macOS) |
-| 6. Build | Done for macOS (configure, Makefiles); Windows and Linux to build by the owner |
-| 7. UI and docs | GTK3 and SDL2 done; `vice.texi`, `NEWS`, udev rule, Zadig how-to still to do |
-| 8. Hardware tests | — |
-| 9. Review | — |
-| 10. Technical document | — |
+| 6. Build | Done for macOS; the Windows code compiles and links with MinGW-w64; Windows and Linux builds by the owner (`HARDSID-USB-TESTING.md`) |
+| 7. UI and docs | Done: GTK3, SDL2, `vice.texi`, `NEWS`, the library README, the udev rule, the Zadig how-to |
+| 8. Hardware tests | macOS and the 4U: done (see the technical document, 6.2). Windows and Linux: to do |
+| 9. Review | Done: two independent reviews (library; VICE side), ten findings fixed, regression tests for the library ones |
+| 10. Technical document | Done: `HARDSID-USB-TECHNICAL.md` |
 
 ## Log
 
@@ -65,8 +65,36 @@ direction of and with testing by the repository owner.
 - `hsusb-probe` (tools/) lists the 4U from the registry: endpoints 0x81,
   0x02, 0x83, 0x04 in that order, location 0-1.2.
 
+### 2026-11-18 (evening): on the 4U
+
+- Probe: status, and A4 on each socket (440 Hz, clean silence after).
+- The probe left a note droning when the unit's queue was full (a busy
+  flush taken for a failure): fixed, the probe always silences before it
+  closes.
+- vsid played a second and went silent: an empty `-config` file made VICE
+  show a modal warning, which stops the emulation; then the default audio
+  output (a headset) didn't take samples, which stops it too. The unit went
+  silent as designed. Tests now use a tagged config and the Scarlett as
+  VICE's output.
+- A new epoch every few hundred ms: writes a cycle before their heartbeat
+  (read-modify-write, alarms run ahead in `sid_store_chip()`) were taken for
+  a clock jump. Fixed (only a step back of more than 64 cycles counts).
+- Then: Commando 30 s clean; a digi tune under full CPU load clean at 20, 30
+  and 40 ms latency (default kept at 40 until Windows is measured); pause via
+  the monitor, warp, low-latency mode, x64sc and x128, quit: all as designed.
+  Pitch correction confirmed (register 7168 on PAL: 421.1 Hz).
+- The owner asked for favourite sockets per model: SidHardSIDUSBPrefer6581
+  and SidHardSIDUSBPrefer8580, ordered lists ("2 3").
+- Reviews: library (4 real findings: config re-sent reset the adapter; a
+  timeout lost a halt's silence; a BEGIN while playing didn't halt; the
+  conversion cost grew with the epoch) and VICE side (6: stale registers
+  on an engine switch, the GTK status timer without the main lock, the
+  engine accepted on machines it isn't for, the config followed only
+  through the sound system, leaked strings, configure on Windows). All
+  fixed; switching the engine mid-tune now plays at once (checked on the
+  4U).
+
 ## Open questions
 
-- Audio capture: iTerm2 needs the microphone permission, and that means restarting iTerm2.
-  Do it at a quiet point before the hardware tests (phase 8), with no workflow or push
-  running.
+- Windows: the latency default (40 ms) is to be confirmed by measurement there.
+- UPlay and Uno: no unit to test with.
