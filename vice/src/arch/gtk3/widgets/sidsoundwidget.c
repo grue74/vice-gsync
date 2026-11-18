@@ -46,22 +46,6 @@
  * $VICERES SidResid8580FilterCurve     all
  * $VICERES SidResidCombinedWaveformStrength     all
  *
- * These are related to HardSID USB
- * $VICERES SidHardSIDUSBDevice         x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBTiming         x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBLatency        x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBPitch          x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBPrefer6581     x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBPrefer8580     x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBSocketChip1    x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBSocketChip2    x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBSocketChip3    x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBSocketChip4    x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBSocket1        x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBSocket2        x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBSocket3        x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBSocket4        x64 x64sc xscpu64 x128 vsid
- *
  * These are related to USBSID
  * $VICERES SidUSBSIDReadMode           all
  * $VICERES SidUSBSIDAudioMode          all
@@ -93,10 +77,7 @@
 #include <gtk/gtk.h>
 #include <math.h>
 
-#include "hardsidusb.h"
-#include "lib.h"
 #include "machine.h"
-#include "mainlock.h"
 #include "mixerwidget.h"
 #include "resources.h"
 #include "sid.h"
@@ -339,15 +320,6 @@ static GtkWidget *us_diffsizes;
 static GtkWidget *us_buffsizes;
 #endif
 
-#ifdef HAVE_HARDSIDUSB
-/** \brief  HardSID USB options (sensitive with the engine selected) */
-static GtkWidget *hsusb_grid;
-/** \brief  HardSID USB status line */
-static GtkWidget *hsusb_status;
-/** \brief  Timer that refreshes the status line */
-static guint hsusb_status_timer;
-#endif
-
 #if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP)
 /** \brief  Number of extra SIDs widget */
 static GtkWidget *num_sids_widget;
@@ -473,12 +445,6 @@ static void engine_model_changed_callback(int engine, int model)
     gboolean is_fastsid = (engine == SID_ENGINE_FASTSID);
     gboolean is_resid = (engine == SID_ENGINE_RESID);
     gboolean is_residfp = (engine == SID_ENGINE_RESIDFP);
-
-#ifdef HAVE_HARDSIDUSB
-    if (hsusb_grid != NULL) {
-        gtk_widget_set_sensitive(hsusb_grid, engine == SID_ENGINE_HARDSIDUSB);
-    }
-#endif
 
     /* Show proper ReSID slider widgets
      *
@@ -717,209 +683,6 @@ static GtkWidget *create_us_buffsizes_widget(void)
     gtk_grid_attach(GTK_GRID(grid), label, 0, 0, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), group, 0, 1, 1, 1);
     gtk_widget_show_all(grid);
-    return grid;
-}
-#endif
-
-#ifdef HAVE_HARDSIDUSB
-/** \brief  Values of SidHardSIDUSBTiming */
-static const vice_gtk3_combo_entry_int_t hsusb_timings[] = {
-    { "Cycle exact",    HARDSIDUSB_TIMING_CYCLE_EXACT },
-    { "Low latency",    HARDSIDUSB_TIMING_LOW_LATENCY },
-    VICE_GTK3_COMBO_ENTRY_INT_LIST_END
-};
-
-/** \brief  Values of SidHardSIDUSBPitch */
-static const vice_gtk3_combo_entry_int_t hsusb_pitches[] = {
-    { "Corrected to the machine's clock",   HARDSIDUSB_PITCH_CORRECTED },
-    { "Raw (as written)",                   HARDSIDUSB_PITCH_RAW },
-    VICE_GTK3_COMBO_ENTRY_INT_LIST_END
-};
-
-/** \brief  Values of SidHardSIDUSBSocketChip<n> */
-static const vice_gtk3_combo_entry_int_t hsusb_chips[] = {
-    { "6581",           HARDSIDUSB_CHIP_6581 },
-    { "8580",           HARDSIDUSB_CHIP_8580 },
-    { "None",           HARDSIDUSB_CHIP_NONE },
-    VICE_GTK3_COMBO_ENTRY_INT_LIST_END
-};
-
-/** \brief  Values of SidHardSIDUSBSocket<n> */
-static const vice_gtk3_combo_entry_int_t hsusb_sockets[] = {
-    { "Auto (by model)",    HARDSIDUSB_SOCKET_AUTO },
-    { "Socket 1",           1 },
-    { "Socket 2",           2 },
-    { "Socket 3",           3 },
-    { "Socket 4",           4 },
-    { "Off",                HARDSIDUSB_SOCKET_OFF },
-    VICE_GTK3_COMBO_ENTRY_INT_LIST_END
-};
-
-/** \brief  Refresh the HardSID USB status line
- *
- * \param[in]   data    unused
- *
- * \return  G_SOURCE_CONTINUE
- */
-static gboolean hsusb_status_update(gpointer data)
-{
-    char text[256];
-
-    if (hsusb_status != NULL) {
-        /* the engine can be switched away on the VICE thread (a snapshot,
-           the monitor): ask under the main lock */
-        mainlock_obtain();
-        hardsidusb_status_text(text, sizeof text);
-        mainlock_release();
-        gtk_label_set_text(GTK_LABEL(hsusb_status), text);
-    }
-    return G_SOURCE_CONTINUE;
-}
-
-/** \brief  Stop the status timer when the widget goes
- *
- * \param[in]   widget  the HardSID USB grid
- * \param[in]   data    unused
- */
-static void on_hsusb_destroy(GtkWidget *widget, gpointer data)
-{
-    if (hsusb_status_timer != 0) {
-        g_source_remove(hsusb_status_timer);
-        hsusb_status_timer = 0;
-    }
-    hsusb_status = NULL;
-    hsusb_grid = NULL;
-}
-
-/** \brief  Create the unit combo: "auto" and the units plugged in now
- *
- * \return  GtkComboBox
- */
-static GtkWidget *create_hsusb_device_combo(void)
-{
-    vice_gtk3_combo_entry_str_t entries[12];
-    hardsidusb_unit_t units[8];
-    const char *current = NULL;
-    int count;
-    int n = 0;
-    int i;
-    int have_current = 0;
-    GtkWidget *combo;
-
-    resources_get_string("SidHardSIDUSBDevice", &current);
-    entries[n].id = lib_strdup("auto");
-    entries[n].value = lib_strdup("The first unit found");
-    n++;
-    count = hardsidusb_list_units(units, 8);
-    for (i = 0; i < count; i++) {
-        entries[n].id = lib_strdup(units[i].location);
-        entries[n].value = lib_strdup(units[i].name);
-        if (current != NULL && strcmp(current, units[i].location) == 0) {
-            have_current = 1;
-        }
-        n++;
-    }
-    if (current != NULL && strcmp(current, "auto") != 0 && !have_current) {
-        /* keep a unit that isn't plugged in now selectable */
-        entries[n].id = lib_strdup(current);
-        entries[n].value = lib_msprintf("%s (not plugged in)", current);
-        n++;
-    }
-    entries[n].id = NULL;
-    entries[n].value = NULL;
-    combo = vice_gtk3_resource_combo_str_new("SidHardSIDUSBDevice", entries);
-    for (i = 0; i < n; i++) {
-        lib_free(entries[i].id);
-        lib_free(entries[i].value);
-    }
-    return combo;
-}
-
-/** \brief  Create the HardSID USB options
- *
- * \param[in]   current_engine  the engine now
- *
- * \return  GtkGrid
- */
-static GtkWidget *create_hsusb_widget(int current_engine)
-{
-    GtkWidget *grid;
-    GtkWidget *label;
-    GtkWidget *sockets;
-    int row = 0;
-    int i;
-
-    grid = vice_gtk3_grid_new_spaced(16, 8);
-    gtk_widget_set_margin_top(grid, 16);
-
-    label = label_helper("<b>HardSID USB</b>");
-    gtk_grid_attach(GTK_GRID(grid), label, 0, row++, 4, 1);
-
-    gtk_grid_attach(GTK_GRID(grid), label_helper("Unit"), 0, row, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), create_hsusb_device_combo(), 1, row, 3, 1);
-    row++;
-
-    gtk_grid_attach(GTK_GRID(grid), label_helper("Timing"), 0, row, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid),
-                    vice_gtk3_resource_combo_int_new("SidHardSIDUSBTiming", hsusb_timings),
-                    1, row, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), label_helper("Latency (ms)"), 2, row, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid),
-                    vice_gtk3_resource_spin_int_new("SidHardSIDUSBLatency", 10, 200, 1),
-                    3, row, 1, 1);
-    row++;
-
-    gtk_grid_attach(GTK_GRID(grid), label_helper("Pitch"), 0, row, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid),
-                    vice_gtk3_resource_combo_int_new("SidHardSIDUSBPitch", hsusb_pitches),
-                    1, row, 3, 1);
-    row++;
-
-    sockets = vice_gtk3_grid_new_spaced(16, 8);
-    gtk_grid_attach(GTK_GRID(sockets), label_helper("Socket"), 0, 0, 1, 1);
-    gtk_grid_attach(GTK_GRID(sockets), label_helper("Chip"), 0, 1, 1, 1);
-    gtk_grid_attach(GTK_GRID(sockets), label_helper("SID"), 0, 2, 1, 1);
-    gtk_grid_attach(GTK_GRID(sockets), label_helper("Plays on"), 0, 3, 1, 1);
-    for (i = 1; i <= HARDSIDUSB_SOCKETS; i++) {
-        char text[16];
-
-        g_snprintf(text, sizeof text, "%d", i);
-        gtk_grid_attach(GTK_GRID(sockets), label_helper(text), i, 0, 1, 1);
-        gtk_grid_attach(GTK_GRID(sockets),
-                        vice_gtk3_resource_combo_int_new_sprintf("SidHardSIDUSBSocketChip%d",
-                                                                 hsusb_chips, i),
-                        i, 1, 1, 1);
-        g_snprintf(text, sizeof text, "SID %d", i);
-        gtk_grid_attach(GTK_GRID(sockets), label_helper(text), i, 2, 1, 1);
-        gtk_grid_attach(GTK_GRID(sockets),
-                        vice_gtk3_resource_combo_int_new_sprintf("SidHardSIDUSBSocket%d",
-                                                                 hsusb_sockets, i),
-                        i, 3, 1, 1);
-    }
-    gtk_grid_attach(GTK_GRID(grid), sockets, 0, row++, 4, 1);
-
-    /* where a SID on "auto" goes first, by its model */
-    gtk_grid_attach(GTK_GRID(grid), label_helper("Auto: 6581 tries sockets"), 0, row, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), vice_gtk3_resource_entry_new("SidHardSIDUSBPrefer6581"),
-                    1, row, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), label_helper("8580 tries sockets"), 2, row, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), vice_gtk3_resource_entry_new("SidHardSIDUSBPrefer8580"),
-                    3, row, 1, 1);
-    row++;
-    label = gtk_label_new("For example \"2 3\": the first free of these, then any socket holding "
-                          "the model, then the other model.");
-    gtk_widget_set_halign(label, GTK_ALIGN_START);
-    gtk_grid_attach(GTK_GRID(grid), label, 0, row++, 4, 1);
-
-    hsusb_status = gtk_label_new("");
-    gtk_widget_set_halign(hsusb_status, GTK_ALIGN_START);
-    gtk_label_set_line_wrap(GTK_LABEL(hsusb_status), TRUE);
-    gtk_grid_attach(GTK_GRID(grid), hsusb_status, 0, row++, 4, 1);
-    hsusb_status_update(NULL);
-    hsusb_status_timer = g_timeout_add(500, hsusb_status_update, NULL);
-    g_signal_connect(grid, "destroy", G_CALLBACK(on_hsusb_destroy), NULL);
-
-    gtk_widget_set_sensitive(grid, current_engine == SID_ENGINE_HARDSIDUSB);
     return grid;
 }
 #endif
@@ -1470,13 +1233,6 @@ GtkWidget *sid_sound_widget_create(void)
 
 
 /* FIXME: HardSID options are missing */
-
-#ifdef HAVE_HARDSIDUSB
-    if (hardsidusb_machine_supported()) {
-        hsusb_grid = create_hsusb_widget(current_engine);
-        gtk_grid_attach(GTK_GRID(grid), hsusb_grid, 0, row + 6, 3, 1);
-    }
-#endif
 
 #ifdef HAVE_USBSID
     us_switches = create_us_switches_widget();
