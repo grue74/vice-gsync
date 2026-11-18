@@ -702,9 +702,11 @@ int sid_sound_machine_init_vbr(sound_t *psid, int speed, int cycles_per_sec, int
 
 int sid_sound_machine_init(sound_t *psid, int speed, int cycles_per_sec)
 {
-    #ifdef HAVE_USBSID
-    usbsid_open();
-    #endif
+#ifdef HAVE_USBSID
+    if (sid_engine_type == SID_ENGINE_USBSID) {
+        usbsid_open();
+    }
+#endif
     return sid_engine.init(psid, speed, cycles_per_sec, 1000);
 }
 
@@ -760,7 +762,9 @@ void sid_sound_machine_close(sound_t *psid)
     }
 #endif
 #ifdef HAVE_USBSID
-    usbsid_close();
+    if (sid_engine_type == SID_ENGINE_USBSID) {
+        usbsid_close();
+    }
 #endif
 }
 
@@ -777,9 +781,11 @@ void sid_sound_machine_store(sound_t *psid, uint16_t addr, uint8_t byte)
 void sid_sound_machine_reset(sound_t *psid, CLOCK cpu_clk)
 {
     sid_engine.reset(psid, cpu_clk);
-    #ifdef HAVE_USBSID
-    usbsid_reset(true); /* This is called when the STOP button is pressed */
-    #endif
+#ifdef HAVE_USBSID
+    if (sid_engine_type == SID_ENGINE_USBSID) {
+        usbsid_reset(true); /* This is called when the STOP button is pressed */
+    }
+#endif
 }
 
 #ifdef SOUND_SYSTEM_FLOAT
