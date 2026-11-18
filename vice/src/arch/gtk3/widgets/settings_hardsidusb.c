@@ -202,6 +202,54 @@ static GtkWidget *create_device_combo(void)
     return combo;
 }
 
+/** \brief  A favourite list was edited: set it when it is valid, else
+ *          show what is wrong
+ *
+ * \param[in]   editable    the entry
+ * \param[in]   data        the resource name
+ */
+static void on_prefer_changed(GtkEditable *editable, gpointer data)
+{
+    GtkEntry *entry = GTK_ENTRY(editable);
+    const char *text = gtk_entry_get_text(entry);
+    char normalised[16];
+
+    if (hardsidusb_prefer_check(text, normalised, sizeof normalised) == 0) {
+        gtk_entry_set_icon_from_icon_name(entry, GTK_ENTRY_ICON_SECONDARY, NULL);
+        gtk_widget_set_tooltip_text(GTK_WIDGET(entry), NULL);
+        resources_set_string((const char *)data, normalised);
+    } else {
+        gtk_entry_set_icon_from_icon_name(entry, GTK_ENTRY_ICON_SECONDARY,
+                                          "dialog-warning-symbolic");
+        gtk_entry_set_icon_tooltip_text(entry, GTK_ENTRY_ICON_SECONDARY,
+                                        "Sockets 1-4, each once, for example \"2 3\"; "
+                                        "not used until it is valid");
+        gtk_widget_set_tooltip_text(GTK_WIDGET(entry),
+                                    "Sockets 1-4, each once, for example \"2 3\"; "
+                                    "not used until it is valid");
+    }
+}
+
+/** \brief  Make the entry of a favourite list
+ *
+ * \param[in]   resource    SidHardSIDUSBPrefer6581 or SidHardSIDUSBPrefer8580
+ *
+ * \return  GtkEntry
+ */
+static GtkWidget *create_prefer_entry(const char *resource)
+{
+    GtkWidget *entry = gtk_entry_new();
+    const char *value = NULL;
+
+    resources_get_string(resource, &value);
+    gtk_entry_set_text(GTK_ENTRY(entry), value != NULL ? value : "");
+    gtk_entry_set_placeholder_text(GTK_ENTRY(entry), "lowest first");
+    gtk_entry_set_width_chars(GTK_ENTRY(entry), 10);
+    gtk_entry_set_max_length(GTK_ENTRY(entry), 15);
+    g_signal_connect(entry, "changed", G_CALLBACK(on_prefer_changed), (gpointer)resource);
+    return entry;
+}
+
 #endif /* HAVE_HARDSIDUSB */
 
 /** \brief  Create the HardSID USB settings page
@@ -274,14 +322,15 @@ GtkWidget *settings_hardsidusb_widget_create(GtkWidget *parent)
 
     /* where a SID on "auto" goes first, by its model */
     gtk_grid_attach(GTK_GRID(grid), label_new("Auto: a 6581 tries"), 0, row, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), vice_gtk3_resource_entry_new("SidHardSIDUSBPrefer6581"),
+    gtk_grid_attach(GTK_GRID(grid), create_prefer_entry("SidHardSIDUSBPrefer6581"),
                     1, row, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), label_new("an 8580 tries"), 2, row, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), vice_gtk3_resource_entry_new("SidHardSIDUSBPrefer8580"),
+    gtk_grid_attach(GTK_GRID(grid), create_prefer_entry("SidHardSIDUSBPrefer8580"),
                     3, row, 1, 1);
     row++;
-    label = label_new("<small>Sockets in order, for example \"2 3\": the first free of them, "
-                      "then any socket holding the model, then the other model.</small>");
+    label = label_new("<small>Sockets 1-4 in order, each once, for example \"2 3\": the first "
+                      "free of them, then any socket holding the model, then the other model. "
+                      "Empty: the lowest socket holding the model.</small>");
     gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(label), 60);
     gtk_grid_attach(GTK_GRID(grid), label, 0, row++, 4, 1);

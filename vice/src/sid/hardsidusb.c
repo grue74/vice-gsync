@@ -705,11 +705,52 @@ static int set_device(const char *val, void *param)
     return 0;
 }
 
+int hardsidusb_prefer_check(const char *text, char *normalised, size_t size)
+{
+    char out[16];
+    size_t len = 0;
+    unsigned seen = 0;
+    int need_separator = 0;
+
+    for (; text != NULL && *text != '\0'; text++) {
+        if (*text == ' ' || *text == ',' || *text == '\t') {
+            need_separator = 0;
+            continue;
+        }
+        if (*text < '1' || *text > '4' || need_separator) {
+            return -1;      /* not a socket, or "23" (two in a row) */
+        }
+        if (seen & (1u << (*text - '1'))) {
+            return -1;      /* the same socket twice */
+        }
+        seen |= 1u << (*text - '1');
+        if (len > 0) {
+            out[len++] = ' ';
+        }
+        out[len++] = *text;
+        need_separator = 1;
+    }
+    out[len] = '\0';
+    if (normalised != NULL && size > 0) {
+        copy_text(normalised, out, size);
+    }
+    return 0;
+}
+
 static int set_prefer(const char *val, void *param)
 {
     int model = vice_ptr_to_int(param);
+    char normalised[16];
 
-    util_string_set(&res_prefer[model], val != NULL ? val : "");
+    if (hardsidusb_prefer_check(val != NULL ? val : "", normalised, sizeof normalised) < 0) {
+        if (hsusb_log == LOG_DEFAULT) {
+            hsusb_log = log_open("HardSID USB");
+        }
+        log_error(hsusb_log, "\"%s\" isn't a list of sockets 1-4 (for example \"2 3\")",
+                  val != NULL ? val : "");
+        return -1;
+    }
+    util_string_set(&res_prefer[model], normalised);
     apply_config();
     return 0;
 }
@@ -953,7 +994,17 @@ int hardsidusb_cmdline_options_init(void)
 
 #else /* HAVE_HARDSIDUSB */
 
+#include <stddef.h>
+
 #include "hardsidusb.h"
+
+int hardsidusb_prefer_check(const char *text, char *normalised, size_t size)
+{
+    (void)text;
+    (void)normalised;
+    (void)size;
+    return -1;
+}
 
 int hardsidusb_available(void)
 {

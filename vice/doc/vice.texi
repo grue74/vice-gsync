@@ -13151,7 +13151,9 @@ String listing, in order of preference, the sockets of the HardSID USB unit a
 6581 (or an 8580) SID whose socket is auto plays on, for example @code{2 3}.
 Auto takes the first free socket of the list, then the lowest free socket
 holding the SID's model, then one holding the other model. Empty (the
-default): the lowest free socket holding the model.
+default): the lowest free socket holding the model. Sockets are 1-4, each at
+most once, separated by spaces or commas; anything else is refused and the
+setting keeps its value.
 
 @vindex SidHardSIDUSBTiming
 @item SidHardSIDUSBTiming

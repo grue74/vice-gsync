@@ -93,6 +93,18 @@ void hardsidusb_state_read(int chipno, struct sid_hsusb_snapshot_state_s *sid_st
 void hardsidusb_state_write(int chipno, struct sid_hsusb_snapshot_state_s *sid_state);
 
 int hardsidusb_list_units(hardsidusb_unit_t *units, int max);
+
+/** \brief  Check a favourite-socket list ("2 3", "2,3", "" for none)
+ *
+ * Sockets 1-4, each once, separated by spaces or commas.
+ *
+ * \param[in]   text        the list
+ * \param[out]  normalised  the list as stored ("2 3"); may be NULL
+ * \param[in]   size        size of \a normalised
+ *
+ * \return  0 when valid, -1 otherwise
+ */
+int hardsidusb_prefer_check(const char *text, char *normalised, size_t size);
 void hardsidusb_status_text(char *buf, size_t size);
 
 #endif /* HAVE_HARDSIDUSB */
