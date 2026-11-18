@@ -142,7 +142,8 @@ typedef struct hsusb_status_s {
     char text[160];             /**< one line for a UI: what is happening */
     uint64_t writes;            /**< writes sent to the unit */
     uint64_t late_writes;
-    uint64_t underruns;
+    uint64_t underruns;         /**< the unit ran dry while the emulation ran */
+    uint64_t stalls;            /**< the emulation stood still longer than the queue */
     uint64_t dropped;           /**< writes dropped (no socket, ring full) */
     uint64_t epochs;
     int64_t queue_us;           /**< what the unit holds, in time */

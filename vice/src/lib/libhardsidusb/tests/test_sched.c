@@ -682,6 +682,8 @@ HSUSB_TEST(stale_heartbeat_silences)
     printf("  silent %lld us after the emulation stopped\n", (long long)(silent_us - stop_us));
     CHECK(silent_us > 0);
     CHECK(silent_us - stop_us < 200000);
+    /* the emulation stood still: a stall, not an underrun */
+    CHECK_EQ(hsusb_sched_stats(sim->sched)->underruns, 0);
     CHECK(!hsusb_sched_playing(sim->sched));
     CHECK(hsusb_atomic_load32(hsusb_sched_begin_owed_flag(sim->sched)) != 0);
     sim_destroy(sim);

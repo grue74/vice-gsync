@@ -684,9 +684,11 @@ void hardsidusb_status_text(char *buf, size_t size)
     }
     hsusb_get_status(hsusb, &status);
     if (status.state == HSUSB_STATE_PLAYING) {
-        snprintf(buf, size, "%s; queue %lld ms, late writes %llu, underruns %llu",
+        snprintf(buf, size,
+                 "%s; queue %lld ms, late writes %llu, underruns %llu (emulation stalls %llu)",
                  status.text, (long long)(status.queue_us / 1000),
-                 (unsigned long long)status.late_writes, (unsigned long long)status.underruns);
+                 (unsigned long long)status.late_writes, (unsigned long long)status.underruns,
+                 (unsigned long long)status.stalls);
     } else {
         copy_text(buf, status.text, size);
     }

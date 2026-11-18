@@ -493,6 +493,7 @@ static void publish(hsusb_t *h)
     h->status.writes = st->writes;
     h->status.late_writes = st->late_writes;
     h->status.underruns = st->underruns;
+    h->status.stalls = st->stalls;
     h->status.dropped = st->dropped;
     h->status.epochs = st->epochs;
     h->status.queue_us = st->queue_us;

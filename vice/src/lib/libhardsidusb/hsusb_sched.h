@@ -74,7 +74,8 @@ typedef void (*hsusb_sched_log_fn_t)(void *context, int level, const char *text)
 typedef struct hsusb_sched_stats_s {
     uint64_t writes;            /**< writes handed to the device */
     uint64_t late_writes;
-    uint64_t underruns;
+    uint64_t underruns;         /**< the unit ran dry while the emulation ran */
+    uint64_t stalls;            /**< ... while the emulation stood still (no heartbeat) */
     uint64_t dropped;           /**< writes dropped (no socket, outside an epoch, halted) */
     uint64_t epochs;            /**< timelines started */
     uint64_t halts;             /**< aborts with silence */

@@ -1103,9 +1103,17 @@ static hsusb_result_t check_underrun(hsusb_sched_t *s, int64_t now)
     }
     /* The unit ran dry: what it played last would sound on (a held note)
        until the next timeline, so the chips are silenced; nothing is queued,
-       so there is nothing to abort. */
-    s->stats.underruns++;
-    sched_log(s, HSUSB_LOG_DEBUG, "underrun: the unit ran dry");
+       so there is nothing to abort. When the heartbeat has stopped too, the
+       emulation stood still (a window opening, a disk loading, a dialog):
+       that is a stall, not a failure to keep the unit fed. */
+    if (now - s->hb_ns > s->latency_ns / 2) {
+        s->stats.stalls++;
+        sched_log(s, HSUSB_LOG_DEBUG, "the emulation stood still for %lld ms: the unit ran dry",
+                  (long long)((now - s->hb_ns) / 1000000));
+    } else {
+        s->stats.underruns++;
+        sched_log(s, HSUSB_LOG_DEBUG, "underrun: the unit ran dry while the emulation ran");
+    }
     result = halt_device(s, 0, 0);
     s->epoch_live = 0;
     s->need_prime = 0;
@@ -1431,10 +1439,11 @@ hsusb_result_t hsusb_sched_tick(hsusb_sched_t *s, int64_t now, hsusb_ring_t *rin
     if (s->primed && now - s->last_health_ns >= 5000000000LL) {
         s->last_health_ns = now;
         sched_log(s, HSUSB_LOG_DEBUG,
-                  "playing: writes %llu, late %llu, underruns %llu, dropped %llu; queue %lld us, "
+                  "playing: writes %llu, late %llu, underruns %llu, stalls %llu, dropped %llu; queue %lld us, "
                   "headroom %lld us (worst %lld), trim %lld cycles (%llu steps), unit rate %.1f ppm",
                   (unsigned long long)s->stats.writes, (unsigned long long)s->stats.late_writes,
-                  (unsigned long long)s->stats.underruns, (unsigned long long)s->stats.dropped,
+                  (unsigned long long)s->stats.underruns, (unsigned long long)s->stats.stalls,
+                  (unsigned long long)s->stats.dropped,
                   (long long)s->stats.queue_us, (long long)s->stats.headroom_us,
                   (long long)s->stats.worst_headroom_us, (long long)s->stats.trim_cycles,
                   (unsigned long long)s->stats.trim_steps,
