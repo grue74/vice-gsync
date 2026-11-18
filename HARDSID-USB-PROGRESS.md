@@ -11,11 +11,11 @@ direction of and with testing by the repository owner.
 |---|---|
 | 1. Repository | `main` mirrored from VICE-Team/svn-mirror (trunk at `83095dcbf3`, 2026-11-15); branch `hardsid-usb` created |
 | 2. Understand | Done: eight reports in `notes/` (01–07 and a critic pass, 08) |
-| 3. Design | — |
-| 4. Library | — |
-| 5. Engine | — |
-| 6. Build | — |
-| 7. UI and docs | — |
+| 3. Design | Done: `HARDSID-USB-DESIGN.md` |
+| 4. Library | Done (`vice/src/lib/libhardsidusb`); 2.9 million checks in its standalone tests pass, against a simulated 4U |
+| 5. Engine | Done (`vice/src/sid/hardsidusb.c`); builds with no warnings (GTK3 and SDL2, macOS) |
+| 6. Build | Done for macOS (configure, Makefiles); Windows and Linux to build by the owner |
+| 7. UI and docs | GTK3 and SDL2 done; `vice.texi`, `NEWS`, udev rule, Zadig how-to still to do |
 | 8. Hardware tests | — |
 | 9. Review | — |
 | 10. Technical document | — |
@@ -44,6 +44,26 @@ direction of and with testing by the repository owner.
   Focusrite Scarlett 8i6 on inputs 3+4 (48 kHz), for listening and for measurements. The
   owner played it with flipSID first: it works, and flipSID is closed again, so the USB
   interface is free.
+
+### 2026-11-18 (later)
+
+- Library ported in parallel (protocol, sequences, platform; IOKit; libusb and
+  Windows; the device and a simulated 4U), with the timing core (adapter,
+  ring, scheduler, service) written new for VICE.
+- Windows code compile-checked with MinGW-w64 (64 and 32 bit) against
+  libusb 1.0.30 and the old 1.0.21/1.0.25 headers; a test exe links.
+- Scheduler tests found and fixed real problems before any hardware:
+  - the first epoch aborted the open sequence's chip reset;
+  - an underrun (the emulation stalled longer than the latency) left the
+    last note sounding: it now silences;
+  - a new low-latency burst or a prime could follow a still-playing write
+    by 4 cycles (the unit needs 6);
+  - the position estimate drifted by up to a package (13 ms); it is now the
+    envelope of the status reads' lower bounds with a measured rate:
+    writes play within 1 us of track + latency, within 2 ms with a unit
+    500 ppm off.
+- `hsusb-probe` (tools/) lists the 4U from the registry: endpoints 0x81,
+  0x02, 0x83, 0x04 in that order, location 0-1.2.
 
 ## Open questions
 
