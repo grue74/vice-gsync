@@ -116,6 +116,7 @@ struct hsusb_sched_s {
     unsigned socket_mask;
     uint32_t begin_owed;
     int halt_requested;
+    int halt_pending;               /* a halt's abort or silence didn't get through */
 
     /* records drained but not handled yet */
     hsusb_record_t *backlog;
@@ -233,11 +234,8 @@ static int64_t ns_to_cycles(const hsusb_sched_t *s, int64_t ns)
 
 static int64_t cycles_to_ns(const hsusb_sched_t *s, int64_t cycles)
 {
-    /* cycles x 1e12 / mHz */
-    int64_t whole = cycles / 1000;
-    int64_t rest = cycles % 1000;
-    return whole * 1000000000000000LL / (int64_t)s->device_millihz
-           + rest * 1000000000000LL / (int64_t)s->device_millihz;
+    /* cycles x 1e12 / mHz; a double is exact to the ns for 100 days */
+    return (int64_t)((double)cycles * 1e12 / (double)s->device_millihz);
 }
 
 static int timeline_mode(const hsusb_sched_t *s)
@@ -430,6 +428,24 @@ static void correct_reckoning(hsusb_sched_t *s, int64_t now)
     reckon_estimate(s, now);
 }
 
+/* The device cycle of machine cycle \a cycle in this epoch: from where the
+ * adapter stands (its exact position, remainder carried), plus or minus the
+ * short way to \a cycle. Cheap however long the epoch has run. */
+static uint64_t x_of_cycle(const hsusb_sched_t *s, uint64_t cycle)
+{
+    uint64_t ideal = hsusb_adapter_ideal(&s->adapter);
+    uint64_t at = s->adapter.last_cycle;
+    int64_t x;
+
+    if (cycle >= at) {
+        x = (int64_t)(ideal + hsusb_adapter_device_cycles(&s->adapter, cycle - at));
+    } else {
+        uint64_t back = hsusb_adapter_device_cycles(&s->adapter, at - cycle);
+        x = back > ideal ? 0 : (int64_t)(ideal - back);
+    }
+    return (uint64_t)((int64_t)s->base_x + x + s->trim_total + s->trim_pending);
+}
+
 /* Host time at which the unit reaches device cycle x. */
 static int64_t play_ns_of_x(const hsusb_sched_t *s, uint64_t x)
 {
@@ -459,16 +475,25 @@ static hsusb_result_t halt_device(hsusb_sched_t *s, int zero_volume, unsigned ex
     }
     if (hsusb_device_has_unsent(s->dev) || s->est_x < device_cycles_sent(s)) {
         result = hsusb_device_abort(s->dev);
-        s->stats.halts++;
+        /* whatever the abort did, the device dropped what it hadn't sent */
+        s->x_sent = device_cycles_sent(s) + hsusb_device_unsent_cycles(s->dev);
+        if (result == HSUSB_TIMEOUT || result == HSUSB_BUSY) {
+            /* a USB hiccup: the halt is tried again at the next tick (the
+               silence must not be lost: a note would drone on) */
+            s->halt_pending = 1;
+            return HSUSB_OK;
+        }
         if (result != HSUSB_OK) {
             return result;
         }
+        s->stats.halts++;
         s->x_sent = device_cycles_sent(s);
         s->est_x = hsusb_device_position(s->dev);
         s->status_serial = hsusb_device_status_serial(s->dev);
         s->last_cycles_sent = s->x_sent;
         reckon_reset(s);
     }
+    s->halt_pending = 0;
     for (socket = 0; socket < HSUSB_MAX_SOCKETS; socket++) {
         unsigned bit = 1u << socket;
         if (!((s->socket_mask | extra_mask) & bit)) {
@@ -763,8 +788,7 @@ static void sample_headroom(hsusb_sched_t *s, uint64_t cycle, int64_t host_ns)
     if (!s->primed || !timeline_mode(s) || cycle < s->c0) {
         return;
     }
-    x = s->base_x + hsusb_adapter_device_cycles(&s->adapter, cycle - s->c0);
-    x = (uint64_t)((int64_t)x + s->trim_total + s->trim_pending);
+    x = x_of_cycle(s, cycle);
     h = play_ns_of_x(s, x) - host_ns;
     trim_ns = cycles_to_ns(s, s->trim_total + s->trim_pending);
     if (h - trim_ns < s->hmin_cur) {
@@ -832,8 +856,7 @@ static void handle_write(hsusb_sched_t *s, const hsusb_record_t *r)
         }
     } else {
         /* late: the unit is already past where this write belongs */
-        uint64_t x = s->base_x + hsusb_adapter_device_cycles(&s->adapter, cycle - s->c0);
-        x = (uint64_t)((int64_t)x + s->trim_total + s->trim_pending);
+        uint64_t x = x_of_cycle(s, cycle);
         if (x < s->est_x) {
             s->stats.late_writes++;
         }
@@ -880,6 +903,13 @@ static hsusb_result_t handle_backlog(hsusb_sched_t *s, int64_t now)
                 handle_clock(s, r);
                 break;
             case HSUSB_RECORD_BEGIN:
+                /* what plays is cut now: the new image follows a silence */
+                if (s->primed) {
+                    result = halt_device(s, 0, 0);
+                    if (result != HSUSB_OK) {
+                        return result;
+                    }
+                }
                 s->c0 = r->cycle;
                 s->begin_ns = r->host_ns;
                 s->image_sids = r->value <= HSUSB_MAX_CHIPS ? r->value : HSUSB_MAX_CHIPS;
@@ -1267,8 +1297,20 @@ void hsusb_sched_configure(hsusb_sched_t *s, const hsusb_config_t *cfg)
     for (i = 0; i < HSUSB_MAX_CHIPS; i++) {
         s->map[i] = s->config.sid_socket[i];
     }
-    hsusb_adapter_configure(&s->adapter, s->config.clock_num, s->config.clock_den,
-                            millihz, s->config.pitch);
+    /* The adapter holds the epoch's position: it starts again only when its
+       clocks or its pitch change (which halts and asks for a BEGIN too). */
+    if (!had || old.clock_num != s->config.clock_num || old.clock_den != s->config.clock_den
+        || old.clock_ppm != s->config.clock_ppm || old.pitch != s->config.pitch) {
+        if (!hsusb_adapter_configure(&s->adapter, s->config.clock_num, s->config.clock_den,
+                                     millihz, s->config.pitch)) {
+            sched_log(s, HSUSB_LOG_ERROR, "the clock %llu/%llu Hz can't be used: PAL taken",
+                      (unsigned long long)s->config.clock_num,
+                      (unsigned long long)s->config.clock_den);
+            s->config.clock_num = 985248;
+            s->config.clock_den = 1;
+            hsusb_adapter_configure(&s->adapter, 985248, 1, millihz, s->config.pitch);
+        }
+    }
 
     if (had && (memcmp(old.sid_socket, cfg->sid_socket, sizeof old.sid_socket) != 0
                 || old.clock_num != s->config.clock_num || old.clock_den != s->config.clock_den
@@ -1332,6 +1374,12 @@ hsusb_result_t hsusb_sched_tick(hsusb_sched_t *s, int64_t now, hsusb_ring_t *rin
     advance_reckoning(s, now);
     correct_reckoning(s, now);
 
+    if (s->halt_pending) {
+        result = halt_device(s, 0, 0);
+        if (result != HSUSB_OK) {
+            return result;
+        }
+    }
     if (s->halt_requested) {
         s->halt_requested = 0;
         result = close_gate(s, "the configuration changed");
@@ -1426,9 +1474,24 @@ hsusb_result_t hsusb_sched_quiesce(hsusb_sched_t *s, int64_t now)
     if (result != HSUSB_OK) {
         return result;
     }
+    {
+        int64_t give_up = hsusb_time_ns() + 1000000000LL;
+        while (s->halt_pending && hsusb_time_ns() < give_up) {
+            hsusb_sleep_us(2000);
+            result = halt_device(s, 1, s->socket_mask);
+            if (result != HSUSB_OK) {
+                return result;
+            }
+        }
+        if (s->halt_pending) {
+            return HSUSB_TIMEOUT;
+        }
     while (s->outbox_count > 0) {
         result = pump(s, now);
         if (result == HSUSB_BUSY || result == HSUSB_TIMEOUT) {
+            if (hsusb_time_ns() >= give_up) {
+                return result;
+            }
             hsusb_sleep_us(2000);
             now = hsusb_time_ns();
             continue;
@@ -1436,6 +1499,7 @@ hsusb_result_t hsusb_sched_quiesce(hsusb_sched_t *s, int64_t now)
         if (result != HSUSB_OK) {
             return result;
         }
+    }
     }
     return hsusb_device_flush(s->dev);
 }

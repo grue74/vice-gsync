@@ -594,6 +594,9 @@ hsusb_t *hsusb_create(void)
         return NULL;
     }
     hsusb_ring_init(h->ring);
+    /* the clock's one-time setup (macOS: the timebase) before a second
+       thread can ask for the time */
+    (void)hsusb_time_ns();
     h->begin_owed = hsusb_sched_begin_owed_flag(h->sched);
     hsusb_mutex_init(&h->lock);
     hsusb_cond_init(&h->wake);
@@ -779,7 +782,10 @@ void hsusb_stop(hsusb_t *h)
     r.kind = HSUSB_RECORD_STOP;
     r.epoch = h->epoch;
     h->epoch_open = 0;
-    hsusb_ring_push(h->ring, &r, 1);
+    if (!hsusb_ring_push(h->ring, &r, 1)) {
+        /* the ring is full: the library halts and asks for a BEGIN */
+        hsusb_atomic_store32(h->begin_owed, 1);
+    }
     hsusb_mutex_lock(&h->lock);
     hsusb_cond_signal(&h->wake);
     hsusb_mutex_unlock(&h->lock);

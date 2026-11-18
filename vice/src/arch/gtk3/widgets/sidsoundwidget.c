@@ -51,6 +51,8 @@
  * $VICERES SidHardSIDUSBTiming         x64 x64sc xscpu64 x128 vsid
  * $VICERES SidHardSIDUSBLatency        x64 x64sc xscpu64 x128 vsid
  * $VICERES SidHardSIDUSBPitch          x64 x64sc xscpu64 x128 vsid
+ * $VICERES SidHardSIDUSBPrefer6581     x64 x64sc xscpu64 x128 vsid
+ * $VICERES SidHardSIDUSBPrefer8580     x64 x64sc xscpu64 x128 vsid
  * $VICERES SidHardSIDUSBSocketChip1    x64 x64sc xscpu64 x128 vsid
  * $VICERES SidHardSIDUSBSocketChip2    x64 x64sc xscpu64 x128 vsid
  * $VICERES SidHardSIDUSBSocketChip3    x64 x64sc xscpu64 x128 vsid
@@ -890,6 +892,19 @@ static GtkWidget *create_hsusb_widget(int current_engine)
                         i, 3, 1, 1);
     }
     gtk_grid_attach(GTK_GRID(grid), sockets, 0, row++, 4, 1);
+
+    /* where a SID on "auto" goes first, by its model */
+    gtk_grid_attach(GTK_GRID(grid), label_helper("Auto: 6581 tries sockets"), 0, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), vice_gtk3_resource_entry_new("SidHardSIDUSBPrefer6581"),
+                    1, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), label_helper("8580 tries sockets"), 2, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), vice_gtk3_resource_entry_new("SidHardSIDUSBPrefer8580"),
+                    3, row, 1, 1);
+    row++;
+    label = gtk_label_new("For example \"2 3\": the first free of these, then any socket holding "
+                          "the model, then the other model.");
+    gtk_widget_set_halign(label, GTK_ALIGN_START);
+    gtk_grid_attach(GTK_GRID(grid), label, 0, row++, 4, 1);
 
     hsusb_status = gtk_label_new("");
     gtk_widget_set_halign(hsusb_status, GTK_ALIGN_START);

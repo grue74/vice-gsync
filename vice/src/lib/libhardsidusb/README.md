@@ -83,10 +83,16 @@ to "auto", it picks a socket holding that model.
 | `SidHardSIDUSBClockPPM` | `-hsusbppm` | The unit's clock against 1 MHz, -2000 to 2000 ppm (it is measured and followed anyway) |
 | `SidHardSIDUSBSocketChip1`..`4` | `-hsusbchip1`..`4` | The chip in each socket: 0 none, 1 6581, 2 8580 |
 | `SidHardSIDUSBSocket1`..`10` | `-hsusbsid1`..`10` | Where SID n plays: -1 off, 0 auto (a free socket holding its model), 1-4 a socket |
+| `SidHardSIDUSBPrefer6581`, `SidHardSIDUSBPrefer8580` | `-hsusbprefer6581`, `-hsusbprefer8580` | The sockets a SID of that model on auto tries first, in order ("2 3"); then any socket holding the model, then the other model. Empty: the lowest socket holding the model |
 
 A 4U wired 6581, 6581, 6581, 8580, playing an 8580 tune on socket 4 in vsid:
 
     vsid -sidenginemodel 2305 -hsusbchip4 2 tune.sid
+
+The same unit, with the 6581 in socket 2 as the favourite (socket 3 next) for
+6581 music, whatever the machine or the tune asks for:
+
+    x64sc -sidenginemodel 2304 -hsusbchip4 2 -hsusbprefer6581 "2 3"
 
 What to expect:
 

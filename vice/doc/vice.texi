@@ -13143,6 +13143,16 @@ driver: IOKit on macOS; libusb on Linux, where the udev rule
 the WinUSB driver has to be bound to the unit with Zadig in place of the
 vendor's driver (x64, x64sc, xscpu64, x128 and vsid only).
 
+@vindex SidHardSIDUSBPrefer6581
+@vindex SidHardSIDUSBPrefer8580
+@item SidHardSIDUSBPrefer6581
+@itemx SidHardSIDUSBPrefer8580
+String listing, in order of preference, the sockets of the HardSID USB unit a
+6581 (or an 8580) SID whose socket is auto plays on, for example @code{2 3}.
+Auto takes the first free socket of the list, then the lowest free socket
+holding the SID's model, then one holding the other model. Empty (the
+default): the lowest free socket holding the model.
+
 @vindex SidHardSIDUSBTiming
 @item SidHardSIDUSBTiming
 Integer specifying how the HardSID USB engine times the writes
@@ -13533,6 +13543,13 @@ Specifies the size in bytes to use as ringbuffer to store temporary data when se
 @item -hsusbdevice <location>
 Set the USB location of the HardSID USB unit, or @code{auto} for the first
 unit found (@code{SidHardSIDUSBDevice}).
+
+@findex -hsusbprefer6581
+@findex -hsusbprefer8580
+@item -hsusbprefer6581 <sockets>
+@itemx -hsusbprefer8580 <sockets>
+Set the sockets a 6581 (or an 8580) SID on auto tries first, in order, for
+example @code{"2 3"} (@code{SidHardSIDUSBPrefer6581}, @code{SidHardSIDUSBPrefer8580}).
 
 @findex -hsusbtiming
 @item -hsusbtiming <mode>

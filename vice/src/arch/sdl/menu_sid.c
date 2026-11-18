@@ -407,6 +407,8 @@ static const ui_menu_entry_t us_buffsize_menu[] = {
 
 #ifdef HAVE_HARDSIDUSB
 UI_MENU_DEFINE_STRING(SidHardSIDUSBDevice)
+UI_MENU_DEFINE_STRING(SidHardSIDUSBPrefer6581)
+UI_MENU_DEFINE_STRING(SidHardSIDUSBPrefer8580)
 UI_MENU_DEFINE_RADIO(SidHardSIDUSBTiming)
 UI_MENU_DEFINE_INT(SidHardSIDUSBLatency)
 UI_MENU_DEFINE_RADIO(SidHardSIDUSBPitch)
@@ -539,6 +541,16 @@ static const ui_menu_entry_t hsusb_menu[] = {
     HSUSB_SUBMENU("Socket 4", hsusb_chip4_menu)
     SDL_MENU_ITEM_SEPARATOR,
     SDL_MENU_ITEM_TITLE("Where each SID plays"),
+    {   .string   = "Auto: a 6581 tries sockets (\"2 3\")",
+        .type     = MENU_ENTRY_RESOURCE_STRING,
+        .callback = string_SidHardSIDUSBPrefer6581_callback,
+        .data     = (ui_callback_data_t)"Sockets a 6581 on auto tries first, in order"
+    },
+    {   .string   = "Auto: an 8580 tries sockets (\"4\")",
+        .type     = MENU_ENTRY_RESOURCE_STRING,
+        .callback = string_SidHardSIDUSBPrefer8580_callback,
+        .data     = (ui_callback_data_t)"Sockets an 8580 on auto tries first, in order"
+    },
     HSUSB_SUBMENU("SID 1", hsusb_socket1_menu)
     HSUSB_SUBMENU("SID 2", hsusb_socket2_menu)
     HSUSB_SUBMENU("SID 3", hsusb_socket3_menu)

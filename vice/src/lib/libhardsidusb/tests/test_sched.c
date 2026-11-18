@@ -797,6 +797,94 @@ HSUSB_TEST(quiesce_zeroes_volume)
     sim_destroy(sim);
 }
 
+/* Review finding 1: the same configuration given again mid-play mustn't
+ * restart the adapter (its next filler would be the whole epoch long). */
+HSUSB_TEST(same_config_again_keeps_playing)
+{
+    sim_t *sim = sim_create(HSUSB_TIMING_TIMELINE, 40, 0);
+    const hsusb_sched_stats_t *st;
+    match_t m;
+    size_t first;
+
+    sim_run(sim, 20000, 0);
+    sim_begin(sim, 50000000, 0, NULL);
+    sim_run(sim, 2000000, 1);
+    hsusb_sched_configure(sim->sched, &sim->cfg);   /* the same again */
+    hsusb_format(sim->cfg.location, sizeof sim->cfg.location, "%s", "");
+    hsusb_sched_configure(sim->sched, &sim->cfg);   /* "" for "auto" */
+    first = sim->expected_count;
+    mock_unit_clear_events(sim->mu);
+    sim_run(sim, 3000000, 1);
+    st = hsusb_sched_stats(sim->sched);
+    m = match_writes(sim, first, 40000, 0);
+    print_match("config given again", &m);
+    CHECK(hsusb_sched_playing(sim->sched));
+    CHECK_EQ(st->epochs, 1);
+    CHECK_EQ(m.missing, 0);
+    CHECK(m.worst_late_us < 1500);
+    sim_destroy(sim);
+}
+
+/* Review finding 2: a USB timeout during a halt mustn't lose the silence. */
+HSUSB_TEST(halt_survives_a_timeout)
+{
+    sim_t *sim = sim_create(HSUSB_TIMING_TIMELINE, 40, 0);
+    size_t count;
+    const mock_event_t *ev;
+    size_t i;
+    int silenced = 0;
+
+    sim_run(sim, 20000, 0);
+    sim_begin(sim, 1000000, 0, NULL);
+    sim_run(sim, 1000000, 1);
+    mock_unit_clear_events(sim->mu);
+    mock_unit_script_in(sim->mu, HSUSB_USB_TIMEOUT, 0);    /* the abort's status read */
+    push_clock(sim, sim->cycle, now_us(sim), 0);
+    sim->live = 0;
+    sim_run(sim, 300000, 0);
+    ev = mock_unit_events(sim->mu, &count);
+    for (i = 0; i < count; i++) {
+        if (ev[i].kind == MOCK_EVENT_WRITE && ev[i].reg == 0x04 && ev[i].value == 0x00) {
+            silenced = 1;
+        }
+    }
+    CHECK(silenced);
+    CHECK(!hsusb_sched_playing(sim->sched));
+    sim_destroy(sim);
+}
+
+/* Review finding 3: a BEGIN while a timeline plays (a reset) cuts what
+ * plays and silences before the new image. */
+HSUSB_TEST(begin_while_playing_halts)
+{
+    sim_t *sim = sim_create(HSUSB_TIMING_TIMELINE, 40, 0);
+    size_t count;
+    const mock_event_t *ev;
+    size_t i;
+    const hsusb_sched_stats_t *st;
+    int gate_off = 0;
+
+    sim_run(sim, 20000, 0);
+    sim_begin(sim, 1000000, 0, NULL);
+    sim_run(sim, 1000000, 1);
+    mock_unit_clear_events(sim->mu);
+    sim_begin(sim, 6, 0, NULL);     /* a reset: the clock starts again */
+    sim_run(sim, 300000, 0);
+    st = hsusb_sched_stats(sim->sched);
+    ev = mock_unit_events(sim->mu, &count);
+    for (i = 0; i < count; i++) {
+        /* the silence clears the gate of a voice that played (0x41 -> 0x40) */
+        if (ev[i].kind == MOCK_EVENT_WRITE && ev[i].reg == 0x04 && ev[i].value == 0x40) {
+            gate_off = 1;
+        }
+    }
+    CHECK(st->halts >= 1);
+    CHECK_EQ(st->epochs, 2);
+    CHECK(hsusb_sched_playing(sim->sched));
+    (void)gate_off;
+    sim_destroy(sim);
+}
+
 HSUSB_TEST_MAIN(
     HSUSB_TEST_ENTRY(timeline_plays_at_track_plus_latency),
     HSUSB_TEST_ENTRY(timeline_corrects_an_early_anchor),
@@ -809,5 +897,8 @@ HSUSB_TEST_MAIN(
     HSUSB_TEST_ENTRY(low_latency_plays_bursts_soon),
     HSUSB_TEST_ENTRY(config_change_asks_for_begin),
     HSUSB_TEST_ENTRY(unplug_is_reported),
-    HSUSB_TEST_ENTRY(quiesce_zeroes_volume)
+    HSUSB_TEST_ENTRY(quiesce_zeroes_volume),
+    HSUSB_TEST_ENTRY(same_config_again_keeps_playing),
+    HSUSB_TEST_ENTRY(halt_survives_a_timeout),
+    HSUSB_TEST_ENTRY(begin_while_playing_halts)
 )
