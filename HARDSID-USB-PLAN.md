@@ -46,6 +46,22 @@ author), which is reused and ported here. Progress is tracked in
 | Upstream | Written to upstream quality (VICE style, C99, autotools), though personal use (VICE on Windows) comes first |
 | Commits | No Co-Authored-By trailer; the documentation states that the work was done with Claude (Claude Opus 5.5) |
 
+### Second round (after the code study)
+
+| Topic | Decision |
+|---|---|
+| Resource names | VICE's convention: `SidHardSIDUSB*` (e.g. `SidHardSIDUSBLatency`, `SidHardSIDUSBSocket1`..), with `-hsusb*` options; the engine is labelled "HardSID USB" and the legacy "HardSID" is left as it is |
+| Engine id | `SID_ENGINE_HARDSIDUSB = 9` (`SID_HARDSIDUSB = 2304`) |
+| Machines | x64sc, x64, xscpu64, x128 and vsid. Not offered on the VIC-20/Plus4/PET SID carts, CBM-II or DTV in v1 (their SID clock differs from the CPU clock) |
+| Pitch | "Corrected" is the default: frequency registers are rescaled to the unit's 1 MHz, giving the true C64 pitch. "Raw" writes them unchanged (PAL 25.7 cents sharp, NTSC 38.9 cents flat). Tempo is always converted to real time, in both timing modes |
+| Sockets | Each VICE SID: Auto, socket 1–4 or Off. Auto picks a socket by the SID model asked for (`SidModel`, `SidNModel`) from a chip-per-socket setting (Grue's 4U: 6581, 6581, 6581, 8580). The default is Auto |
+| SID count | VICE allows up to 10 SIDs; one unit has at most 4 sockets, and the extra SIDs are not played (logged) |
+| Latency | Chosen by measurement on the 4U (the lowest with no underruns under stress), aiming for 30–50 ms; range 10–200 ms. VICE's emulation runs ~20 ms (macOS) to ~32 ms (Windows/Linux) ahead of real time |
+| Core edits | Allowed, in small separate commits: a hook so that pause, menus and warp silence the unit at once; and a fix so that USBSID-Pico no longer opens libusb on every sound init whatever the engine (it can disturb the 4U on macOS) |
+| Headers | VICE's doxygen `\file`/`\author` block and GPL boilerplate. The author is Max A. Vilkki a.k.a. codise, with "ported from flipSID" and a note that the code was written with Claude Opus 5.5 (Anthropic) for clarity about its origin (an authorship note, not a copyright claim) |
+| Linux | A udev rule (or root) is needed; it is shipped and documented. "Nothing to install" holds on macOS, and on Windows after Zadig |
+| Threads | All USB I/O runs on one service thread owned by the library. The emulation thread only stamps writes into a lock-free ring. A heartbeat alarm publishes (cycle, host time, warp) |
+
 ## Phases
 
 1. **Repository**: clone the mirror, push `main`, create `hardsid-usb`.

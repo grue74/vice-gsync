@@ -10,7 +10,7 @@ direction of and with testing by the repository owner.
 | Phase | State |
 |---|---|
 | 1. Repository | `main` mirrored from VICE-Team/svn-mirror (trunk at `83095dcbf3`, 2026-11-15); branch `hardsid-usb` created |
-| 2. Understand | In progress |
+| 2. Understand | Done: eight reports in `notes/` (01–07 and a critic pass, 08) |
 | 3. Design | — |
 | 4. Library | — |
 | 5. Engine | — |
@@ -39,6 +39,14 @@ direction of and with testing by the repository owner.
 - Cloned the mirror, set the remotes (`upstream` = GitHub mirror, `origin` = GitLab) and
   created `hardsid-usb`.
 
+- Test rig on the development Mac: Grue's HardSID 4U (USB `6581:8580`, location
+  `0x00120000`). Sockets: 1 = 6581, 2 = 6581, 3 = 6581, 4 = 8580. Its audio goes to a
+  Focusrite Scarlett 8i6 on inputs 3+4 (48 kHz), for listening and for measurements. The
+  owner played it with flipSID first: it works, and flipSID is closed again, so the USB
+  interface is free.
+
 ## Open questions
 
-- None yet.
+- Audio capture: iTerm2 needs the microphone permission, and that means restarting iTerm2.
+  Do it at a quiet point before the hardware tests (phase 8), with no workflow or push
+  running.
