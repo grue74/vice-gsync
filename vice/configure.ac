@@ -811,8 +811,8 @@ if test x"$is_win32" = "xyes" -o x"$is_win32_gtk3" = "xyes"; then
     HAVE_CATWEASELMKIII_SUPPORT="yes"
   fi
 
-  dnl check for usbsid required libraries and headers
-  if test x"$enable_usbsid" != "xno" ; then
+  dnl check for the libusb that USBSID-Pico and HardSID USB need
+  if test x"$enable_usbsid" != "xno" -o x"$enable_hardsidusb" != "xno" ; then
     PKG_PROG_PKG_CONFIG
     WIN32_USBSID_HEADER_PRESENT=yes
     AC_CHECK_HEADERS(libusb-1.0/libusb.h,,[WIN32_USBSID_HEADER_PRESENT=no],)

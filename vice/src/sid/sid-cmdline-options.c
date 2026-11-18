@@ -548,7 +548,7 @@ static char *build_sid_cmdline_option(int sid_type)
 #endif
 
 #ifdef HAVE_HARDSIDUSB
-    if (sid_type == SIDTYPE_SID) {
+    if (sid_type == SIDTYPE_SID && hardsidusb_machine_supported()) {
         new = util_concat(old, ", 2304: HardSID USB 6581, 2305: HardSID USB 8580", NULL);
         lib_free(old);
         old = new;
@@ -643,7 +643,7 @@ static char *build_sid_engine_cmdline_option(int sid_type)
 #endif
 
 #ifdef HAVE_HARDSIDUSB
-    if (sid_type == SIDTYPE_SID) {
+    if (sid_type == SIDTYPE_SID && hardsidusb_machine_supported()) {
         new = util_concat(old, ", 9: HardSID USB", NULL);
         lib_free(old);
         old = new;

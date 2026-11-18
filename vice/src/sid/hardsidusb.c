@@ -64,6 +64,7 @@
 #include "hardsidusb.h"
 #include "lib.h"
 #include "log.h"
+#include "machine.h"
 #include "maincpu.h"
 #include "resources.h"
 #include "sid-snapshot.h"
@@ -109,6 +110,11 @@ static int res_clock_ppm = 0;
 static int res_socket_chip[HARDSIDUSB_SOCKETS];
 static int res_socket[HARDSIDUSB_MAXSID];
 static char *res_prefer[2] = { NULL, NULL };    /* 6581, 8580: "2 3 1" */
+
+/* Heartbeats between two looks at the configuration (SidStereo and the
+ * models change without telling the engine) */
+#define CONFIG_CHECK_HEARTBEATS 64
+static int config_check = 0;
 
 /* The configuration last given to the library */
 static hsusb_config_t last_config;
@@ -354,7 +360,7 @@ static void apply_config(void)
                     res_latency, cfg.pitch == HSUSB_PITCH_RAW ? "raw" : "corrected",
                     cycles_per_sec);
     }
-    last_config = cfg;
+    memcpy(&last_config, &cfg, sizeof cfg);   /* padding too, for the memcmp */
     have_last_config = 1;
     hsusb_set_config(hsusb, &cfg);
 }
@@ -439,6 +445,12 @@ static void heartbeat_handler(CLOCK offset, void *data)
                         (unsigned long long)clk, vsync_get_warp_mode());
         }
     }
+    if (++config_check >= CONFIG_CHECK_HEARTBEATS) {
+        /* the SID count and the models change without a word to the engine
+           (and the sound system may not be there to pass it on) */
+        config_check = 0;
+        apply_config();
+    }
     if (hsusb_debug && (++heartbeats % 5000) == 0) {
         log_message(hsusb_log, "heartbeat %llu at clock %llu", (unsigned long long)heartbeats,
                     (unsigned long long)clk);
@@ -456,7 +468,17 @@ static void heartbeat_handler(CLOCK offset, void *data)
 
 int hardsidusb_available(void)
 {
-    return 1;
+    return hardsidusb_machine_supported();
+}
+
+/* The machines whose SID runs at the CPU's clock: the engine's timing and
+ * pitch take the CPU's clock for the SID's. Not the SID cartridges of the
+ * VIC-20, the Plus/4 and the PET, nor the CBM-II and the DTV. */
+int hardsidusb_machine_supported(void)
+{
+    return machine_class == VICE_MACHINE_C64 || machine_class == VICE_MACHINE_C64SC
+           || machine_class == VICE_MACHINE_SCPU64 || machine_class == VICE_MACHINE_C128
+           || machine_class == VICE_MACHINE_VSID;
 }
 
 static void hardsidusb_atexit(void)
@@ -466,11 +488,22 @@ static void hardsidusb_atexit(void)
 
 int hardsidusb_open(void)
 {
+    int i;
+
     if (hsusb != NULL) {
         return 0;
     }
     if (hsusb_log == LOG_DEFAULT) {
         hsusb_log = log_open("HardSID USB");
+    }
+    if (!hardsidusb_machine_supported()) {
+        log_error(hsusb_log, "HardSID USB is for the C64, the SuperCPU 64, the C128 and VSID");
+        return -1;
+    }
+    /* the registers as the machine has them now (the engine may be chosen
+       while a program plays): the first timeline starts from them */
+    for (i = 0; i < HARDSIDUSB_MAXSID; i++) {
+        memcpy(regs[i], sid_get_siddata((unsigned int)i), HSUSB_SID_REGISTERS);
     }
     hsusb = hsusb_create();
     if (hsusb == NULL) {
@@ -544,6 +577,7 @@ void hardsidusb_reset(void)
     if (hsusb != NULL && heartbeat_alarm != NULL) {
         alarm_set(heartbeat_alarm, maincpu_clk + HEARTBEAT_CYCLES);
     }
+    apply_config();
 }
 
 int hardsidusb_read(uint16_t addr, int chipno)
@@ -833,7 +867,14 @@ void hardsidusb_resources_shutdown(void)
         lib_free(socket_option_names[i]);
         socket_option_names[i] = NULL;
     }
-    /* res_device is freed with the resources */
+    /* the string values are ours to free (resources_shutdown() frees the
+       names only) */
+    lib_free(res_device);
+    res_device = NULL;
+    lib_free(res_prefer[0]);
+    res_prefer[0] = NULL;
+    lib_free(res_prefer[1]);
+    res_prefer[1] = NULL;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -868,6 +909,10 @@ int hardsidusb_cmdline_options_init(void)
 {
     cmdline_option_t one[2];
     int i;
+
+    if (!hardsidusb_machine_supported()) {
+        return 0;
+    }
 
     if (cmdline_register_options(cmdline_options) < 0) {
         return -1;
@@ -909,6 +954,11 @@ int hardsidusb_cmdline_options_init(void)
 #include "hardsidusb.h"
 
 int hardsidusb_available(void)
+{
+    return 0;
+}
+
+int hardsidusb_machine_supported(void)
 {
     return 0;
 }

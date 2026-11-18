@@ -68,6 +68,7 @@ typedef struct hardsidusb_unit_s {
 
 /* Always declared, so the UIs can ask without an #ifdef */
 int hardsidusb_available(void);
+int hardsidusb_machine_supported(void);
 
 #ifdef HAVE_HARDSIDUSB
 

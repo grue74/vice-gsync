@@ -96,6 +96,7 @@
 #include "hardsidusb.h"
 #include "lib.h"
 #include "machine.h"
+#include "mainlock.h"
 #include "mixerwidget.h"
 #include "resources.h"
 #include "sid.h"
@@ -765,7 +766,11 @@ static gboolean hsusb_status_update(gpointer data)
     char text[256];
 
     if (hsusb_status != NULL) {
+        /* the engine can be switched away on the VICE thread (a snapshot,
+           the monitor): ask under the main lock */
+        mainlock_obtain();
         hardsidusb_status_text(text, sizeof text);
+        mainlock_release();
         gtk_label_set_text(GTK_LABEL(hsusb_status), text);
     }
     return G_SOURCE_CONTINUE;
@@ -1467,9 +1472,7 @@ GtkWidget *sid_sound_widget_create(void)
 /* FIXME: HardSID options are missing */
 
 #ifdef HAVE_HARDSIDUSB
-    if (machine_class == VICE_MACHINE_C64 || machine_class == VICE_MACHINE_C64SC
-            || machine_class == VICE_MACHINE_SCPU64 || machine_class == VICE_MACHINE_C128
-            || machine_class == VICE_MACHINE_VSID) {
+    if (hardsidusb_machine_supported()) {
         hsusb_grid = create_hsusb_widget(current_engine);
         gtk_grid_attach(GTK_GRID(grid), hsusb_grid, 0, row + 6, 3, 1);
     }

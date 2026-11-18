@@ -935,9 +935,7 @@ sid_engine_model_t **sid_get_engine_model_list(void)
 #ifdef HAVE_HARDSIDUSB
     /* The C64 family and the C128 (the SID runs at the CPU's clock there);
        always listed, whether a unit is plugged in or not. */
-    if (machine_class == VICE_MACHINE_C64 || machine_class == VICE_MACHINE_C64SC
-        || machine_class == VICE_MACHINE_SCPU64 || machine_class == VICE_MACHINE_C128
-        || machine_class == VICE_MACHINE_VSID) {
+    if (hardsidusb_machine_supported()) {
         add_sid_engine_models(sid_engine_models_hardsidusb);
     }
 #endif
