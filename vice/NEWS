@@ -76,6 +76,12 @@ AND FIXING FURTHER GAMECONTROLLER RELATED ISSUES - PLEASE GET IN TOUCH!
 - reSID: remove aliasing noise by dithering.
 - reSID: fix for accidently introduced DC offset in 6581 filters
 - added support for USBSID-Pico
+- added the HardSID USB engine: HardSID 4U, UPlay and Uno driven directly over
+  USB, with no vendor driver (IOKit on macOS, libusb on Linux and Windows,
+  where WinUSB is bound with Zadig). Writes play at their exact cycle a set
+  latency behind the emulation, or in a low-latency mode; the pitch can be
+  corrected to the machine's clock; pause, menus and warp silence the unit.
+  Each SID plays on a socket of choice, or on one holding its model.
 
 - Add binary monitor CPUHISTORY_GET command.
 
