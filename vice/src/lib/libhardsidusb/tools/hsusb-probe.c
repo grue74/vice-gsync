@@ -152,8 +152,8 @@ static int send_sequence(hsusb_device_t *dev, const hsusb_sequence_t *seq)
                                                     &accepted);
         done += accepted;
         if (result == HSUSB_BUSY || result == HSUSB_TIMEOUT) {
-            if (hsusb_time_us() - start > 1000000) {
-                fprintf(stderr, "the unit took nothing for 1 s\n");
+            if (hsusb_time_us() - start > 2000000) {
+                fprintf(stderr, "the unit took nothing for 2 s\n");
                 return 1;
             }
             hsusb_sleep_us(2000);
@@ -164,7 +164,23 @@ static int send_sequence(hsusb_device_t *dev, const hsusb_sequence_t *seq)
             return 1;
         }
     }
-    return hsusb_device_flush(dev) == HSUSB_OK ? 0 : 1;
+    /* the open package too; the unit may be full for a while (the fill
+       rule), which isn't a failure */
+    for (;;) {
+        hsusb_result_t result = hsusb_device_flush(dev);
+        if (result == HSUSB_OK) {
+            return 0;
+        }
+        if (result != HSUSB_BUSY && result != HSUSB_TIMEOUT) {
+            fprintf(stderr, "flush failed: %s\n", hsusb_result_name(result));
+            return 1;
+        }
+        if (hsusb_time_us() - start > 2000000) {
+            fprintf(stderr, "the unit took nothing for 2 s\n");
+            return 1;
+        }
+        hsusb_sleep_us(2000);
+    }
 }
 
 static int silence(hsusb_device_t *dev, unsigned mask, unsigned control0)
@@ -186,7 +202,11 @@ static int silence(hsusb_device_t *dev, unsigned mask, unsigned control0)
     if (send_sequence(dev, &seq) != 0) {
         return 1;
     }
-    return hsusb_device_wait_empty(dev, 1000) == HSUSB_OK ? 0 : 1;
+    if (hsusb_device_wait_empty(dev, 2000) != HSUSB_OK) {
+        fprintf(stderr, "the silence wasn't confirmed: the queue didn't run empty\n");
+        return 1;
+    }
+    return 0;
 }
 
 int main(int argc, char **argv)
@@ -242,8 +262,13 @@ int main(int argc, char **argv)
                     seq.size = 1;
                     rc = send_sequence(dev, &seq);
                 }
-                if (rc == 0) {
-                    rc = silence(dev, 1u << socket, HSUSB_TEST_TONE_CONTROL);
+                /* whatever happened above: never leave the note on */
+                if (rc != 0) {
+                    hsusb_device_abort(dev);
+                }
+                if (silence(dev, 1u << socket, HSUSB_TEST_TONE_CONTROL) != 0) {
+                    rc = 1;
+                    fprintf(stderr, "the note may still sound: run hsusb-probe silence\n");
                 }
                 print_status(hsusb_device_last_status(dev));
                 close_unit(dev, transport);
