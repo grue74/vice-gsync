@@ -94,6 +94,18 @@ direction of and with testing by the repository owner.
   fixed; switching the engine mid-tune now plays at once (checked on the
   4U).
 
+### 2026-11-18 (night): the owner's first tries
+
+- GTK3: the HardSID USB section made the SID page too tall (the settings
+  pages don't scroll): moved to a page of its own, Audio > HardSID USB.
+  The settings window's title bar background was missing: not touched by
+  this branch, to check against a stock VICE or a bundled `.app`.
+- Three "underruns" at the start of a demo: the emulation standing still
+  at start-up (unit ran dry, silenced, restarted: correct), but counted as
+  underruns. Now counted as stalls, apart.
+- The owner's quick tests of x64sc, x128 and vsid: the support works, and
+  settings changed mid-run apply as they should.
+
 ## Open questions
 
 - Windows: the latency default (40 ms) is to be confirmed by measurement there.
