@@ -55,6 +55,7 @@
 #include "parsid.h"
 #endif
 
+#include "hardsidusb.h"
 #ifdef HAVE_USBSID
 #include "usbsid.h"
 #endif
@@ -127,6 +128,14 @@ static const struct engine_s engine_match[] = {
     { "par", SID_PARSID },
     { "lpt", SID_PARSID },
 #endif
+#endif
+#ifdef HAVE_HARDSIDUSB
+    { "2304", SID_HARDSIDUSB_6581 },
+    { "hardsidusb", SID_HARDSIDUSB_6581 },
+    { "hsusb", SID_HARDSIDUSB_6581 },
+    { "hsusb6581", SID_HARDSIDUSB_6581 },
+    { "2305", SID_HARDSIDUSB_8580 },
+    { "hsusb8580", SID_HARDSIDUSB_8580 },
 #endif
 #ifdef HAVE_USBSID
     { "1792", SID_USBSID },
@@ -538,6 +547,14 @@ static char *build_sid_cmdline_option(int sid_type)
     }
 #endif
 
+#ifdef HAVE_HARDSIDUSB
+    if (sid_type == SIDTYPE_SID) {
+        new = util_concat(old, ", 2304: HardSID USB 6581, 2305: HardSID USB 8580", NULL);
+        lib_free(old);
+        old = new;
+    }
+#endif
+
 #ifdef HAVE_RESIDFP
     /* add residfp options if available */
     if (sid_type != SIDTYPE_SIDCART) {
@@ -620,6 +637,14 @@ static char *build_sid_engine_cmdline_option(int sid_type)
     /* add usbsid options if available */
     if (usbsid_available()) {
         new = util_concat(old, ", 7: USBSID-Pico", NULL);
+        lib_free(old);
+        old = new;
+    }
+#endif
+
+#ifdef HAVE_HARDSIDUSB
+    if (sid_type == SIDTYPE_SID) {
+        new = util_concat(old, ", 9: HardSID USB", NULL);
         lib_free(old);
         old = new;
     }
@@ -731,6 +756,12 @@ int sid_cmdline_options_init(int sid_type)
     }
 #endif
 
+#ifdef HAVE_HARDSIDUSB
+    if (hardsidusb_cmdline_options_init() < 0) {
+        return -1;
+    }
+#endif
+
     if ((machine_class != VICE_MACHINE_C64DTV) &&
         (machine_class != VICE_MACHINE_VIC20) &&
         (machine_class != VICE_MACHINE_PLUS4) &&
@@ -770,6 +801,9 @@ int sid_cmdline_options_init(int sid_type)
 
 void sid_cmdline_options_shutdown(void)
 {
+#ifdef HAVE_HARDSIDUSB
+    hardsidusb_resources_shutdown();
+#endif
     /* sidengine_cmdline_options[0].description */
     if (sid_return) {
         lib_free(sid_return);

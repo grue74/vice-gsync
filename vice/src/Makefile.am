@@ -199,6 +199,7 @@ noinst_HEADERS = \
 	gfxoutput.h \
 	h6809regs.h \
 	hardsid.h \
+	hardsidusb.h \
 	iecbus.h \
 	iecdrive.h \
 	imagecontents.h \
@@ -573,6 +574,9 @@ endif
 if HAVE_USBSID
 usbsiddrv_lib = $(top_builddir)/src/lib/libusbsiddrv/libusbsiddrv.a
 endif
+if HAVE_HARDSIDUSB
+hardsidusb_lib = $(top_builddir)/src/lib/libhardsidusb/libhardsidusb.a
+endif
 hwsiddrv_lib = $(top_builddir)/src/arch/shared/hwsiddrv/libhwsiddrv.a
 hvsc_lib = $(top_builddir)/src/hvsc/libhvsc.a
 iecbus_lib = $(top_builddir)/src/iecbus/libiecbus.a
@@ -634,12 +638,16 @@ resid_dtv_libs = @RESID_DTV_LIBS@
 #residfp_libs = @RESIDFP_LIBS@
 
 # external libraries required for all emulators
-emu_extlibs = @UI_LIBS@ @SDL_EXTRA_LIBS@ @SOUND_LIBS@ @JOY_LIBS@ @GFXOUTPUT_LIBS@ @ZLIB_LIBS@ @DYNLIB_LIBS@ @ARCH_LIBS@ $(archdep_lib) $(linenoise_ng_lib)
+emu_extlibs = @UI_LIBS@ @SDL_EXTRA_LIBS@ @SOUND_LIBS@ @JOY_LIBS@ @HARDSIDUSB_LIBS@ @GFXOUTPUT_LIBS@ @ZLIB_LIBS@ @DYNLIB_LIBS@ @ARCH_LIBS@ $(archdep_lib) $(linenoise_ng_lib)
 
 driver_libs = $(joyport_lib) $(samplerdrv_lib) $(sounddrv_lib) $(mididrv_lib) $(socketdrv_lib) $(hwsiddrv_lib) $(gfxoutputdrv_lib) $(printerdrv_lib) $(diskimage_lib) $(fsdevice_lib) $(tape_lib) $(fileio_lib) $(serial_lib) $(core_lib)
 
 if HAVE_USBSID
 driver_libs += $(usbsiddrv_lib)
+endif
+
+if HAVE_HARDSIDUSB
+driver_libs += $(hardsidusb_lib)
 endif
 
 if HAVE_RESIDFP
@@ -687,6 +695,10 @@ vsid_libs =  \
 
 if HAVE_USBSID
 vsid_libs += $(usbsiddrv_lib)
+endif
+
+if HAVE_HARDSIDUSB
+vsid_libs += $(hardsidusb_lib)
 endif
 
 if HAVE_RESIDFP
@@ -1532,6 +1544,11 @@ if HAVE_USBSID
 $(usbsiddrv_lib):
 	@echo "making all in lib/libusbsiddrv"
 	@(cd lib/libusbsiddrv && $(MAKE))
+endif
+if HAVE_HARDSIDUSB
+$(hardsidusb_lib):
+	@echo "making all in lib/libhardsidusb"
+	@(cd lib/libhardsidusb && $(MAKE))
 endif
 $(hwsiddrv_lib):
 	@echo "making all in arch/shared/hwsiddrv"

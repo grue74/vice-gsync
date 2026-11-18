@@ -46,7 +46,8 @@ enum {
     SID_ENGINE_HARDSID,
     SID_ENGINE_PARSID,      /* CAUTION: actually 3 engines, one per LPT */
     SID_ENGINE_USBSID = 7,
-    SID_ENGINE_RESIDFP
+    SID_ENGINE_RESIDFP,
+    SID_ENGINE_HARDSIDUSB = 9
 };
 
 
@@ -75,6 +76,12 @@ enum {
 
 /** \brief  Maximum number of supported SIDs for the USBSID engine */
 #define SID_ENGINE_USBSID_NUM_SIDS          4
+
+/** \brief  Maximum number of supported SIDs for the HardSID USB engine
+ *
+ * One unit has up to four sockets; SIDs beyond the sockets aren't played.
+ */
+#define SID_ENGINE_HARDSIDUSB_NUM_SIDS      4
 
 enum {
     SID_RESID_SAMPLING_FAST = 0,
@@ -108,6 +115,8 @@ enum {
 #define SID_HARDSID               (SID_ENGINE_HARDSID << 8)
 #define SID_PARSID                (SID_ENGINE_PARSID << 8)
 #define SID_USBSID                (SID_ENGINE_USBSID << 8)
+#define SID_HARDSIDUSB_6581       ((SID_ENGINE_HARDSIDUSB << 8) | SID_MODEL_6581)
+#define SID_HARDSIDUSB_8580       ((SID_ENGINE_HARDSIDUSB << 8) | SID_MODEL_8580)
 #define SID_RESIDFP_6581          ((SID_ENGINE_RESIDFP << 8) | SID_MODEL_6581)
 #define SID_RESIDFP_8580          ((SID_ENGINE_RESIDFP << 8) | SID_MODEL_8580)
 #define SID_RESIDFP_8580D         ((SID_ENGINE_RESIDFP << 8) | SID_MODEL_8580D)

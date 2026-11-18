@@ -39,6 +39,7 @@
 #ifdef HAVE_PARSID
 #include "parsid.h"
 #endif
+#include "hardsidusb.h"
 #ifdef HAVE_USBSID
 #include "usbsid.h"
 #endif
@@ -158,6 +159,9 @@ static int set_sid_engine(int set_engine, void *param)
 #endif
 #ifdef HAVE_USBSID
         case SID_ENGINE_USBSID:
+#endif
+#ifdef HAVE_HARDSIDUSB
+        case SID_ENGINE_HARDSIDUSB:
 #endif
             break;
         default:
@@ -731,6 +735,14 @@ int sid_common_resources_init(void)
     }
 #endif
 
+#ifdef HAVE_HARDSIDUSB
+    /* Always registered, so a vicerc keeps its settings while the unit is
+       unplugged. */
+    if (hardsidusb_resources_init() < 0) {
+        return -1;
+    }
+#endif
+
     return resources_register_int(common_resources_int);
 }
 
@@ -852,6 +864,16 @@ static sid_engine_model_t sid_engine_models_usbsid[] = {
 };
 #endif
 
+#ifdef HAVE_HARDSIDUSB
+/* Two entries like ReSID's, so the model the SID asks for (which picks a
+   socket when the socket is "auto") survives choosing the engine. */
+static sid_engine_model_t sid_engine_models_hardsidusb[] = {
+    { "HardSID USB 6581", SID_HARDSIDUSB_6581 },
+    { "HardSID USB 8580", SID_HARDSIDUSB_8580 },
+    { NULL, -1 }
+};
+#endif
+
 static void add_sid_engine_models(sid_engine_model_t *sid_engine_models)
 {
     int i = 0;
@@ -910,6 +932,16 @@ sid_engine_model_t **sid_get_engine_model_list(void)
     }
 #endif
 
+#ifdef HAVE_HARDSIDUSB
+    /* The C64 family and the C128 (the SID runs at the CPU's clock there);
+       always listed, whether a unit is plugged in or not. */
+    if (machine_class == VICE_MACHINE_C64 || machine_class == VICE_MACHINE_C64SC
+        || machine_class == VICE_MACHINE_SCPU64 || machine_class == VICE_MACHINE_C128
+        || machine_class == VICE_MACHINE_VSID) {
+        add_sid_engine_models(sid_engine_models_hardsidusb);
+    }
+#endif
+
     sid_engine_model_list[num_sid_engine_models] = NULL;
 
     return sid_engine_model_list;
@@ -945,6 +977,11 @@ static int sid_check_engine_model(int engine, int model)
         case SID_RESIDFP_8580D:
 #endif
 #if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESIDFP)
+            return 0;
+#endif
+#ifdef HAVE_HARDSIDUSB
+        case SID_HARDSIDUSB_6581:
+        case SID_HARDSIDUSB_8580:
             return 0;
 #endif
 #ifdef HAVE_RESID_DTV
