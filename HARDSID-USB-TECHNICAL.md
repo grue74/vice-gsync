@@ -263,9 +263,15 @@ measured; 30 ms is safe on a Mac.
   (`sound_close()` while `archdep_is_exiting()`, with an `atexit()` fallback).
 - **Reads** of $00-$18 return the shadow; $19-$1F return -1, so VICE's own fallback
   gives the paddles and a pseudo-random OSC3/ENV3, as for the other hardware engines.
-- **Sockets.** Each VICE SID (up to 10) plays on socket 1-4, off, or auto: the lowest
-  free socket holding its model, else one with the other model (logged). A socket with
-  no chip is never written to.
+- **Sockets.** Each VICE SID (up to 10) plays on socket 1-4, off, or auto. Auto takes
+  the first free socket of the favourite list for the SID's model
+  (`SidHardSIDUSBPrefer6581`, `SidHardSIDUSBPrefer8580`, e.g. "2 3"), else the lowest
+  free socket holding its model, else one with the other model (logged). The model is
+  the machine's (`SidModel`, `Sid2Model`...; vsid sets them from each tune). A socket
+  with no chip is never written to. The engine looks at the SID count and the models
+  every 64 heartbeats, so a change is followed whatever set it.
+- **Choosing the engine while a program plays** starts the unit from VICE's own SID
+  registers, so the music goes on (checked on the 4U).
 - **Snapshots** keep each SID's 25 registers in a `SIDHARDSIDUSB` module; loading one
   starts an epoch from them.
 - **Settings.** GTK3: a HardSID USB section on the SID page (unit, from the units
@@ -320,7 +326,20 @@ heartbeat restarted the timeline (4.6). Found and not ours: a VICE start-up dial
 empty `-config` file) and an audio output that stops taking samples both stall the
 emulation, and the unit then goes silent as designed.
 
-### 6.3 Not yet tested
+### 6.3 Reviews
+
+Two independent reviews read the code without the author's conclusions: one of the
+library's concurrency and timing, one of the VICE integration. Their confirmed
+findings were all fixed: giving the same configuration again restarted the clock
+adapter mid-epoch; a USB timeout during a halt lost the silence; a BEGIN during play
+didn't halt the old timeline; the cycle conversion's cost grew with the epoch's length;
+an engine chosen mid-tune started from an empty register shadow; the GTK status timer
+read the library's handle without VICE's main lock; the engine could be forced onto
+machines it isn't for; the configuration was followed only through the sound system;
+string resources leaked; configure on Windows tied HardSID USB to USBSID-Pico. The
+library ones have regression tests that fail without the fix.
+
+### 6.4 Not yet tested
 
 - Windows and Linux on hardware (the code compiles with MinGW-w64 64- and 32-bit and
   links against libusb 1.0.30; the libusb transport is flipSID's, which has run on
