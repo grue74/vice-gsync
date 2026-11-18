@@ -97,6 +97,8 @@ static CLOCK last_clk = 0;
 static int speed_check = 0;
 static int speed_ok = 1;
 static int atexit_done = 0;
+static int hsusb_debug = 0; /* VICE_HARDSIDUSB_DEBUG */
+static uint64_t heartbeats = 0;
 
 /* Resources */
 static char *res_device = NULL;
@@ -321,6 +323,10 @@ static void send_begin(CLOCK clk)
     if (hsusb_begin(hsusb, (uint64_t)clk, (unsigned)sid_count(),
                     (const uint8_t (*)[HSUSB_SID_REGISTERS])regs)) {
         need_begin = 0;
+        if (hsusb_debug) {
+            log_message(hsusb_log, "begin at clock %llu (%d SIDs)", (unsigned long long)clk,
+                        sid_count());
+        }
     }
 }
 
@@ -338,16 +344,32 @@ static int is_live(void)
 }
 
 /* The emulated clock jumped back (a reset, a snapshot): a new epoch, and
- * the heartbeat goes on from here. */
+ * the heartbeat goes on from here.
+ *
+ * A write may come a cycle or two before the heartbeat it follows, which is
+ * no jump: a read-modify-write instruction stores once at clk - 1, and
+ * sid_store_chip() runs the alarms that are due up to a cycle or two ahead
+ * before it stores. A reset or a snapshot moves the clock back by far more
+ * than CLOCK_JUMP_CYCLES. */
+#define CLOCK_JUMP_CYCLES   64
+
 static void check_clock(CLOCK clk)
 {
-    if (clk < last_clk) {
+    if (clk + CLOCK_JUMP_CYCLES < last_clk) {
         need_begin = 1;
+        if (hsusb_debug) {
+            log_message(hsusb_log, "the clock went back from %llu to %llu",
+                        (unsigned long long)last_clk, (unsigned long long)clk);
+        }
+        last_clk = clk;
         if (heartbeat_alarm != NULL) {
             alarm_set(heartbeat_alarm, clk + HEARTBEAT_CYCLES);
         }
+        return;
     }
-    last_clk = clk;
+    if (clk > last_clk) {
+        last_clk = clk;
+    }
 }
 
 static void heartbeat_handler(CLOCK offset, void *data)
@@ -362,7 +384,18 @@ static void heartbeat_handler(CLOCK offset, void *data)
     /* the alarm only runs while the emulation does: whatever suspended the
        sound is over (sound_resume() isn't reached without a sound device) */
     suspended = 0;
-    live = is_live();
+    {
+        int was_live = live;
+        live = is_live();
+        if (hsusb_debug && live != was_live) {
+            log_message(hsusb_log, "live %d -> %d at clock %llu (warp %d)", was_live, live,
+                        (unsigned long long)clk, vsync_get_warp_mode());
+        }
+    }
+    if (hsusb_debug && (++heartbeats % 5000) == 0) {
+        log_message(hsusb_log, "heartbeat %llu at clock %llu", (unsigned long long)heartbeats,
+                    (unsigned long long)clk);
+    }
     hsusb_clock(hsusb, (uint64_t)clk, hsusb_now_ns(), live);
     if (live && (need_begin || hsusb_begin_owed(hsusb))) {
         send_begin(clk);
@@ -397,6 +430,13 @@ int hardsidusb_open(void)
         log_error(hsusb_log, "the HardSID USB service couldn't start");
         return -1;
     }
+    /* VICE_HARDSIDUSB_DEBUG=1: the library's debug lines too (epochs,
+       halts, a health line every 5 s) */
+    if (getenv("VICE_HARDSIDUSB_DEBUG") != NULL) {
+        hsusb_debug = 1;
+        hsusb_log_set_debug(hsusb, 1);
+        log_message(hsusb_log, "open at clock %llu", (unsigned long long)maincpu_clk);
+    }
     if (!atexit_done) {
         atexit_done = 1;
         atexit(hardsidusb_atexit);
@@ -415,6 +455,9 @@ int hardsidusb_open(void)
 
 int hardsidusb_close(void)
 {
+    if (hsusb_debug) {
+        log_message(hsusb_log, "close at clock %llu", (unsigned long long)maincpu_clk);
+    }
     if (heartbeat_alarm != NULL) {
         alarm_unset(heartbeat_alarm);
     }
@@ -445,6 +488,9 @@ void hardsidusb_shutdown(void)
 
 void hardsidusb_reset(void)
 {
+    if (hsusb_debug) {
+        log_message(hsusb_log, "reset at clock %llu", (unsigned long long)maincpu_clk);
+    }
     memset(regs, 0, sizeof regs);
     need_begin = 1;
     last_clk = maincpu_clk;

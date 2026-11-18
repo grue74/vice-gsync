@@ -183,6 +183,7 @@ struct hsusb_sched_s {
     hsusb_sched_stats_t stats;
     hsusb_sched_stats_t logged;
     int64_t last_trouble_ns;
+    int64_t last_health_ns;
     int64_t now_ns;
 };
 
@@ -514,9 +515,14 @@ static void drop_backlog(hsusb_sched_t *s)
 
 /* The gate shut (pause, stale heartbeat, a configuration change, an
  * overflow): halt, end the epoch, ask for a new BEGIN. */
-static hsusb_result_t close_gate(hsusb_sched_t *s)
+static hsusb_result_t close_gate(hsusb_sched_t *s, const char *why)
 {
-    hsusb_result_t result = halt_device(s, 0, 0);
+    hsusb_result_t result;
+
+    if (s->epoch_live || s->primed) {
+        sched_log(s, HSUSB_LOG_DEBUG, "halt: %s", why);
+    }
+    result = halt_device(s, 0, 0);
 
     s->epoch_live = 0;
     s->need_prime = 0;
@@ -1069,6 +1075,7 @@ static hsusb_result_t check_underrun(hsusb_sched_t *s, int64_t now)
        until the next timeline, so the chips are silenced; nothing is queued,
        so there is nothing to abort. */
     s->stats.underruns++;
+    sched_log(s, HSUSB_LOG_DEBUG, "underrun: the unit ran dry");
     result = halt_device(s, 0, 0);
     s->epoch_live = 0;
     s->need_prime = 0;
@@ -1098,7 +1105,7 @@ static hsusb_result_t check_stuck(hsusb_sched_t *s, int64_t now)
         s->stats.stuck_restarts++;
         sched_log(s, HSUSB_LOG_WARNING, "the unit took nothing for 1 s: aborted and started again");
         s->last_progress_ns = now;
-        return close_gate(s);
+        return close_gate(s, "stuck");
     }
     return HSUSB_OK;
 }
@@ -1327,7 +1334,7 @@ hsusb_result_t hsusb_sched_tick(hsusb_sched_t *s, int64_t now, hsusb_ring_t *rin
 
     if (s->halt_requested) {
         s->halt_requested = 0;
-        result = close_gate(s);
+        result = close_gate(s, "the configuration changed");
         if (result != HSUSB_OK) {
             return result;
         }
@@ -1339,7 +1346,7 @@ hsusb_result_t hsusb_sched_tick(hsusb_sched_t *s, int64_t now, hsusb_ring_t *rin
     }
     if (s->backlog_count == BACKLOG_CAPACITY) {
         sched_log(s, HSUSB_LOG_WARNING, "the backlog overflowed: started again");
-        result = close_gate(s);
+        result = close_gate(s, "backlog overflow");
         if (result != HSUSB_OK) {
             return result;
         }
@@ -1348,7 +1355,7 @@ hsusb_result_t hsusb_sched_tick(hsusb_sched_t *s, int64_t now, hsusb_ring_t *rin
     /* the gate */
     if (s->epoch_live && s->have_heartbeat
         && (!s->hb_live || now - s->hb_ns > stale_ns(s))) {
-        result = close_gate(s);
+        result = close_gate(s, !s->hb_live ? "not live (pause, warp, menu)" : "stale heartbeat");
         if (result != HSUSB_OK) {
             return result;
         }
@@ -1373,6 +1380,18 @@ hsusb_result_t hsusb_sched_tick(hsusb_sched_t *s, int64_t now, hsusb_ring_t *rin
     queue_ns = cycles_to_ns(s, (int64_t)device_cycles_sent(s) - (int64_t)s->est_x);
     s->stats.queue_us = queue_ns / 1000;
     log_trouble(s, now);
+    if (s->primed && now - s->last_health_ns >= 5000000000LL) {
+        s->last_health_ns = now;
+        sched_log(s, HSUSB_LOG_DEBUG,
+                  "playing: writes %llu, late %llu, underruns %llu, dropped %llu; queue %lld us, "
+                  "headroom %lld us (worst %lld), trim %lld cycles (%llu steps), unit rate %.1f ppm",
+                  (unsigned long long)s->stats.writes, (unsigned long long)s->stats.late_writes,
+                  (unsigned long long)s->stats.underruns, (unsigned long long)s->stats.dropped,
+                  (long long)s->stats.queue_us, (long long)s->stats.headroom_us,
+                  (long long)s->stats.worst_headroom_us, (long long)s->stats.trim_cycles,
+                  (unsigned long long)s->stats.trim_steps,
+                  (s->rate / s->nominal_rate - 1.0) * 1e6);
+    }
     return HSUSB_OK;
 }
 
