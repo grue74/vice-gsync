@@ -398,7 +398,19 @@ static const hsusb_transport_ops_t libusb_transport_ops = {
 /* ------------------------------------------------------------------------ */
 /* The host */
 
+static hsusb_host_t *host_create(char *error, size_t error_size, int raise);
+
 hsusb_host_t *hsusb_host_create(char *error, size_t error_size)
+{
+    return host_create(error, error_size, 1);
+}
+
+hsusb_host_t *hsusb_host_create_for_listing(char *error, size_t error_size)
+{
+    return host_create(error, error_size, 0);
+}
+
+static hsusb_host_t *host_create(char *error, size_t error_size, int raise)
 {
     hsusb_host_t *host;
     libusb_context *context = NULL;
@@ -437,8 +449,10 @@ hsusb_host_t *hsusb_host_create(char *error, size_t error_size)
 #ifdef _WIN32
     /* Its completion thread, which every transfer waits for
      * (hsusb_windows.h says why). */
-    host->raised = hsusb_win_raise_new_completion_threads(&before, HSUSB_RAISE_PATIENCE_MS);
+    host->raised = raise ? hsusb_win_raise_new_completion_threads(&before, HSUSB_RAISE_PATIENCE_MS)
+                         : -1;
 #else
+    (void)raise;
     host->raised = -1;
 #endif
     return host;

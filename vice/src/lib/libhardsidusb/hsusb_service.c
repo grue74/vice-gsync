@@ -653,7 +653,7 @@ int hsusb_list(hsusb_unit_info_t *out, int max)
     int n;
     int i;
 
-    host = hsusb_host_create(error, sizeof error);
+    host = hsusb_host_create_for_listing(error, sizeof error);
     if (host == NULL) {
         return -1;
     }

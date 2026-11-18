@@ -755,6 +755,11 @@ struct hsusb_host_s {
     int unused;
 };
 
+hsusb_host_t *hsusb_host_create_for_listing(char *error, size_t error_size)
+{
+    return hsusb_host_create(error, error_size);
+}
+
 hsusb_host_t *hsusb_host_create(char *error, size_t error_size)
 {
     hsusb_host_t *host = calloc(1, sizeof *host);

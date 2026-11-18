@@ -184,6 +184,13 @@ typedef struct hsusb_unusable_unit_s {
  * \param[out]  error   why it failed, when it returns NULL
  */
 hsusb_host_t *hsusb_host_create(char *error, size_t error_size);
+
+/** \brief  A host only for hsusb_host_list_units(): on Windows it skips
+ *          raising libusb's completion thread (which takes up to 200 ms and
+ *          matters only for transfers). The same as hsusb_host_create()
+ *          elsewhere. */
+hsusb_host_t *hsusb_host_create_for_listing(char *error, size_t error_size);
+
 void hsusb_host_destroy(hsusb_host_t *host);
 
 /** \brief  The HardSID units plugged in, in the system's order
