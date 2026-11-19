@@ -133,6 +133,19 @@ direction of and with testing by the repository owner.
 - 3SID and 4SID confirmed by the owner on the 4U, in x64sc and vsid: Resonance 3SID
   (.prg and .sid), Devils ReSIDence 3SID (`DEMOS/A-F`) and Megachase 4SID (.d64
   and .sid).
+
+### 2026-11-19: Windows distributions
+
+- Built `GTK3VICE-3.10-win64-hardsid-unofficial-20261119.zip` and
+  `SDL2VICE-...` with VICE's own `make bindist`, in MSYS2 UCRT64 (MINGW64 no
+  longer has libusb), with the CI's release configure options and
+  `--enable-hardsidusb` (outside the repository, not in git). Both start, and
+  the HardSID USB engine comes up and reports no unit (none attached there);
+  not yet tried with the hardware.
+- SDL2 didn't start ("Failed loading SDL3 library"): as on macOS, MSYS2's SDL2
+  is sdl2-compat and the Windows bindist script didn't copy `SDL3.dll`. Fixed
+  in `arch/sdl/make-bindist_win32.sh`; write-up and a standalone patch for
+  upstream (trunk r46417): `patches/bindist-sdl2-compat-sdl3.{md,patch}`.
 - macOS packages rebuilt with the click fix and the status bar notices:
   `vice-arm64-{gtk3,sdl2}-3.10-hardsid-unofficial-2026-11-19.dmg` (`dist/`,
   ad-hoc signed; they replace the 2026-11-18 ones).
