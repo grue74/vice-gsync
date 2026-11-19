@@ -133,6 +133,17 @@ direction of and with testing by the repository owner.
 - 3SID and 4SID confirmed by the owner on the 4U, in x64sc and vsid: Resonance 3SID
   (.prg and .sid), Devils ReSIDence 3SID (`DEMOS/A-F`) and Megachase 4SID (.d64
   and .sid).
+- macOS packages rebuilt with the click fix and the status bar notices:
+  `vice-arm64-{gtk3,sdl2}-3.10-hardsid-unofficial-2026-11-19.dmg` (`dist/`,
+  ad-hoc signed; they replace the 2026-11-18 ones).
+- SDL vsid's screen turned to sheared garbage when a tune switched the machine
+  between PAL and NTSC (Super Mario Bros 2SID is NTSC). A stock VICE bug: the vsid
+  text buffer and its placement were set up only once, at startup. Fixed in
+  `arch/sdl/ui.c`; confirmed by the owner. Write-up and upstream patch:
+  `patches/sdl-vsid-video-standard.{md,patch}`.
+- macOS packages rebuilt again with the SDL vsid fix, under the same names
+  (`vice-arm64-{gtk3,sdl2}-3.10-hardsid-unofficial-2026-11-19.dmg`, `dist/`,
+  ad-hoc signed; they replace the earlier 2026-11-19 ones).
 
 ### 2026-11-19: Windows distributions
 
@@ -146,9 +157,6 @@ direction of and with testing by the repository owner.
   is sdl2-compat and the Windows bindist script didn't copy `SDL3.dll`. Fixed
   in `arch/sdl/make-bindist_win32.sh`; write-up and a standalone patch for
   upstream (trunk r46417): `patches/bindist-sdl2-compat-sdl3.{md,patch}`.
-- macOS packages rebuilt with the click fix and the status bar notices:
-  `vice-arm64-{gtk3,sdl2}-3.10-hardsid-unofficial-2026-11-19.dmg` (`dist/`,
-  ad-hoc signed; they replace the 2026-11-18 ones).
 
 ## Open questions
 

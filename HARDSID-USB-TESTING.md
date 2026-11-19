@@ -36,8 +36,8 @@ The release zips, GTK3 and SDL2, as VICE's release workflow makes them (its conf
 options, `make bindist`) plus HardSID USB, from the commit checked out. In an
 **MSYS2 UCRT64** shell:
 
-    git clone -b hardsid-usb git@gitlab.com:dahliazone/c64/vice-hardsid-libusb.git
-    cd vice-hardsid-libusb
+    git clone -b hardsid-usb git@gitlab.com:dahliazone/c64/vice-hardsid-usb.git
+    cd vice-hardsid-usb
     scripts/windows-release.sh            # or: scripts/windows-release.sh GTK3
 
 The zips (`GTK3VICE-3.10-win64-hardsid-unofficial-<date>.zip`, `SDL2VICE-...`) go to
@@ -101,7 +101,7 @@ and libusb-1.0's development package (`libusb-1.0-0-dev` on Debian and Ubuntu,
 
 ### Build and try
 
-    cd vice-hardsid-libusb/vice
+    cd vice-hardsid-usb/vice
     ./autogen.sh
     ./configure --enable-gtk3ui
     make -j8
