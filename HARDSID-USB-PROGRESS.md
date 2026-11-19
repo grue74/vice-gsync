@@ -130,6 +130,9 @@ direction of and with testing by the repository owner.
 - The unit in use by another program (flipSID) showed only in the log, and vsid
   looked as if it played. Now the problem goes on the status bar and stays until
   the unit is back ("... playing", fading). Confirmed by the owner (GTK3).
+- 3SID and 4SID confirmed by the owner on the 4U, in x64sc and vsid: Resonance 3SID
+  (.prg and .sid), Devils ReSIDence 3SID (`DEMOS/A-F`) and Megachase 4SID (.d64
+  and .sid).
 
 ## Open questions
 
