@@ -133,6 +133,9 @@ direction of and with testing by the repository owner.
 - 3SID and 4SID confirmed by the owner on the 4U, in x64sc and vsid: Resonance 3SID
   (.prg and .sid), Devils ReSIDence 3SID (`DEMOS/A-F`) and Megachase 4SID (.d64
   and .sid).
+- macOS packages rebuilt with the click fix and the status bar notices:
+  `vice-arm64-{gtk3,sdl2}-3.10-hardsid-unofficial-2026-11-19.dmg` (`dist/`,
+  ad-hoc signed; they replace the 2026-11-18 ones).
 
 ## Open questions
 
