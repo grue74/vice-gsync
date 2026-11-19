@@ -1635,7 +1635,15 @@ void fakesid_reset(struct sound_s *psid, CLOCK cpu_clk) {
 
 int fakesid_calculate_samples(struct sound_s *psid, short *pbuf, int nr,
                             int interleave, CLOCK *delta_t) {
-    memset(pbuf, 0, 2 * nr);
+    int i;
+
+    /* Silence this SID's samples only: with stereo output the buffer holds
+       both channels interleaved (SID 2 starts at pbuf + 1), so a plain
+       memset of nr samples would clear half of each channel and leave the
+       rest of the buffer's old contents to be played as clicks. */
+    for (i = 0; i < nr; i++) {
+        pbuf[i * interleave] = 0;
+    }
     return nr;
 }
 char *fakesid_dump_state(struct sound_s *psid) {

@@ -119,6 +119,13 @@ direction of and with testing by the repository owner.
   the development command line) had been saved in the owner's vicerc, so the
   app found no ROMs and quit. Removed (backup kept). Not a bundle problem.
 - The owner: both GTK3 and SDL2 builds work on this Mac.
+- 2SID crackle (What Is Love, 2026-11-19): the 4U's own output matched
+  flipSID's, but VICE's sound output (heard together with the unit through
+  the same interface) carried ~50 one-sample spikes a second. An existing VICE
+  bug shared by every hardware engine: `fakesid_calculate_samples` cleared
+  `nr` contiguous samples, ignoring the stereo interleave, so half of each
+  2SID stereo buffer kept stale data. Fixed in `sid/sid.c`; the output is now
+  all zeros.
 
 ## Open questions
 
