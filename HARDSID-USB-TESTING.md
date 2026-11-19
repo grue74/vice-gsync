@@ -22,30 +22,38 @@ put the vendor's driver back the same way).
 
 ### Once: MSYS2
 
-Install MSYS2 (https://www.msys2.org) and open the **MSYS2 MINGW64** shell. Then, as
-in VICE's `doc/building/Windows-MinGW-GTK3-Howto.txt`:
+From PowerShell, in the repository:
 
-    pacman -Syu
-    pacman -S --noconfirm --needed autotools base-devel git p7zip unzip zip
-    pacman -S --noconfirm --needed mingw-w64-x86_64-gcc mingw-w64-x86_64-glew \
-        mingw-w64-x86_64-gtk3 mingw-w64-x86_64-icoutils mingw-w64-x86_64-ntldd \
-        mingw-w64-x86_64-xa65 mingw-w64-x86_64-libusb mingw-w64-x86_64-pkgconf
+    powershell -ExecutionPolicy Bypass -File scripts\windows-setup-msys2.ps1
 
-(`mingw-w64-x86_64-libusb` is what HardSID USB adds.)
+It installs MSYS2 with winget if it isn't there (to `C:\msys64`), updates it and
+installs the build packages, for the **UCRT64** environment: the MINGW64 repository
+no longer has libusb. Safe to run again.
 
 ### Build
 
+The release zips, GTK3 and SDL2, as VICE's release workflow makes them (its configure
+options, `make bindist`) plus HardSID USB, from the commit checked out. In an
+**MSYS2 UCRT64** shell:
+
     git clone -b hardsid-usb git@gitlab.com:dahliazone/c64/vice-hardsid-libusb.git
-    cd vice-hardsid-libusb/vice
+    cd vice-hardsid-libusb
+    scripts/windows-release.sh            # or: scripts/windows-release.sh GTK3
+
+The zips (`GTK3VICE-3.10-win64-hardsid-unofficial-<date>.zip`, `SDL2VICE-...`) go to
+`dist/`. They are self-contained, `libusb-1.0.dll` included: unzip anywhere.
+`scripts/windows-release.sh --help` for the options.
+
+For a development build instead, in `vice/`:
+
     ./autogen.sh
     ./configure -C --enable-gtk3ui --disable-pdf-docs
     make -j8
-    make -s --no-print-dir bindistzip
 
-`configure` should print `HardSID USB support : yes`. The zip (`GTK3VICE-...-win64.zip`)
-is self-contained, `libusb-1.0.dll` included: unzip it anywhere.
+(`configure` should say `checking for HardSID USB support... yes (libusb)`.)
 
-The probe tool, for the steps below:
+The probe tool, for the steps below, in a configured `vice/` (the development build's,
+or the release script's, `/tmp/vice-win-release/GTK3/vice`):
 
     make -C src/lib/libhardsidusb/tools
 
