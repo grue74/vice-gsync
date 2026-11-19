@@ -47,7 +47,11 @@
  *   asks, the shadow is sent as the image a new timeline starts from;
  * - which socket each SID plays on (SidHardSIDUSBSocket<n>, with "auto" by
  *   the SID's model and SidHardSIDUSBSocketChip<n>);
- * - forwarding the library's log lines to VICE's log, on this thread.
+ * - forwarding the library's log lines to VICE's log, on this thread;
+ * - telling the user, on the status bar, when the unit can't be played
+ *   (not connected, in use by another program, failed) and when it can
+ *   again: the engine stays selected and the library keeps trying, so
+ *   without this the emulation would just run silent.
  */
 
 #include "vice.h"
@@ -70,6 +74,7 @@
 #include "sid-snapshot.h"
 #include "sid.h"
 #include "sound.h"
+#include "uiapi.h"
 #include "util.h"
 #include "vsync.h"
 
@@ -116,6 +121,15 @@ static char *res_prefer[2] = { NULL, NULL };    /* 6581, 8580: "2 3 1" */
 #define CONFIG_CHECK_HEARTBEATS 64
 static int config_check = 0;
 
+/* What the status bar was last told (see update_notice()) */
+enum {
+    NOTICE_NONE = 0,    /**< nothing yet since the open */
+    NOTICE_OK,          /**< the unit is ready or playing */
+    NOTICE_PROBLEM      /**< a problem is on the status bar */
+};
+static int notice = NOTICE_NONE;
+static char notice_text[200];
+
 /* The configuration last given to the library */
 static hsusb_config_t last_config;
 static int have_last_config = 0;
@@ -157,6 +171,58 @@ static void drain_log(void)
                 break;
         }
     }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Status bar */
+
+/* Put the unit's state on the status bar when it changes in a way the user
+ * needs to know: a problem stays there (until the next message replaces it),
+ * the unit coming back fades. The unit found at the start is no news, nor
+ * the steps in between (opening). On this thread: the UI side takes the
+ * text under a lock of its own. */
+static void update_notice(void)
+{
+    hsusb_status_t status;
+    char text[sizeof notice_text];
+
+    if (hsusb == NULL) {
+        return;
+    }
+    hsusb_get_status(hsusb, &status);
+    switch (status.state) {
+        case HSUSB_STATE_NOT_CONNECTED:
+        case HSUSB_STATE_IN_USE:
+        case HSUSB_STATE_FAILED:
+            snprintf(text, sizeof text, "HardSID USB: %s", status.text);
+            if (notice != NOTICE_PROBLEM || strcmp(text, notice_text) != 0) {
+                ui_display_statustext(text, false);
+                copy_text(notice_text, text, sizeof notice_text);
+                notice = NOTICE_PROBLEM;
+            }
+            break;
+        case HSUSB_STATE_READY:
+        case HSUSB_STATE_PLAYING:
+            if (notice == NOTICE_PROBLEM) {
+                snprintf(text, sizeof text, "HardSID USB: %s", status.text);
+                ui_display_statustext(text, true);
+            }
+            notice = NOTICE_OK;
+            notice_text[0] = '\0';
+            break;
+        default:
+            break;
+    }
+}
+
+/* At a close: take a problem off the status bar, it's no longer true. */
+static void clear_notice(void)
+{
+    if (notice == NOTICE_PROBLEM) {
+        ui_display_statustext("", false);
+    }
+    notice = NOTICE_NONE;
+    notice_text[0] = '\0';
 }
 
 /* ------------------------------------------------------------------------- */
@@ -450,6 +516,7 @@ static void heartbeat_handler(CLOCK offset, void *data)
            (and the sound system may not be there to pass it on) */
         config_check = 0;
         apply_config();
+        update_notice();
     }
     if (hsusb_debug && (++heartbeats % 5000) == 0) {
         log_message(hsusb_log, "heartbeat %llu at clock %llu", (unsigned long long)heartbeats,
@@ -549,6 +616,7 @@ int hardsidusb_close(void)
         /* the last lines (the close itself) can't be drained any more */
     }
     have_last_config = 0;
+    clear_notice();
     return 0;
 }
 

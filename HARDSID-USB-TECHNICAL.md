@@ -278,6 +278,15 @@ measured; 30 ms is safe on a Mac.
   plugged in; timing; latency; pitch; the chip in each socket; where SIDs 1-4 play; a
   status line refreshed twice a second). SDL2: a submenu in the C64 and C128 SID
   menus. Command line: `-hsusb*`. All documented in `vice.texi`.
+- **Status bar.** The legacy hardware engines open their device once, when the engine
+  is chosen; if that fails they log a line and the setting is refused, so VICE quietly
+  stays on the engine it had (usually reSID). HardSID USB stays selected and keeps
+  trying, so it tells the user instead: when the unit can't be played (not connected,
+  in use by another program, failed) the reason goes on the status bar and stays
+  there, and when the unit is back a "ready"/"playing" line fades out
+  (`ui_display_statustext()`, from the heartbeat, only on a change). GTK3 shows it;
+  SDL2's `ui_display_statustext()` is a stub, so there it's the log and the Status
+  item of the settings menu.
 - **Build.** `--disable-hardsidusb`; on by default where IOKit (macOS) or libusb-1.0
   (Linux, Windows) is found. macOS links IOKit and CoreFoundation, Windows CfgMgr32 and
   WinMM, Linux `-pthread` (VICE adds it only for GTK3).

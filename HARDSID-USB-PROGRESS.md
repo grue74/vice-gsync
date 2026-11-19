@@ -127,6 +127,9 @@ direction of and with testing by the repository owner.
   2SID stereo buffer kept stale data. Fixed in `sid/sid.c`; the output is now
   all zeros. Write-up and a standalone patch for upstream (trunk r46417):
   `patches/fakesid-stereo-interleave.{md,patch}`.
+- The unit in use by another program (flipSID) showed only in the log, and vsid
+  looked as if it played. Now the problem goes on the status bar and stays until
+  the unit is back ("... playing", fading). Confirmed by the owner (GTK3).
 
 ## Open questions
 
