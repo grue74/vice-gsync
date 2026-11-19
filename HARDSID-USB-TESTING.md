@@ -35,8 +35,8 @@ in VICE's `doc/building/Windows-MinGW-GTK3-Howto.txt`:
 
 ### Build
 
-    git clone -b hardsid-usb git@gitlab.com:dahliazone/c64/vice-hardsid-libusb.git
-    cd vice-hardsid-libusb/vice
+    git clone -b hardsid-usb git@gitlab.com:dahliazone/c64/vice-hardsid-usb.git
+    cd vice-hardsid-usb/vice
     ./autogen.sh
     ./configure -C --enable-gtk3ui --disable-pdf-docs
     make -j8
@@ -93,7 +93,7 @@ and libusb-1.0's development package (`libusb-1.0-0-dev` on Debian and Ubuntu,
 
 ### Build and try
 
-    cd vice-hardsid-libusb/vice
+    cd vice-hardsid-usb/vice
     ./autogen.sh
     ./configure --enable-gtk3ui
     make -j8
