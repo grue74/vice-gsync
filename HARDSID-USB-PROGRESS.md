@@ -141,6 +141,9 @@ direction of and with testing by the repository owner.
   text buffer and its placement were set up only once, at startup. Fixed in
   `arch/sdl/ui.c`; confirmed by the owner. Write-up and upstream patch:
   `patches/sdl-vsid-video-standard.{md,patch}`.
+- macOS packages rebuilt again with the SDL vsid fix, under the same names
+  (`vice-arm64-{gtk3,sdl2}-3.10-hardsid-unofficial-2026-11-19.dmg`, `dist/`,
+  ad-hoc signed; they replace the earlier 2026-11-19 ones).
 
 ## Open questions
 
