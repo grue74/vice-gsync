@@ -125,7 +125,8 @@ direction of and with testing by the repository owner.
   bug shared by every hardware engine: `fakesid_calculate_samples` cleared
   `nr` contiguous samples, ignoring the stereo interleave, so half of each
   2SID stereo buffer kept stale data. Fixed in `sid/sid.c`; the output is now
-  all zeros.
+  all zeros. Write-up and a standalone patch for upstream (trunk r46417):
+  `patches/fakesid-stereo-interleave.{md,patch}`.
 
 ## Open questions
 

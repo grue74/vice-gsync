@@ -1,0 +1,40 @@
+From: Max Vilkki <codise@codise.org>
+Date: Thu, 19 Nov 2026 08:11:37 +0200
+Subject: [PATCH] SID: clear only the own channel in fakesid_calculate_samples()
+
+fakesid_calculate_samples(), the sound output of the hardware SID engines
+(HardSID, ParSID, USBSID, Catweasel MkIII), cleared nr contiguous samples
+with memset() and ignored the interleave argument. With stereo output,
+sid_sound_machine_calculate_samples() has each SID fill every second sample
+(the second SID starting at pbuf + 1), so the buffer holds 2 * nr samples:
+half of it was never cleared, and its stale contents were played as clicks
+(about 50 a second in our measurement) beside the real chips.
+
+Clear the nr samples at the given stride instead, as the emulated engines
+write them.
+
+Base: trunk r46417.
+---
+ vice/src/sid/sid.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
+
+diff --git a/vice/src/sid/sid.c b/vice/src/sid/sid.c
+--- a/vice/src/sid/sid.c
++++ b/vice/src/sid/sid.c
+@@ -1577,7 +1577,15 @@
+ 
+ int fakesid_calculate_samples(struct sound_s *psid, short *pbuf, int nr,
+                             int interleave, CLOCK *delta_t) {
+-    memset(pbuf, 0, 2 * nr);
++    int i;
++
++    /* Silence this SID's samples only: with stereo output the buffer holds
++       both channels interleaved (SID 2 starts at pbuf + 1), so a plain
++       memset of nr samples would clear half of each channel and leave the
++       rest of the buffer's old contents to be played as clicks. */
++    for (i = 0; i < nr; i++) {
++        pbuf[i * interleave] = 0;
++    }
+     return nr;
+ }
+ char *fakesid_dump_state(struct sound_s *psid) {
