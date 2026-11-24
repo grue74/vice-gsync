@@ -3,3 +3,6 @@
 
 # macOS debug symbol bundles (clang -g)
 *.dSYM/
+
+# temp
+temp/
