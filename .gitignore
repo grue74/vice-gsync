@@ -1,2 +1,5 @@
 # Release zips from scripts/windows-release.sh
 /dist/
+
+# macOS debug symbol bundles (clang -g)
+*.dSYM/
