@@ -615,6 +615,26 @@ static int set_crt_shader_bloom(int val, void *canvas)
     return 0;
 }
 
+/* GPU CRT shader: halation, light scattered by the glass (%) */
+static int set_crt_shader_halation(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_halation = val;
+    return 0;
+}
+
+/* GPU CRT shader: vignette, darker edges and corners (%) */
+static int set_crt_shader_vignette(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_vignette = val;
+    return 0;
+}
+
 /* GPU CRT shader: phosphor afterglow fade time constant (ms, 0 = off) */
 static int set_crt_shader_afterglow(int val, void *canvas)
 {
@@ -646,6 +666,8 @@ static const char * const vname_chip_gloptions_int[] = {
     "CRTShaderMask",
     "CRTShaderMaskSize",
     "CRTShaderBloom",
+    "CRTShaderHalation",
+    "CRTShaderVignette",
     NULL };
 
 /** \brief  Resource registration template for "${CHIP}AspectMode"
@@ -672,6 +694,8 @@ static resource_int_t resources_chip_gloptions_int[] =
     { NULL, 50                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_mask, NULL },
     { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_mask_size, NULL },
     { NULL, 70                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_bloom, NULL },
+    { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_halation, NULL },
+    { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_vignette, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -1304,6 +1328,8 @@ int video_resources_chip_init(const char *chipname,
         resources_chip_gloptions_int[17].value_ptr = &((*canvas)->videoconfig->crt_shader_mask);
         resources_chip_gloptions_int[18].value_ptr = &((*canvas)->videoconfig->crt_shader_mask_size);
         resources_chip_gloptions_int[19].value_ptr = &((*canvas)->videoconfig->crt_shader_bloom);
+        resources_chip_gloptions_int[20].value_ptr = &((*canvas)->videoconfig->crt_shader_halation);
+        resources_chip_gloptions_int[21].value_ptr = &((*canvas)->videoconfig->crt_shader_vignette);
 
         res = resources_register_int(resources_chip_gloptions_int);
         i = 0;

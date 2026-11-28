@@ -247,6 +247,8 @@ static const char * const cname_chip_gloptions[] =
     "-", "crtshadermask", "CRTShaderMask",
     "-", "crtshadermasksize", "CRTShaderMaskSize",
     "-", "crtshaderbloom", "CRTShaderBloom",
+    "-", "crtshaderhalation", "CRTShaderHalation",
+    "-", "crtshadervignette", "CRTShaderVignette",
     NULL
 };
 #endif
@@ -335,6 +337,12 @@ static cmdline_option_t cmdline_options_chip_gloptions[] =
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, NULL, NULL,
       "<percent>", "GPU CRT shader (filter 3): light the mask can't show spread to the dark pixels (0 = mask darkens highlights)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<percent>", "GPU CRT shader (filter 3): halation, a wide glow around bright areas (0 = none)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<percent>", "GPU CRT shader (filter 3): vignette, darker edges and corners (0 = none)" },
     CMDLINE_LIST_END
 };
 #endif

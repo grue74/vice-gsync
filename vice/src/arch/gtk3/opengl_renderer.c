@@ -217,6 +217,7 @@ static void on_widget_realized(GtkWidget *widget, gpointer data)
     /* GPU CRT shader objects belong to the GL context: created when first used */
     context->crt_program_afterglow = 0;
     context->crt_program_screen = 0;
+    context->crt_program_glow = 0;
     context->crt_fbo = 0;
     context->crt_history_width = 0;
     context->crt_history_height = 0;
@@ -612,6 +613,30 @@ static const char crt_afterglow_source[] =
     "    output_color = vec4(max(lit, texelFetch(history, p, 0).rgb * decay), 1.0);\n"
     "}\n";
 
+/** \brief halation pass: one direction of a Gaussian blur (sigma 2 % of the
+ *         frame width), drawn at the emulated frame size */
+static const char crt_glow_source[] =
+    "#version 150\n"
+    "uniform sampler2D src;\n"
+    "uniform vec2 frame;\n"
+    "uniform vec2 dir;\n"
+    "out vec4 output_color;\n"
+    "void main()\n"
+    "{\n"
+    "    vec2 p = floor(gl_FragCoord.xy);\n"
+    "    float sigma = frame.x * 0.02;\n"
+    "    vec3 sum = vec3(0.0);\n"
+    "    float wsum = 0.0;\n"
+    "    for (int i = -24; i <= 24; i++) {\n"
+    "        float fi = float(i);\n"
+    "        float w = exp(-0.5 * fi * fi / (sigma * sigma));\n"
+    "        ivec2 q = clamp(ivec2(p + dir * fi), ivec2(0), ivec2(frame) - 1);\n"
+    "        sum += texelFetch(src, q, 0).rgb * w;\n"
+    "        wsum += w;\n"
+    "    }\n"
+    "    output_color = vec4(sum / wsum, 1.0);\n"
+    "}\n";
+
 /** \brief screen pass, drawn at the window size */
 static const char crt_screen_source[] =
     "#version 150\n"
@@ -633,6 +658,9 @@ static const char crt_screen_source[] =
     "uniform float mask_dark;\n"
     "uniform float mask_light;\n"
     "uniform float mask_spill;\n"
+    "uniform float halation;\n"
+    "uniform float vignette;\n"
+    "uniform sampler2D glow;\n"
     "out vec4 output_color;\n"
     "\n"
     "vec3 texel(int x, int y)\n"
@@ -693,6 +721,24 @@ static const char crt_screen_source[] =
     "    return m * (1.0 - gap);\n"
     "}\n"
     "\n"
+    "/* the blurred picture at frame position s (texels), bilinear */\n"
+    "vec3 glow_texel(int x, int y)\n"
+    "{\n"
+    "    return texelFetch(glow, clamp(ivec2(x, y), ivec2(0), ivec2(frame) - 1), 0).rgb;\n"
+    "}\n"
+    "\n"
+    "vec3 glow_at(vec2 s)\n"
+    "{\n"
+    "    vec2 f = s - 0.5;\n"
+    "    vec2 i0 = floor(f);\n"
+    "    vec2 t = f - i0;\n"
+    "    int x = int(i0.x);\n"
+    "    int y = int(i0.y);\n"
+    "    vec3 top = mix(glow_texel(x, y), glow_texel(x + 1, y), t.x);\n"
+    "    vec3 bottom = mix(glow_texel(x, y + 1), glow_texel(x + 1, y + 1), t.x);\n"
+    "    return mix(top, bottom, t.y);\n"
+    "}\n"
+    "\n"
     "void main()\n"
     "{\n"
     "    vec2 pos = vec2(gl_FragCoord.x, view_height - gl_FragCoord.y);\n"
@@ -720,6 +766,9 @@ static const char crt_screen_source[] =
     "    vec3 flat_lines = mix(l0, l1, clamp((d - 0.5) * sharpness + 0.5, 0.0, 1.0));\n"
     "    vec3 lines = beam(d, l0) + beam(1.0 - d, l1);\n"
     "    vec3 lit = mix(flat_lines, lines, scanlines);\n"
+    "    /* vignette: the tube is darker towards the edges and corners */\n"
+    "    float vig = 1.0 - vignette * (1.0 - (1.0 - 0.5 * c.x * c.x) * (1.0 - 0.5 * c.y * c.y));\n"
+    "    lit *= vig;\n"
     "    /* phosphor mask: each pixel shows only its phosphors, brightened so the\n"
     "       average stays the same; light above 1.0 goes to the dark pixels */\n"
     "    if (mask_type > 0.5) {\n"
@@ -727,6 +776,11 @@ static const char crt_screen_source[] =
     "        vec3 on = lit * mask_light;\n"
     "        vec3 spill = max(on - 1.0, 0.0) * mask_spill;\n"
     "        lit = mix(lit * mask_dark + spill, min(on, 1.0), ph);\n"
+    "    }\n"
+    "\n"
+    "    /* halation: light scattered in the tube glass, over the phosphor mask */\n"
+    "    if (halation > 0.0) {\n"
+    "        lit = mix(lit, glow_at(s) * vig, halation);\n"
     "    }\n"
     "\n"
     "    vec3 outside = inside ? vec3(0.0) : bg.rgb;\n"
@@ -789,19 +843,25 @@ static bool crt_create(context_t *context)
 
     context->crt_program_afterglow = crt_create_program(crt_afterglow_source, "afterglow");
     context->crt_program_screen    = crt_create_program(crt_screen_source, "screen");
-    if (!context->crt_program_afterglow || !context->crt_program_screen) {
+    context->crt_program_glow      = crt_create_program(crt_glow_source, "halation");
+    if (!context->crt_program_afterglow || !context->crt_program_screen || !context->crt_program_glow) {
         if (context->crt_program_afterglow) {
             glDeleteProgram(context->crt_program_afterglow);
         }
         if (context->crt_program_screen) {
             glDeleteProgram(context->crt_program_screen);
         }
+        if (context->crt_program_glow) {
+            glDeleteProgram(context->crt_program_glow);
+        }
         context->crt_program_afterglow = 0;
         context->crt_program_screen = 0;
+        context->crt_program_glow = 0;
         return false;
     }
     glGenFramebuffers(1, &context->crt_fbo);
     glGenTextures(2, context->crt_history_texture);
+    glGenTextures(2, context->crt_glow_texture);
 
     log_message(opengl_log, "GPU CRT shader ready");
     context->crt_failed = false;
@@ -812,6 +872,7 @@ static bool crt_create(context_t *context)
 static bool crt_prepare_history(context_t *context)
 {
     const GLfloat black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+    GLuint textures[4];
     int i;
 
     if (context->current_frame_width == 0 || context->current_frame_height == 0) {
@@ -822,9 +883,14 @@ static bool crt_prepare_history(context_t *context)
         return true;
     }
 
+    /* afterglow history and halation blur: same size, format and sampling */
+    textures[0] = context->crt_history_texture[0];
+    textures[1] = context->crt_history_texture[1];
+    textures[2] = context->crt_glow_texture[0];
+    textures[3] = context->crt_glow_texture[1];
     glBindFramebuffer(GL_FRAMEBUFFER, context->crt_fbo);
-    for (i = 0; i < 2; i++) {
-        glBindTexture(GL_TEXTURE_2D, context->crt_history_texture[i]);
+    for (i = 0; i < 4; i++) {
+        glBindTexture(GL_TEXTURE_2D, textures[i]);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, context->current_frame_width, context->current_frame_height,
                      0, GL_RGBA, GL_FLOAT, NULL);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -832,7 +898,7 @@ static bool crt_prepare_history(context_t *context)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
-                               context->crt_history_texture[i], 0);
+                               textures[i], 0);
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
             log_error(opengl_log, "GPU CRT shader: afterglow framebuffer not usable");
             glBindFramebuffer(GL_FRAMEBUFFER, 0);
@@ -866,7 +932,7 @@ static void crt_unbind_textures(void)
 {
     int i;
 
-    for (i = 2; i >= 0; i--) {
+    for (i = 3; i >= 0; i--) {
         glActiveTexture(GL_TEXTURE0 + i);
         glBindTexture(GL_TEXTURE_2D, 0);
     }
@@ -917,6 +983,45 @@ static void crt_afterglow_pass(video_canvas_t *canvas, context_t *context)
     context->crt_history_current = next;
 }
 
+/**
+ * \brief Halation passes: blur the afterglow result, horizontally then vertically
+ *
+ * At the emulated frame size, so cheap; done for every render while halation
+ * is on, so a changed setting shows even while paused.
+ */
+static void crt_glow_passes(context_t *context)
+{
+    GLuint program = context->crt_program_glow;
+    GLint viewport[4];
+    int pass;
+
+    /* restored afterwards: on macOS the window viewport is only set by the system */
+    glGetIntegerv(GL_VIEWPORT, viewport);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, context->crt_fbo);
+    glViewport(0, 0, context->crt_history_width, context->crt_history_height);
+    glDisable(GL_BLEND);
+    glUseProgram(program);
+    glUniform2f(glGetUniformLocation(program, "frame"),
+                (float)context->crt_history_width, (float)context->crt_history_height);
+    glBindVertexArray(context->vao);
+
+    for (pass = 0; pass < 2; pass++) {
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                               context->crt_glow_texture[pass], 0);
+        crt_bind_texture(program, "src", 0,
+                         pass == 0 ? context->crt_history_texture[context->crt_history_current]
+                                   : context->crt_glow_texture[0]);
+        glUniform2f(glGetUniformLocation(program, "dir"), pass == 0 ? 1.0f : 0.0f, pass == 0 ? 0.0f : 1.0f);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        crt_unbind_textures();
+    }
+
+    glUseProgram(0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+}
+
 /** \brief Screen pass: draw the afterglow result with the CRT look (viewport already set) */
 static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float scale_x, float scale_y)
 {
@@ -935,6 +1040,7 @@ static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float sc
 
     glUseProgram(program);
     crt_bind_texture(program, "history", 0, context->crt_history_texture[context->crt_history_current]);
+    crt_bind_texture(program, "glow", 1, context->crt_glow_texture[1]);
     glUniform4f(glGetUniformLocation(program, "rect"), left, top, left + pic_w, top + pic_h);
     glUniform4f(glGetUniformLocation(program, "bg"),
                 context->native_view_bg_r, context->native_view_bg_g, context->native_view_bg_b, 1.0f);
@@ -960,6 +1066,8 @@ static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float sc
     glUniform1f(glGetUniformLocation(program, "mask_dark"), mask.dark);
     glUniform1f(glGetUniformLocation(program, "mask_light"), mask.light);
     glUniform1f(glGetUniformLocation(program, "mask_spill"), mask.spill);
+    glUniform1f(glGetUniformLocation(program, "halation"), (float)config->crt_shader_halation * (0.5f / 100.0f));
+    glUniform1f(glGetUniformLocation(program, "vignette"), (float)config->crt_shader_vignette / 100.0f);
 
     glDisable(GL_BLEND);
     glBindVertexArray(context->vao);
@@ -1305,6 +1413,9 @@ static void render(void *job_data, void *pool_data)
                  && crt_prepare_history(context);
     if (gpu_shader && new_frame) {
         crt_afterglow_pass(canvas, context);
+    }
+    if (gpu_shader && canvas->videoconfig->crt_shader_halation > 0) {
+        crt_glow_passes(context);
     }
 
     vice_opengl_renderer_set_viewport(context);

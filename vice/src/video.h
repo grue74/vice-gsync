@@ -240,6 +240,8 @@ struct video_render_config_s {
     int crt_shader_mask;           /* <CHIP>CRTShaderMask, mask strength, 0..100 % */
     int crt_shader_mask_size;      /* <CHIP>CRTShaderMaskSize, pixels per triad, 0 = auto, 2, 3, 4, 6 */
     int crt_shader_bloom;          /* <CHIP>CRTShaderBloom, clipped light spread out, 0..100 % */
+    int crt_shader_halation;       /* <CHIP>CRTShaderHalation, glow scattered by the glass, 0..100 % */
+    int crt_shader_vignette;       /* <CHIP>CRTShaderVignette, darker edges and corners, 0..100 % */
     int crt_shader_afterglow;      /* <CHIP>CRTShaderAfterglow, phosphor fade time, 0..100 ms */
     int external_palette;          /* Use an external palette?  */
     char *external_palette_name;   /* Name of the external palette.  */

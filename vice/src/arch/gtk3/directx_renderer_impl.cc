@@ -583,7 +583,8 @@ typedef struct shader_constants_s {
     float mask_dark;    /**< light where a channel has no phosphor */
     float mask_light;   /**< gain where it has one */
     float mask_spill;   /**< share of clipped light moved to the dark pixels */
-    float pad[2];
+    float halation;     /**< share of the light scattered by the glass (0 .. 0.5) */
+    float vignette;     /**< darkening towards the edges (0 .. 1) */
 } shader_constants_t;
 
 static const char shader_source[] =
@@ -607,10 +608,12 @@ static const char shader_source[] =
     "    float  mask_dark;\n"
     "    float  mask_light;\n"
     "    float  mask_spill;\n"
-    "    float2 pad;\n"
+    "    float  halation;\n"
+    "    float  vignette;\n"
     "};\n"
     "Texture2D<float4> frame0  : register(t0);\n" /* latest field / frame */
     "Texture2D<float4> frame1  : register(t1);\n" /* previous field */
+    "Texture2D<float4> glow    : register(t3);\n" /* halation blur */
     "Texture2D<float4> history : register(t2);\n" /* previous afterglow result */
     "\n"
     "float4 vs_main(uint id : SV_VertexID) : SV_Position\n"
@@ -695,6 +698,50 @@ static const char shader_source[] =
     "    return m * (1.0 - gap);\n"
     "}\n"
     "\n"
+    "/* halation: one direction of a Gaussian blur of the afterglow result, at\n"
+    "   the emulated frame size (sigma 2 % of the frame width) */\n"
+    "float3 glow_blur(Texture2D<float4> src, float2 p, float2 dir)\n"
+    "{\n"
+    "    float sigma = frame.x * 0.02;\n"
+    "    float3 sum = float3(0.0, 0.0, 0.0);\n"
+    "    float wsum = 0.0;\n"
+    "    [loop] for (int i = -24; i <= 24; i++) {\n"
+    "        float w = exp(-0.5 * (float)(i * i) / (sigma * sigma));\n"
+    "        int2 q = clamp((int2)(p + dir * (float)i), int2(0, 0), (int2)frame - 1);\n"
+    "        sum += src.Load(int3(q, 0)).rgb * w;\n"
+    "        wsum += w;\n"
+    "    }\n"
+    "    return sum / wsum;\n"
+    "}\n"
+    "\n"
+    "float4 ps_glow_h(float4 pos : SV_Position) : SV_Target\n"
+    "{\n"
+    "    return float4(glow_blur(history, floor(pos.xy), float2(1.0, 0.0)), 1.0);\n"
+    "}\n"
+    "\n"
+    "float4 ps_glow_v(float4 pos : SV_Position) : SV_Target\n"
+    "{\n"
+    "    return float4(glow_blur(glow, floor(pos.xy), float2(0.0, 1.0)), 1.0);\n"
+    "}\n"
+    "\n"
+    "/* the blurred picture at frame position s (texels), bilinear */\n"
+    "float3 glow_texel(int x, int y)\n"
+    "{\n"
+    "    return glow.Load(int3(clamp(int2(x, y), int2(0, 0), int2(frame) - 1), 0)).rgb;\n"
+    "}\n"
+    "\n"
+    "float3 glow_at(float2 s)\n"
+    "{\n"
+    "    float2 f = s - 0.5;\n"
+    "    float2 i0 = floor(f);\n"
+    "    float2 t = f - i0;\n"
+    "    int x = int(i0.x);\n"
+    "    int y = int(i0.y);\n"
+    "    float3 top = lerp(glow_texel(x, y), glow_texel(x + 1, y), t.x);\n"
+    "    float3 bottom = lerp(glow_texel(x, y + 1), glow_texel(x + 1, y + 1), t.x);\n"
+    "    return lerp(top, bottom, t.y);\n"
+    "}\n"
+    "\n"
     "/* screen pass, drawn at the window size */\n"
     "float4 ps_screen(float4 pos : SV_Position) : SV_Target\n"
     "{\n"
@@ -725,6 +772,9 @@ static const char shader_source[] =
     "    float3 flat = lerp(l0, l1, saturate((d - 0.5) * sharpness + 0.5));\n"
     "    float3 lines = beam(d, l0) + beam(1.0 - d, l1);\n"
     "    float3 lit = lerp(flat, lines, scanlines);\n"
+    "    /* vignette: the tube is darker towards the edges and corners */\n"
+    "    float vig = 1.0 - vignette * (1.0 - (1.0 - 0.5 * c.x * c.x) * (1.0 - 0.5 * c.y * c.y));\n"
+    "    lit *= vig;\n"
     "    /* phosphor mask: each pixel shows only its phosphors, brightened so the\n"
     "       average stays the same; light above 1.0 goes to the dark pixels */\n"
     "    if (mask_type > 0.5) {\n"
@@ -732,6 +782,11 @@ static const char shader_source[] =
     "        float3 on = lit * mask_light;\n"
     "        float3 spill = max(on - 1.0, 0.0) * mask_spill;\n"
     "        lit = lerp(lit * mask_dark + spill, min(on, 1.0), ph);\n"
+    "    }\n"
+    "\n"
+    "    /* halation: light scattered in the tube glass, over the phosphor mask */\n"
+    "    if (halation > 0.0) {\n"
+    "        lit = lerp(lit, glow_at(s) * vig, halation);\n"
     "    }\n"
     "\n"
     "    float3 outside = inside ? float3(0.0, 0.0, 0.0) : bg.rgb;\n"
@@ -746,6 +801,8 @@ static bool shader_create_shaders(vice_directx_renderer_context_t *context)
     ID3DBlob *vs_code;
     ID3DBlob *glow_code;
     ID3DBlob *screen_code;
+    ID3DBlob *glow_h_code;
+    ID3DBlob *glow_v_code;
     D3D11_BUFFER_DESC buffer_desc;
     HRESULT result = E_FAIL;
 
@@ -766,7 +823,9 @@ static bool shader_create_shaders(vice_directx_renderer_context_t *context)
     vs_code     = compile_shader(compile, shader_source, sizeof(shader_source) - 1, "crt_shader", "vs_main", "vs_4_0");
     glow_code   = compile_shader(compile, shader_source, sizeof(shader_source) - 1, "crt_shader", "ps_afterglow", "ps_4_0");
     screen_code = compile_shader(compile, shader_source, sizeof(shader_source) - 1, "crt_shader", "ps_screen", "ps_4_0");
-    if (vs_code && glow_code && screen_code) {
+    glow_h_code = compile_shader(compile, shader_source, sizeof(shader_source) - 1, "crt_shader", "ps_glow_h", "ps_4_0");
+    glow_v_code = compile_shader(compile, shader_source, sizeof(shader_source) - 1, "crt_shader", "ps_glow_v", "ps_4_0");
+    if (vs_code && glow_code && screen_code && glow_h_code && glow_v_code) {
         result = context->d3d_device->CreateVertexShader(vs_code->GetBufferPointer(), vs_code->GetBufferSize(),
                                                          NULL, &context->shader_vertex_shader);
         if (SUCCEEDED(result)) {
@@ -777,10 +836,20 @@ static bool shader_create_shaders(vice_directx_renderer_context_t *context)
             result = context->d3d_device->CreatePixelShader(screen_code->GetBufferPointer(), screen_code->GetBufferSize(),
                                                             NULL, &context->shader_screen_ps);
         }
+        if (SUCCEEDED(result)) {
+            result = context->d3d_device->CreatePixelShader(glow_h_code->GetBufferPointer(), glow_h_code->GetBufferSize(),
+                                                            NULL, &context->shader_glow_h_ps);
+        }
+        if (SUCCEEDED(result)) {
+            result = context->d3d_device->CreatePixelShader(glow_v_code->GetBufferPointer(), glow_v_code->GetBufferSize(),
+                                                            NULL, &context->shader_glow_v_ps);
+        }
     }
     DX_RELEASE(vs_code);
     DX_RELEASE(glow_code);
     DX_RELEASE(screen_code);
+    DX_RELEASE(glow_h_code);
+    DX_RELEASE(glow_v_code);
 
     if (SUCCEEDED(result)) {
         ZeroMemory(&buffer_desc, sizeof(buffer_desc));
@@ -794,6 +863,8 @@ static bool shader_create_shaders(vice_directx_renderer_context_t *context)
     if (FAILED(result)) {
         vice_directx_impl_log_windows_error("GPU CRT shader");
         DX_RELEASE(context->shader_constants);
+        DX_RELEASE(context->shader_glow_v_ps);
+        DX_RELEASE(context->shader_glow_h_ps);
         DX_RELEASE(context->shader_screen_ps);
         DX_RELEASE(context->shader_afterglow_ps);
         DX_RELEASE(context->shader_vertex_shader);
@@ -814,6 +885,9 @@ static void shader_destroy_history(vice_directx_renderer_context_t *context)
         DX_RELEASE(context->shader_history_rtv[i]);
         DX_RELEASE(context->shader_history_srv[i]);
         DX_RELEASE(context->shader_history_texture[i]);
+        DX_RELEASE(context->shader_glow_rtv[i]);
+        DX_RELEASE(context->shader_glow_srv[i]);
+        DX_RELEASE(context->shader_glow_texture[i]);
     }
     context->shader_history_width = 0;
     context->shader_history_height = 0;
@@ -833,6 +907,8 @@ static void shader_destroy(vice_directx_renderer_context_t *context)
         context->shader_frame_height[i] = 0;
     }
     DX_RELEASE(context->shader_constants);
+    DX_RELEASE(context->shader_glow_v_ps);
+    DX_RELEASE(context->shader_glow_h_ps);
     DX_RELEASE(context->shader_screen_ps);
     DX_RELEASE(context->shader_afterglow_ps);
     DX_RELEASE(context->shader_vertex_shader);
@@ -942,6 +1018,17 @@ static bool shader_create_history(vice_directx_renderer_context_t *context)
             result = context->d3d_device->CreateRenderTargetView(context->shader_history_texture[i], NULL,
                                                                 &context->shader_history_rtv[i]);
         }
+        if (SUCCEEDED(result)) {
+            result = context->d3d_device->CreateTexture2D(&texture_desc, NULL, &context->shader_glow_texture[i]);
+        }
+        if (SUCCEEDED(result)) {
+            result = context->d3d_device->CreateShaderResourceView(context->shader_glow_texture[i], NULL,
+                                                                  &context->shader_glow_srv[i]);
+        }
+        if (SUCCEEDED(result)) {
+            result = context->d3d_device->CreateRenderTargetView(context->shader_glow_texture[i], NULL,
+                                                                &context->shader_glow_rtv[i]);
+        }
     }
     if (FAILED(result)) {
         vice_directx_impl_log_windows_error("GPU CRT shader afterglow textures");
@@ -951,6 +1038,7 @@ static bool shader_create_history(vice_directx_renderer_context_t *context)
 
     for (i = 0; i < 2; i++) {
         context->d3d_device_context->ClearRenderTargetView(context->shader_history_rtv[i], black);
+        context->d3d_device_context->ClearRenderTargetView(context->shader_glow_rtv[i], black);
     }
     log_message(LOG_DEFAULT, "DirectX: GPU CRT shader, emulated frame %ux%u",
                 texture_desc.Width, texture_desc.Height);
@@ -1013,7 +1101,8 @@ static void shader_set_constants(vice_directx_renderer_context_t *context, video
     constants->mask_dark = mask.dark;
     constants->mask_light = mask.light;
     constants->mask_spill = mask.spill;
-    constants->pad[0] = constants->pad[1] = 0.0f;
+    constants->halation = (float)config->crt_shader_halation * (0.5f / 100.0f);
+    constants->vignette = (float)config->crt_shader_vignette / 100.0f;
 
     context->d3d_device_context->Unmap(context->shader_constants, 0);
 }
@@ -1046,9 +1135,9 @@ static void shader_begin_pass(vice_directx_renderer_context_t *context, ID3D11Re
 /** \brief Unbind the pass inputs and target, so they can be used the other way round */
 static void shader_end_pass(vice_directx_renderer_context_t *context)
 {
-    ID3D11ShaderResourceView *no_srv[3] = { NULL, NULL, NULL };
+    ID3D11ShaderResourceView *no_srv[4] = { NULL, NULL, NULL, NULL };
 
-    context->d3d_device_context->PSSetShaderResources(0, 3, no_srv);
+    context->d3d_device_context->PSSetShaderResources(0, 4, no_srv);
     context->d3d_device_context->OMSetRenderTargets(0, NULL, NULL);
 }
 
@@ -1077,17 +1166,46 @@ static void shader_afterglow_pass(vice_directx_renderer_context_t *context)
     context->shader_history_current = next;
 }
 
+/**
+ * \brief Halation passes: blur the afterglow result, horizontally then vertically
+ *
+ * At the emulated frame size, so cheap; done for every screen pass while
+ * halation is on, so a changed setting shows even while paused.
+ */
+static void shader_glow_passes(vice_directx_renderer_context_t *context)
+{
+    ID3D11ShaderResourceView *inputs[4] = { NULL, NULL, NULL, NULL };
+
+    inputs[2] = context->shader_history_srv[context->shader_history_current];
+    shader_begin_pass(context, context->shader_glow_rtv[0],
+                      context->shader_history_width, context->shader_history_height,
+                      context->shader_glow_h_ps);
+    context->d3d_device_context->PSSetShaderResources(0, 4, inputs);
+    context->d3d_device_context->Draw(3, 0);
+    shader_end_pass(context);
+
+    inputs[2] = NULL;
+    inputs[3] = context->shader_glow_srv[0];
+    shader_begin_pass(context, context->shader_glow_rtv[1],
+                      context->shader_history_width, context->shader_history_height,
+                      context->shader_glow_v_ps);
+    context->d3d_device_context->PSSetShaderResources(0, 4, inputs);
+    context->d3d_device_context->Draw(3, 0);
+    shader_end_pass(context);
+}
+
 /** \brief Screen pass: draw the afterglow result into the target with the CRT look */
 static void shader_screen_pass(vice_directx_renderer_context_t *context, ID3D11RenderTargetView *target)
 {
     DXGI_SWAP_CHAIN_DESC1 swap_desc;
-    ID3D11ShaderResourceView *inputs[3] = { NULL, NULL, NULL };
+    ID3D11ShaderResourceView *inputs[4] = { NULL, NULL, NULL, NULL };
 
     inputs[2] = context->shader_history_srv[context->shader_history_current];
+    inputs[3] = context->shader_glow_srv[1];
 
     context->d3d_swap_chain->GetDesc1(&swap_desc);
     shader_begin_pass(context, target, swap_desc.Width, swap_desc.Height, context->shader_screen_ps);
-    context->d3d_device_context->PSSetShaderResources(0, 3, inputs);
+    context->d3d_device_context->PSSetShaderResources(0, 4, inputs);
     context->d3d_device_context->Draw(3, 0);
     shader_end_pass(context);
 }
@@ -2040,6 +2158,9 @@ void vice_directx_impl_async_render(void *job_data, void *pool_data)
 draw_frame:
     if (gpu_shader) {
         /* the GPU CRT shader draws the whole target, Direct2D isn't needed */
+        if (canvas->videoconfig->crt_shader_halation > 0) {
+            shader_glow_passes(context);
+        }
         shader_screen_pass(context, crt_subframe_count ? context->shader_crt_source_rtv
                                                        : context->crt_backbuffer_rtv);
         result = S_OK;

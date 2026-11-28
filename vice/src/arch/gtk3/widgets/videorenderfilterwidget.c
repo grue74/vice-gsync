@@ -60,6 +60,16 @@
  * $VICERES VDCCRTShaderBloom        x128
  * $VICERES VICCRTShaderBloom        xvic
  * $VICERES VICIICRTShaderBloom      x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
+ * $VICERES CrtcCRTShaderHalation    xpet xcbm2
+ * $VICERES TEDCRTShaderHalation     xplus4
+ * $VICERES VDCCRTShaderHalation     x128
+ * $VICERES VICCRTShaderHalation     xvic
+ * $VICERES VICIICRTShaderHalation   x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
+ * $VICERES CrtcCRTShaderVignette    xpet xcbm2
+ * $VICERES TEDCRTShaderVignette     xplus4
+ * $VICERES VDCCRTShaderVignette     x128
+ * $VICERES VICCRTShaderVignette     xvic
+ * $VICERES VICIICRTShaderVignette   x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
  * $VICERES CrtcCRTShaderAfterglow  xpet xcbm2
  * $VICERES TEDCRTShaderAfterglow   xplus4
  * $VICERES VDCCRTShaderAfterglow   x128
@@ -378,7 +388,15 @@ GtkWidget *video_render_filter_widget_create(const char *chip)
     g_signal_connect(mask_type, "changed", G_CALLBACK(on_mask_type_changed), mask_grid);
     on_mask_type_changed(mask_type, mask_grid);
 
-    add_shader_slider(shader_grid, 15, "Phosphor afterglow (ms)",
+    add_shader_slider(shader_grid, 15, "Halation (%)",
+            "A wide soft glow around bright areas, from light scattered in the thick "
+            "tube glass. It also softens the scanlines and the mask: above about 30 % "
+            "they start to wash out. 0 = none.",
+            "%sCRTShaderHalation", chip);
+    add_shader_slider(shader_grid, 17, "Vignette (%)",
+            "Darker edges and corners, like the brightness falloff of a tube. 0 = none.",
+            "%sCRTShaderVignette", chip);
+    add_shader_slider(shader_grid, 19, "Phosphor afterglow (ms)",
                       "How long the phosphor keeps glowing after a frame, so moving "
                       "objects leave a short fading trail. 0 = none, 10-30 = typical TV.",
                       "%sCRTShaderAfterglow", chip);

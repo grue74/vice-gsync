@@ -176,6 +176,12 @@ typedef struct vice_opengl_renderer_context_s {
     /** \brief screen pass program, 0 = not created */
     GLuint crt_program_screen;
 
+    /** \brief halation blur program (one direction per pass), 0 = not created */
+    GLuint crt_program_glow;
+
+    /** \brief halation: [0] blurred horizontally, [1] in both directions */
+    GLuint crt_glow_texture[2];
+
     /** \brief framebuffer object for drawing into crt_history_texture */
     GLuint crt_fbo;
 

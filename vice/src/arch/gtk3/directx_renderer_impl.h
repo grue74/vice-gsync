@@ -313,6 +313,15 @@ typedef struct vice_directx_renderer_context_s {
     /** \brief screen pass: curvature, corners, scanlines */
     ID3D11PixelShader *shader_screen_ps;
 
+    /** \brief halation blur passes: horizontal, vertical */
+    ID3D11PixelShader *shader_glow_h_ps;
+    ID3D11PixelShader *shader_glow_v_ps;
+
+    /** \brief halation: [0] blurred horizontally, [1] in both directions */
+    ID3D11Texture2D *shader_glow_texture[2];
+    ID3D11ShaderResourceView *shader_glow_srv[2];
+    ID3D11RenderTargetView *shader_glow_rtv[2];
+
     /** \brief parameters of both passes */
     ID3D11Buffer *shader_constants;
 
