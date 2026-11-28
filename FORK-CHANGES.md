@@ -9,6 +9,7 @@ work, such as the x64 CPU turbo, is committed on `main` directly):
 |---------------------|-----------------------------------------------------------------|
 | `gtk3-smooth-video` | DirectX smooth video, CPU turbo (x64sc), reSIDfp fix, CMake/MSVC build |
 | `ultimate-uci`      | Ultimate Command Interface (UCI) emulation, netsid warp capture |
+| `gpu-crt-shader`    | GPU CRT shader render filter (section 13)                       |
 
 To update from upstream: `git fetch upstream && git merge upstream/main`.
 
@@ -561,3 +562,80 @@ came.
 In PuTTY, use connection type **Telnet** (SSH hangs: PuTTY waits for an SSH
 greeting), port 6510. PuTTY's "Telnet negotiation mode" must be Active (the
 default); in Passive mode it sends no IAC and output is LF only.
+
+## 13. GTK3: GPU CRT shader render filter
+
+Files: `src/arch/gtk3/directx_renderer_impl.cc`, `src/arch/gtk3/opengl_renderer.c`,
+`src/arch/gtk3/crt_shader_params.h`, `src/video/video-resources.c`,
+`src/video/video-cmdline-options.c`, `src/video.h`,
+`src/arch/gtk3/widgets/crtshaderwindow.c`, `src/arch/gtk3/widgets/settings_crtshader.c`,
+`src/arch/gtk3/widgets/videorenderfilterwidget.c`, `src/arch/gtk3/actions-settings.c`,
+`src/arch/shared/uiactions.c`
+
+**Why:** VICE's own CRT emulation does the PAL/NTSC colour well, but it works
+on the CPU at 1x or 2x size: no screen curvature, no phosphor mask, no glow,
+and its scanlines are drawn in emulated pixels, so they look flat on a large
+or high-resolution screen. A GPU shader can draw these at the window's own
+resolution, which matters on a 4K screen.
+
+**What:** a fourth render filter, **GPU CRT shader** (`<CHIP>Filter=3`), for
+the DirectX (Windows) and OpenGL 3.2+ (Linux, macOS) renderers. VICE still
+makes the PAL/NTSC colour on the CPU, at 1x size; the GPU then draws:
+
+- **Screen shape:** barrel curvature (can be turned off), rounded corners.
+- **Scanlines** as light beams in linear light: a Gaussian line profile whose
+  height grows with brightness, so dark lines are thin and bright areas close
+  the gaps. Line thickness and the widening are adjustable. A bright thin line
+  widens instead of clipping at white.
+- **Phosphor mask** in screen pixels: aperture grille, slot mask (stripes with
+  staggered breaks) or dot mask, 2, 3, 4 or 6 pixels per triad (Auto = from
+  the picture height, 4 on a 4K screen). The masked picture keeps its average
+  brightness; **Bloom** spreads the light a masked pixel can't show over the
+  gaps, so highlights stay bright and the mask fades in them.
+- **Halation:** a wide glow around bright areas (light scattered in the tube
+  glass), two blur passes at the emulated frame size, mixed in over the mask.
+- **Vignette** (darker edges), **convergence error** (red and blue beams
+  beside the green one, more towards the edges).
+- **Phosphor afterglow** in milliseconds, worked out per emulated frame so it
+  doesn't depend on the display refresh rate; **afterglow colour** makes blue
+  fade first and red last, like P22 phosphors.
+
+All new effects are off by default, except curvature, corners, scanlines and a
+15 ms afterglow. The shader runs with the CRT beam simulation (section 1) and
+with interlaced modes. Rotation isn't supported (VICE falls back to the
+normal picture).
+
+Settings: the **GPU CRT shader** page in the settings dialog (after CRT), and
+**Settings → GPU CRT shader controls...** (action `settings-crt-shader`), a
+small window that stays open beside the emulator for tuning while it runs.
+Both have "GPU CRT shader on" and "Reset to defaults". Resources, all with
+the chip prefix (`VICII`, `VDC`, `VIC`, `TED`, `Crtc`) and command line options
+of the same name in lower case (`-VICIIcrtshaderscanlines 60`):
+
+| Resource                   | Range        | Default | Meaning                                  |
+|----------------------------|--------------|---------|------------------------------------------|
+| `CRTShaderCurved`          | 0/1          | 1       | curved screen (`+...curved` = flat)      |
+| `CRTShaderCurvature`       | 0-100 %      | 30      | curvature strength                       |
+| `CRTShaderCorner`          | 0-100 %      | 30      | rounded corner size                      |
+| `CRTShaderScanlines`       | 0-100 %      | 60      | scanline strength                        |
+| `CRTShaderBeamWidth`       | 0-100 %      | 40      | line thickness                           |
+| `CRTShaderBeamGrow`        | 0-100 %      | 80      | how much bright lines widen              |
+| `CRTShaderMaskType`        | 0-3          | 0       | off / aperture grille / slot / dot       |
+| `CRTShaderMask`            | 0-100 %      | 50      | mask strength                            |
+| `CRTShaderMaskSize`        | 0,2,3,4,6    | 0       | pixels per triad, 0 = auto               |
+| `CRTShaderBloom`           | 0-100 %      | 70      | clipped light spread over the gaps       |
+| `CRTShaderHalation`        | 0-100 %      | 0       | glow around bright areas                 |
+| `CRTShaderVignette`        | 0-100 %      | 0       | darker edges and corners                 |
+| `CRTShaderConvergence`     | 0-100 %      | 0       | red/blue beam offset                     |
+| `CRTShaderAfterglow`       | 0-100 ms     | 15      | phosphor fade time                       |
+| `CRTShaderAfterglowColour` | 0-100 %      | 0       | blue fades first, red last               |
+
+The shaders are original code, embedded in the renderers (the technique is
+the usual one of crt-geom and MAME's HLSL shaders; no code was copied). The
+DirectX shaders are compiled at run time with `d3dcompiler_47.dll` (part of
+Windows 10 and later); if that fails, VICE shows the normal picture.
+
+Also merged with this: `autogen.sh` passes `ACLOCAL_AMFLAGS` (`-Im4`) to
+aclocal, so the bundled macros win over older copies from `autoconf-archive`
+(needed to build on Ubuntu 24.04 with it installed), and stops when a
+subdirectory fails.
