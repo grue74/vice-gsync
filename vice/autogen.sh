@@ -146,7 +146,14 @@ do_command() {
 }
 
 do_aclocal() {
-    do_command aclocal
+    # Pass ACLOCAL_AMFLAGS (e.g. "-I m4") like autoreconf does, so that
+    # bundled macros take precedence over older system-wide copies
+    # (autoconf-archive) in /usr/share/aclocal.
+    aclocal_flags=""
+    if [ -f Makefile.am ]; then
+        aclocal_flags=`sed -ne "s/^ACLOCAL_AMFLAGS *= *//p" Makefile.am`
+    fi
+    do_command aclocal "$aclocal_flags"
 }
 
 do_autoconf() {
@@ -210,7 +217,7 @@ for A in $SUBDIRECTORIES $SUBDIRECTORIES2; do
     (
     cd $A
     buildfiles
-    )
+    ) || exit 1
 done
 
 buildfiles
