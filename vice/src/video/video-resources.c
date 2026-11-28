@@ -635,6 +635,26 @@ static int set_crt_shader_vignette(int val, void *canvas)
     return 0;
 }
 
+/* GPU CRT shader: per-colour afterglow, blue fades first (%) */
+static int set_crt_shader_afterglow_colour(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_afterglow_colour = val;
+    return 0;
+}
+
+/* GPU CRT shader: red/blue beam misconvergence (%) */
+static int set_crt_shader_convergence(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_convergence = val;
+    return 0;
+}
+
 /* GPU CRT shader: phosphor afterglow fade time constant (ms, 0 = off) */
 static int set_crt_shader_afterglow(int val, void *canvas)
 {
@@ -668,6 +688,8 @@ static const char * const vname_chip_gloptions_int[] = {
     "CRTShaderBloom",
     "CRTShaderHalation",
     "CRTShaderVignette",
+    "CRTShaderAfterglowColour",
+    "CRTShaderConvergence",
     NULL };
 
 /** \brief  Resource registration template for "${CHIP}AspectMode"
@@ -696,6 +718,8 @@ static resource_int_t resources_chip_gloptions_int[] =
     { NULL, 70                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_bloom, NULL },
     { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_halation, NULL },
     { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_vignette, NULL },
+    { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_afterglow_colour, NULL },
+    { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_convergence, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -1330,6 +1354,8 @@ int video_resources_chip_init(const char *chipname,
         resources_chip_gloptions_int[19].value_ptr = &((*canvas)->videoconfig->crt_shader_bloom);
         resources_chip_gloptions_int[20].value_ptr = &((*canvas)->videoconfig->crt_shader_halation);
         resources_chip_gloptions_int[21].value_ptr = &((*canvas)->videoconfig->crt_shader_vignette);
+        resources_chip_gloptions_int[22].value_ptr = &((*canvas)->videoconfig->crt_shader_afterglow_colour);
+        resources_chip_gloptions_int[23].value_ptr = &((*canvas)->videoconfig->crt_shader_convergence);
 
         res = resources_register_int(resources_chip_gloptions_int);
         i = 0;

@@ -585,6 +585,10 @@ typedef struct shader_constants_s {
     float mask_spill;   /**< share of clipped light moved to the dark pixels */
     float halation;     /**< share of the light scattered by the glass (0 .. 0.5) */
     float vignette;     /**< darkening towards the edges (0 .. 1) */
+    float decay_g;      /**< afterglow left after one emulated frame, green */
+    float decay_b;      /**< afterglow left after one emulated frame, blue */
+    float convergence;  /**< red/blue beam offset in the middle, frame texels */
+    float pad;
 } shader_constants_t;
 
 static const char shader_source[] =
@@ -610,6 +614,10 @@ static const char shader_source[] =
     "    float  mask_spill;\n"
     "    float  halation;\n"
     "    float  vignette;\n"
+    "    float  decay_g;\n"
+    "    float  decay_b;\n"
+    "    float  convergence;\n"
+    "    float  pad;\n"
     "};\n"
     "Texture2D<float4> frame0  : register(t0);\n" /* latest field / frame */
     "Texture2D<float4> frame1  : register(t1);\n" /* previous field */
@@ -633,7 +641,7 @@ static const char shader_source[] =
     "        rgb = lerp(frame1.Load(p).rgb, c.rgb, c.a);\n"
     "    }\n"
     "    float3 lit = pow(saturate(rgb), gamma);\n"
-    "    return float4(max(lit, history.Load(p).rgb * decay), 1.0);\n"
+    "    return float4(max(lit, history.Load(p).rgb * float3(decay, decay_g, decay_b)), 1.0);\n"
     "}\n"
     "\n"
     "/* one texel of the afterglow result, clamped to the frame */\n"
@@ -662,6 +670,20 @@ static const char shader_source[] =
     "    return c * exp(-0.5 * (d * d) / (sigma * sigma)) / (sigma * 2.5066283);\n"
     "}\n"
     "\n"
+    "/* light of the scanlines at frame position s (texels), linear */\n"
+    "float3 scan_light(float2 s)\n"
+    "{\n"
+    "    /* the two lines around this point */\n"
+    "    float fy = s.y - 0.5;\n"
+    "    float y0 = floor(fy);\n"
+    "    float d = fy - y0;\n"
+    "    float3 l0 = line_at(s.x, int(y0));\n"
+    "    float3 l1 = line_at(s.x, int(y0) + 1);\n"
+    "\n"
+    "    float3 flat_lines = lerp(l0, l1, saturate((d - 0.5) * sharpness + 0.5));\n"
+    "    float3 lines = beam(d, l0) + beam(1.0 - d, l1);\n"
+    "    return lerp(flat_lines, lines, scanlines);\n"
+    "}\n"
     "/* phosphors at window pixel p: 1 for each colour channel with a phosphor\n"
     "   there, 0 elsewhere (and in the dark rows of slot and dot masks); has to\n"
     "   match crt_shader_mask_params() */\n"
@@ -762,16 +784,14 @@ static const char shader_source[] =
     "    uv = lerp(uv, 1.0 - uv, flip);\n"
     "    float2 s = uv * frame;\n"
     "\n"
-    "    /* the two lines around this point */\n"
-    "    float fy = s.y - 0.5;\n"
-    "    float y0 = floor(fy);\n"
-    "    float d = fy - y0;\n"
-    "    float3 l0 = line_at(s.x, (int)y0);\n"
-    "    float3 l1 = line_at(s.x, (int)y0 + 1);\n"
-    "\n"
-    "    float3 flat = lerp(l0, l1, saturate((d - 0.5) * sharpness + 0.5));\n"
-    "    float3 lines = beam(d, l0) + beam(1.0 - d, l1);\n"
-    "    float3 lit = lerp(flat, lines, scanlines);\n"
+    "    float3 lit = scan_light(s);\n"
+    "    if (convergence > 0.0) {\n"
+    "        /* misconvergence: the red and blue beams land a little beside the\n"
+    "           green one, more towards the edges */\n"
+    "        float off = convergence * (0.3 + 0.35 * dot(c, c));\n"
+    "        lit.r = scan_light(s + float2(off, 0.0)).r;\n"
+    "        lit.b = scan_light(s - float2(off, 0.0)).b;\n"
+    "    }\n"
     "    /* vignette: the tube is darker towards the edges and corners */\n"
     "    float vig = 1.0 - vignette * (1.0 - (1.0 - 0.5 * c.x * c.x) * (1.0 - 0.5 * c.y * c.y));\n"
     "    lit *= vig;\n"
@@ -1060,6 +1080,7 @@ static void shader_set_constants(vice_directx_renderer_context_t *context, video
     double frame_ms = refresh > 1.0 ? 1000.0 / refresh : 20.0;
     float width;
     crt_shader_mask_t mask;
+    float decay[3];
 
     if (FAILED(context->d3d_device_context->Map(context->shader_constants, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
         return;
@@ -1075,9 +1096,13 @@ static void shader_set_constants(vice_directx_renderer_context_t *context, video
     constants->frame[1] = (float)context->shader_history_height;
     constants->flip[0] = (flipidx & 1) ? 1.0f : 0.0f;
     constants->flip[1] = (flipidx & 2) ? 1.0f : 0.0f;
-    constants->decay = config->crt_shader_afterglow > 0
-                     ? (float)exp(-frame_ms / (double)config->crt_shader_afterglow)
-                     : 0.0f;
+    crt_shader_afterglow_decay(config->crt_shader_afterglow, config->crt_shader_afterglow_colour,
+                               frame_ms, decay);
+    constants->decay = decay[0];
+    constants->decay_g = decay[1];
+    constants->decay_b = decay[2];
+    constants->convergence = (float)config->crt_shader_convergence / 100.0f;
+    constants->pad = 0.0f;
     constants->gamma = 2.2f;
     constants->interlaced = interlaced ? 1.0f : 0.0f;
     constants->curvature = config->crt_shader_curved

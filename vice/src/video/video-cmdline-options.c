@@ -249,6 +249,8 @@ static const char * const cname_chip_gloptions[] =
     "-", "crtshaderbloom", "CRTShaderBloom",
     "-", "crtshaderhalation", "CRTShaderHalation",
     "-", "crtshadervignette", "CRTShaderVignette",
+    "-", "crtshaderafterglowcolour", "CRTShaderAfterglowColour",
+    "-", "crtshaderconvergence", "CRTShaderConvergence",
     NULL
 };
 #endif
@@ -343,6 +345,12 @@ static cmdline_option_t cmdline_options_chip_gloptions[] =
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, NULL, NULL,
       "<percent>", "GPU CRT shader (filter 3): vignette, darker edges and corners (0 = none)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<percent>", "GPU CRT shader (filter 3): per-colour afterglow, blue fades first and red last (0 = all the same)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<percent>", "GPU CRT shader (filter 3): misconvergence, red and blue beside green, more at the edges (0 = none)" },
     CMDLINE_LIST_END
 };
 #endif

@@ -596,7 +596,7 @@ static const char crt_afterglow_source[] =
     "uniform sampler2D frame0;\n"     /* latest field / frame */
     "uniform sampler2D frame1;\n"     /* previous field */
     "uniform sampler2D history;\n"    /* previous afterglow result */
-    "uniform float decay;\n"
+    "uniform vec3 decay;\n"
     "uniform float gamma;\n"
     "uniform float interlaced;\n"
     "out vec4 output_color;\n"
@@ -660,6 +660,7 @@ static const char crt_screen_source[] =
     "uniform float mask_spill;\n"
     "uniform float halation;\n"
     "uniform float vignette;\n"
+    "uniform float convergence;\n"
     "uniform sampler2D glow;\n"
     "out vec4 output_color;\n"
     "\n"
@@ -685,6 +686,20 @@ static const char crt_screen_source[] =
     "    return c * exp(-0.5 * (d * d) / (sigma * sigma)) / (sigma * 2.5066283);\n"
     "}\n"
     "\n"
+    "/* light of the scanlines at frame position s (texels), linear */\n"
+    "vec3 scan_light(vec2 s)\n"
+    "{\n"
+    "    /* the two lines around this point */\n"
+    "    float fy = s.y - 0.5;\n"
+    "    float y0 = floor(fy);\n"
+    "    float d = fy - y0;\n"
+    "    vec3 l0 = line_at(s.x, int(y0));\n"
+    "    vec3 l1 = line_at(s.x, int(y0) + 1);\n"
+    "\n"
+    "    vec3 flat_lines = mix(l0, l1, clamp((d - 0.5) * sharpness + 0.5, 0.0, 1.0));\n"
+    "    vec3 lines = beam(d, l0) + beam(1.0 - d, l1);\n"
+    "    return mix(flat_lines, lines, scanlines);\n"
+    "}\n"
     "/* phosphors at window pixel p: 1 for each colour channel with a phosphor\n"
     "   there, 0 elsewhere (and in the dark rows of slot and dot masks); has to\n"
     "   match crt_shader_mask_params() */\n"
@@ -757,15 +772,14 @@ static const char crt_screen_source[] =
     "    uv = mix(uv, 1.0 - uv, flip);\n"
     "    vec2 s = uv * frame;\n"
     "\n"
-    "    float fy = s.y - 0.5;\n"
-    "    float y0 = floor(fy);\n"
-    "    float d = fy - y0;\n"
-    "    vec3 l0 = line_at(s.x, int(y0));\n"
-    "    vec3 l1 = line_at(s.x, int(y0) + 1);\n"
-    "\n"
-    "    vec3 flat_lines = mix(l0, l1, clamp((d - 0.5) * sharpness + 0.5, 0.0, 1.0));\n"
-    "    vec3 lines = beam(d, l0) + beam(1.0 - d, l1);\n"
-    "    vec3 lit = mix(flat_lines, lines, scanlines);\n"
+    "    vec3 lit = scan_light(s);\n"
+    "    if (convergence > 0.0) {\n"
+    "        /* misconvergence: the red and blue beams land a little beside the\n"
+    "           green one, more towards the edges */\n"
+    "        float off = convergence * (0.3 + 0.35 * dot(c, c));\n"
+    "        lit.r = scan_light(s + vec2(off, 0.0)).r;\n"
+    "        lit.b = scan_light(s - vec2(off, 0.0)).b;\n"
+    "    }\n"
     "    /* vignette: the tube is darker towards the edges and corners */\n"
     "    float vig = 1.0 - vignette * (1.0 - (1.0 - 0.5 * c.x * c.x) * (1.0 - 0.5 * c.y * c.y));\n"
     "    lit *= vig;\n"
@@ -951,6 +965,7 @@ static void crt_afterglow_pass(video_canvas_t *canvas, context_t *context)
     double refresh = vsync_get_refresh_frequency();
     double frame_ms = refresh > 1.0 ? 1000.0 / refresh : 20.0;
     int afterglow = canvas->videoconfig->crt_shader_afterglow;
+    float decay[3];
     GLint viewport[4];
 
     /* restored afterwards: on macOS the window viewport is only set by the system */
@@ -967,8 +982,9 @@ static void crt_afterglow_pass(video_canvas_t *canvas, context_t *context)
     crt_bind_texture(program, "frame1", 1, context->interlaced ? context->previous_frame_texture
                                                                : context->current_frame_texture);
     crt_bind_texture(program, "history", 2, context->crt_history_texture[context->crt_history_current]);
-    glUniform1f(glGetUniformLocation(program, "decay"),
-                afterglow > 0 ? (float)exp(-frame_ms / (double)afterglow) : 0.0f);
+    crt_shader_afterglow_decay(afterglow, canvas->videoconfig->crt_shader_afterglow_colour,
+                               frame_ms, decay);
+    glUniform3f(glGetUniformLocation(program, "decay"), decay[0], decay[1], decay[2]);
     glUniform1f(glGetUniformLocation(program, "gamma"), 2.2f);
     glUniform1f(glGetUniformLocation(program, "interlaced"), context->interlaced ? 1.0f : 0.0f);
 
@@ -1068,6 +1084,7 @@ static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float sc
     glUniform1f(glGetUniformLocation(program, "mask_spill"), mask.spill);
     glUniform1f(glGetUniformLocation(program, "halation"), (float)config->crt_shader_halation * (0.5f / 100.0f));
     glUniform1f(glGetUniformLocation(program, "vignette"), (float)config->crt_shader_vignette / 100.0f);
+    glUniform1f(glGetUniformLocation(program, "convergence"), (float)config->crt_shader_convergence / 100.0f);
 
     glDisable(GL_BLEND);
     glBindVertexArray(context->vao);

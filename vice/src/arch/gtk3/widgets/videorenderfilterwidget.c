@@ -75,6 +75,16 @@
  * $VICERES VDCCRTShaderAfterglow   x128
  * $VICERES VICCRTShaderAfterglow   xvic
  * $VICERES VICIICRTShaderAfterglow x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
+ * $VICERES CrtcCRTShaderConvergence      xpet xcbm2
+ * $VICERES TEDCRTShaderConvergence       xplus4
+ * $VICERES VDCCRTShaderConvergence       x128
+ * $VICERES VICCRTShaderConvergence       xvic
+ * $VICERES VICIICRTShaderConvergence     x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
+ * $VICERES CrtcCRTShaderAfterglowColour  xpet xcbm2
+ * $VICERES TEDCRTShaderAfterglowColour   xplus4
+ * $VICERES VDCCRTShaderAfterglowColour   x128
+ * $VICERES VICCRTShaderAfterglowColour   xvic
+ * $VICERES VICIICRTShaderAfterglowColour x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
  */
 
 /*
@@ -396,10 +406,20 @@ GtkWidget *video_render_filter_widget_create(const char *chip)
     add_shader_slider(shader_grid, 17, "Vignette (%)",
             "Darker edges and corners, like the brightness falloff of a tube. 0 = none.",
             "%sCRTShaderVignette", chip);
-    add_shader_slider(shader_grid, 19, "Phosphor afterglow (ms)",
+    add_shader_slider(shader_grid, 19, "Convergence error (%)",
+            "The red and blue beams land a little beside the green one, more towards "
+            "the edges, giving thin colour fringes on sharp edges. 100 = one C64 pixel "
+            "at the corners. 0 = perfect convergence.",
+            "%sCRTShaderConvergence", chip);
+    add_shader_slider(shader_grid, 21, "Phosphor afterglow (ms)",
                       "How long the phosphor keeps glowing after a frame, so moving "
                       "objects leave a short fading trail. 0 = none, 10-30 = typical TV.",
                       "%sCRTShaderAfterglow", chip);
+    add_shader_slider(shader_grid, 23, "Afterglow colour (%)",
+            "Real phosphors fade at different speeds: blue first, red last, so moving "
+            "bright objects leave a warm trail. 100 = green and blue fade in 65 % and "
+            "30 % of the time. 0 = all colours fade alike.",
+            "%sCRTShaderAfterglowColour", chip);
 
     gtk_container_foreach(GTK_CONTAINER(render), connect_filter_toggled, shader_grid);
 

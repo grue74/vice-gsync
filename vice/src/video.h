@@ -243,6 +243,8 @@ struct video_render_config_s {
     int crt_shader_halation;       /* <CHIP>CRTShaderHalation, glow scattered by the glass, 0..100 % */
     int crt_shader_vignette;       /* <CHIP>CRTShaderVignette, darker edges and corners, 0..100 % */
     int crt_shader_afterglow;      /* <CHIP>CRTShaderAfterglow, phosphor fade time, 0..100 ms */
+    int crt_shader_afterglow_colour; /* <CHIP>CRTShaderAfterglowColour, blue fades first, 0..100 % */
+    int crt_shader_convergence;    /* <CHIP>CRTShaderConvergence, red/blue beam offset, 0..100 % */
     int external_palette;          /* Use an external palette?  */
     char *external_palette_name;   /* Name of the external palette.  */
     int readable;                  /* reading of frame buffer is safe and fast */

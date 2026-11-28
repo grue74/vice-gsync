@@ -28,6 +28,8 @@
 #ifndef VICE_CRT_SHADER_PARAMS_H
 #define VICE_CRT_SHADER_PARAMS_H
 
+#include <math.h>
+
 /** \brief  Scanline beam widths from the thickness and widening settings
  *
  * The beam of one raster line has a Gaussian vertical profile; its width
@@ -49,6 +51,30 @@ static inline void crt_shader_beam_sigmas(int width_pct, int grow_pct,
     if (*bright > 0.55f) {
         /* the shader only adds up the two nearest lines */
         *bright = 0.55f;
+    }
+}
+
+
+/** \brief  Afterglow left after one emulated frame, per colour channel
+ *
+ * Real P22 phosphors don't fade equally: red is slowest, blue fastest. With
+ * the colour setting at 100 % the green and blue fade times are 65 % and
+ * 30 % of the red (= the afterglow setting); at 0 % all are the same.
+ *
+ * \param[in]   afterglow_ms    <CHIP>CRTShaderAfterglow, fade time constant
+ * \param[in]   colour_pct      <CHIP>CRTShaderAfterglowColour, 0 .. 100
+ * \param[in]   frame_ms        length of one emulated frame
+ * \param[out]  decay           red, green, blue: light left after a frame
+ */
+static inline void crt_shader_afterglow_decay(int afterglow_ms, int colour_pct,
+                                              double frame_ms, float decay[3])
+{
+    static const double fade[3] = { 1.0, 0.65, 0.3 };
+    int i;
+
+    for (i = 0; i < 3; i++) {
+        double tau = (double)afterglow_ms * (1.0 - (double)colour_pct / 100.0 * (1.0 - fade[i]));
+        decay[i] = tau > 0.0 ? (float)exp(-frame_ms / tau) : 0.0f;
     }
 }
 
