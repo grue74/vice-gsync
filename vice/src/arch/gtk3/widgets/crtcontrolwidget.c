@@ -106,6 +106,7 @@
 #include "machine.h"
 #include "resources.h"
 #include "vice_gtk3.h"
+#include "video.h"
 
 #include "crtcontrolwidget.h"
 
@@ -331,6 +332,33 @@ static void on_widget_destroy(GtkWidget *widget, gpointer data)
 }
 
 
+/** \brief  Handler for the 'map' event of the "Scanline shade" slider
+ *
+ * Grey out the slider while the GPU CRT shader is the render filter: that
+ * filter draws its own scanlines and ignores this setting. Checked each time
+ * the slider is shown, so the statusbar popup follows filter changes.
+ *
+ * \param[in]   scale   slider
+ * \param[in]   data    crt control data (for the chip name)
+ */
+static void on_scanline_shade_map(GtkWidget *scale, gpointer data)
+{
+    crt_control_data_t *ctrl = data;
+    int                 filter = VIDEO_FILTER_NONE;
+    gboolean            gpu;
+
+    if (resources_get_int_sprintf("%sFilter", &filter, ctrl->chip) < 0) {
+        filter = VIDEO_FILTER_NONE;
+    }
+    gpu = (filter == VIDEO_FILTER_GPU);
+    gtk_widget_set_sensitive(scale, !gpu);
+    gtk_widget_set_tooltip_text(scale,
+            gpu ? "Not used by the GPU CRT shader: set its own \"Scanlines\" "
+                  "slider in Settings > Video instead."
+                : NULL);
+}
+
+
 /** \brief  Create reusable CSS providers for the widgets
  *
  * Create CSS providers once when needed and only unref on emulator shutdown.
@@ -504,6 +532,9 @@ static int add_sliders(GtkGrid             *grid,
                                   minimal);
             gtk_grid_attach(grid, scale, 1, row, 1, 1);
             data->scales[i] = scale;
+            if (strcmp(info->name, "PALScanLineShade") == 0) {
+                g_signal_connect(scale, "map", G_CALLBACK(on_scanline_shade_map), data);
+            }
             row++;
         }
     } else {
@@ -535,6 +566,9 @@ static int add_sliders(GtkGrid             *grid,
                                   minimal);
             gtk_grid_attach(grid, scale, column + 1, row, 1, 1);
             data->scales[i] = scale;
+            if (strcmp(info->name, "PALScanLineShade") == 0) {
+                g_signal_connect(scale, "map", G_CALLBACK(on_scanline_shade_map), data);
+            }
             if (column > 0) {
                 row++;
             }

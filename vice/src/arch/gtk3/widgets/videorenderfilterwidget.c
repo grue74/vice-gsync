@@ -105,6 +105,56 @@ static void add_shader_slider(GtkWidget *grid, int row, const char *text,
 }
 
 
+/** \brief  Show the GPU CRT shader sliders only while that filter is chosen
+ *
+ * \param[in]   shader_grid grid holding the shader title and sliders
+ * \param[in]   chip        video chip prefix
+ */
+static void update_shader_visibility(GtkWidget *shader_grid, const char *chip)
+{
+    int filter = VIDEO_FILTER_NONE;
+
+    if (resources_get_int_sprintf("%sFilter", &filter, chip) < 0) {
+        filter = VIDEO_FILTER_NONE;
+    }
+    gtk_widget_set_visible(shader_grid, filter == VIDEO_FILTER_GPU);
+}
+
+
+/** \brief  Handler for the 'toggled' event of the render filter radio buttons
+ *
+ * Connected after the radio group's own handler, so the resource is set.
+ *
+ * \param[in]   button      radio button
+ * \param[in]   shader_grid grid holding the shader title and sliders
+ */
+static void on_filter_toggled(GtkWidget *button, gpointer shader_grid)
+{
+    const char *chip;
+
+    if (!gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(button))) {
+        return;
+    }
+    chip = g_object_get_data(G_OBJECT(shader_grid), "Chip");
+    if (chip != NULL) {
+        update_shader_visibility(GTK_WIDGET(shader_grid), chip);
+    }
+}
+
+
+/** \brief  Connect on_filter_toggled() to one radio button of the group
+ *
+ * \param[in]   child       child widget of the radio group
+ * \param[in]   shader_grid grid holding the shader title and sliders
+ */
+static void connect_filter_toggled(GtkWidget *child, gpointer shader_grid)
+{
+    if (GTK_IS_RADIO_BUTTON(child)) {
+        g_signal_connect(child, "toggled", G_CALLBACK(on_filter_toggled), shader_grid);
+    }
+}
+
+
 /** \brief  Create widget to control render filter resources
  *
  * \param[in]   chip    video chip prefix
@@ -114,6 +164,7 @@ static void add_shader_slider(GtkWidget *grid, int row, const char *text,
 GtkWidget *video_render_filter_widget_create(const char *chip)
 {
     GtkWidget *grid;
+    GtkWidget *shader_grid;
     GtkWidget *label;
     GtkWidget *render;
 
@@ -134,28 +185,39 @@ GtkWidget *video_render_filter_widget_create(const char *chip)
             "GPU CRT shader: VICE's PAL/NTSC colour emulation, with screen curvature, "
             "scanlines and phosphor afterglow drawn by the GPU (DirectX and OpenGL 3+).");
 
+    /* shader title and sliders, shown only while the GPU filter is chosen */
+    shader_grid = gtk_grid_new();
+    gtk_grid_set_row_spacing(GTK_GRID(shader_grid), 8);
+    g_object_set_data_full(G_OBJECT(shader_grid), "Chip", g_strdup(chip), g_free);
+    gtk_grid_attach(GTK_GRID(grid), shader_grid, 0, 2, 1, 1);
+
     label = gtk_label_new(NULL);
     gtk_label_set_markup(GTK_LABEL(label), "<b>GPU CRT shader</b>");
     gtk_widget_set_halign(label, GTK_ALIGN_START);
     gtk_widget_set_margin_top(label, 8);
-    gtk_grid_attach(GTK_GRID(grid), label, 0, 2, 1, 1);
+    gtk_grid_attach(GTK_GRID(shader_grid), label, 0, 0, 1, 1);
 
-    add_shader_slider(grid, 3, "Screen curvature (%)",
+    add_shader_slider(shader_grid, 1, "Screen curvature (%)",
                       "How much the picture bulges like a CRT tube. 0 = flat.",
                       "%sCRTShaderCurvature", chip);
-    add_shader_slider(grid, 5, "Rounded corners (%)",
+    add_shader_slider(shader_grid, 3, "Rounded corners (%)",
                       "Size of the rounded picture corners. 0 = square.",
                       "%sCRTShaderCorner", chip);
-    add_shader_slider(grid, 7, "Scanlines (%)",
+    add_shader_slider(shader_grid, 5, "Scanlines (%)",
                       "Darkness of the gaps between the lines. The lines are drawn as beams: "
                       "bright lines are wider than dark ones. 0 = no scanlines.",
                       "%sCRTShaderScanlines", chip);
-    add_shader_slider(grid, 9, "Phosphor afterglow (ms)",
+    add_shader_slider(shader_grid, 7, "Phosphor afterglow (ms)",
                       "How long the phosphor keeps glowing after a frame, so moving "
                       "objects leave a short fading trail. 0 = none, 10-30 = typical TV.",
                       "%sCRTShaderAfterglow", chip);
 
+    gtk_container_foreach(GTK_CONTAINER(render), connect_filter_toggled, shader_grid);
+
     gtk_widget_show_all(grid);
+    /* keep a later show_all of the settings page from showing hidden sliders */
+    gtk_widget_set_no_show_all(shader_grid, TRUE);
+    update_shader_visibility(shader_grid, chip);
     return grid;
 }
 
