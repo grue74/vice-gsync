@@ -37,6 +37,9 @@
 #define VIDEO_FILTER_NONE         0
 #define VIDEO_FILTER_CRT          1
 #define VIDEO_FILTER_SCALE2X      2
+/* VICE's own PAL/NTSC colour at 1x1 size, CRT look (geometry, scanlines,
+   afterglow) added on the GPU by renderers that support it (others: 1x1) */
+#define VIDEO_FILTER_GPU          3
 
 /* video filter type, resource "CHIPGLFilter" */
 #define VIDEO_GLFILTER_NEAREST      0
@@ -221,12 +224,27 @@ struct video_render_config_s {
     int scalex;                    /* Horizontal scaling */
     int scaley;                    /* Vertical scaling */
     int doublescan;                /* Doublescan enabled?  */
-    int filter;                    /* VIDEO_FILTER_NONE, VIDEO_FILTER_CRT, VIDEO_FILTER_SCALE2X */
+    int filter;                    /* VIDEO_FILTER_NONE, _CRT, _SCALE2X or _GPU */
     int glfilter;                  /* <CHIP>GLFilter */
     int vsync;                     /* <CHIP>VSync */
     int crt_beam_sim;              /* <CHIP>CRTBeamSim */
     int crt_beam_persistence;      /* <CHIP>CRTBeamPersistence, 0..100 % */
     int crt_beam_decay;            /* <CHIP>CRTBeamDecay, 0..100 % */
+    int crt_shader_curved;         /* <CHIP>CRTShaderCurved, 0 = flat screen (curvature ignored) */
+    int crt_shader_curvature;      /* <CHIP>CRTShaderCurvature, 0..100 % */
+    int crt_shader_corner;         /* <CHIP>CRTShaderCorner, 0..100 % */
+    int crt_shader_scanlines;      /* <CHIP>CRTShaderScanlines, 0..100 % */
+    int crt_shader_beam_width;     /* <CHIP>CRTShaderBeamWidth, scanline thickness, 0..100 % */
+    int crt_shader_beam_grow;      /* <CHIP>CRTShaderBeamGrow, widening of bright lines, 0..100 % */
+    int crt_shader_mask_type;      /* <CHIP>CRTShaderMaskType, 0 = off, 1 = grille, 2 = slot, 3 = dots */
+    int crt_shader_mask;           /* <CHIP>CRTShaderMask, mask strength, 0..100 % */
+    int crt_shader_mask_size;      /* <CHIP>CRTShaderMaskSize, pixels per triad, 0 = auto, 2, 3, 4, 6 */
+    int crt_shader_bloom;          /* <CHIP>CRTShaderBloom, clipped light spread out, 0..100 % */
+    int crt_shader_halation;       /* <CHIP>CRTShaderHalation, glow scattered by the glass, 0..100 % */
+    int crt_shader_vignette;       /* <CHIP>CRTShaderVignette, darker edges and corners, 0..100 % */
+    int crt_shader_afterglow;      /* <CHIP>CRTShaderAfterglow, phosphor fade time, 0..100 ms */
+    int crt_shader_afterglow_colour; /* <CHIP>CRTShaderAfterglowColour, blue fades first, 0..100 % */
+    int crt_shader_convergence;    /* <CHIP>CRTShaderConvergence, red/blue beam offset, 0..100 % */
     int external_palette;          /* Use an external palette?  */
     char *external_palette_name;   /* Name of the external palette.  */
     int readable;                  /* reading of frame buffer is safe and fast */

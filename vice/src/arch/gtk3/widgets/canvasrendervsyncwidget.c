@@ -118,7 +118,7 @@ GtkWidget *canvas_render_vsync_widget_create(const char *chip)
                 "100 = held for the whole frame (no flicker, like normal display).");
         gtk_grid_attach(GTK_GRID(grid), persist_widget, 0, 4, 1, 1);
 
-        decay_label = gtk_label_new("CRT phosphor decay (%): afterglow that fades out behind the beam");
+        decay_label = gtk_label_new("Beam fade-out (%): each pixel fades out after the beam has passed");
         gtk_widget_set_halign(decay_label, GTK_ALIGN_START);
         gtk_widget_set_margin_start(decay_label, 16);
         gtk_grid_attach(GTK_GRID(grid), decay_label, 0, 5, 1, 1);
@@ -131,7 +131,7 @@ GtkWidget *canvas_render_vsync_widget_create(const char *chip)
         gtk_widget_set_hexpand(decay_widget, TRUE);
         gtk_widget_set_margin_start(decay_widget, 16);
         gtk_widget_set_tooltip_text(decay_widget,
-                "Like a slow phosphor: after the beam has passed, each pixel fades out "
+                "Part of the beam simulation (not the GPU shader afterglow): after the beam has passed, each pixel fades out "
                 "instead of going dark at once. The fade time is given in percent of a frame. "
                 "0 = no afterglow; higher values soften the flicker but leave a trail behind moving objects.");
         gtk_grid_attach(GTK_GRID(grid), decay_widget, 0, 6, 1, 1);

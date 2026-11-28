@@ -57,6 +57,7 @@ libwidgets_a_SOURCES = \
 	ciamodelwidget.c \
 	contentpreviewwidget.c \
 	crtcontrolwidget.c \
+	crtshaderwindow.c \
 	crtpreviewwidget.c \
 	cwdwidget.c \
 	dirmenupopup.c \
@@ -119,6 +120,7 @@ libwidgets_a_SOURCES = \
 	settings_controlport.c \
 	settings_cpm.c \
 	settings_crt.c \
+	settings_crtshader.c \
 	settings_default_cart.c \
 	settings_digimax.c \
 	settings_dqbb.c \
@@ -238,6 +240,7 @@ EXTRA_DIST = \
 	ciamodelwidget.h \
 	contentpreviewwidget.h \
 	crtcontrolwidget.h \
+	crtshaderwindow.h \
 	crtpreviewwidget.h \
 	cwdwidget.h \
 	dirmenupopup.h \
@@ -300,6 +303,7 @@ EXTRA_DIST = \
 	settings_controlport.h \
 	settings_cpm.h \
 	settings_crt.h \
+	settings_crtshader.h \
 	settings_default_cart.h \
 	settings_digimax.h \
 	settings_dqbb.h \

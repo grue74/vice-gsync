@@ -83,6 +83,7 @@
 #include "settings_controlport.h"
 #include "settings_cpm.h"
 #include "settings_crt.h"
+#include "settings_crtshader.h"
 #include "settings_default_cart.h"
 #include "settings_digimax.h"
 #include "settings_dqbb.h"
@@ -961,6 +962,9 @@ static ui_settings_tree_node_t display_nodes_c64[] = {
     { "CRT",
       "crt",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -1093,6 +1097,9 @@ static ui_settings_tree_node_t display_nodes_c64dtv[] = {
     { "CRT",
       "CRT",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -1219,6 +1226,9 @@ static ui_settings_tree_node_t display_nodes_c128[] = {
     { "CRT",
       "crt",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -1356,6 +1366,9 @@ static ui_settings_tree_node_t display_nodes_scpu64[] = {
     { "CRT",
       "CRT",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -1492,6 +1505,9 @@ static ui_settings_tree_node_t display_nodes_vic20[] = {
     { "CRT",
       "CRT",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -1621,6 +1637,9 @@ static ui_settings_tree_node_t display_nodes_plus4[] = {
     { "CRT",
       "CRT",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -1746,6 +1765,9 @@ static ui_settings_tree_node_t display_nodes_pet[] = {
     { "CRT",
       "CRT",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -1871,6 +1893,9 @@ static ui_settings_tree_node_t display_nodes_cbm5x0[] = {
     { "CRT",
       "CRT",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -1994,6 +2019,9 @@ static ui_settings_tree_node_t display_nodes_cbm6x0[]= {
     { "CRT",
       "CRT",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */

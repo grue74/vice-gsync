@@ -60,7 +60,8 @@ inline static void refresh_canvas(raster_t *raster)
     w = update_area->xe - update_area->xs + 1;
     h = update_area->ye - update_area->ys + 1;
 
-    if (raster->canvas->videoconfig->filter == VIDEO_FILTER_CRT) {
+    if (raster->canvas->videoconfig->filter == VIDEO_FILTER_CRT
+        || raster->canvas->videoconfig->filter == VIDEO_FILTER_GPU) {
         /* if pal emu is activated, more pixels have to be updated: around,
          * above and below, because of blurring and scanline effects.
          *
