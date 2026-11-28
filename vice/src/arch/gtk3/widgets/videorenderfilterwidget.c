@@ -135,12 +135,10 @@ static const vice_gtk3_radiogroup_entry_t filters[] = {
 typedef struct shader_layout_s {
     GtkWidget *grid;    /**< grid to add to */
     int        row;     /**< next free row */
-    gboolean   compact; /**< label and control on one row (own window), else
-                             the control below its label (settings page) */
 } shader_layout_t;
 
 
-/** \brief  Add a label and a control for one GPU CRT shader setting
+/** \brief  Add a label and a control for one GPU CRT shader setting, one row
  *
  * \param[in,out]   lay     layout
  * \param[in]       text    label text
@@ -158,17 +156,9 @@ static void add_shader_row(shader_layout_t *lay, const char *text, const char *t
     /* greyed out together with the control, see set_row_sensitive() */
     g_object_set_data(G_OBJECT(control), "RowLabel", label);
 
-    if (lay->compact) {
-        gtk_grid_attach(GTK_GRID(lay->grid), label, 0, lay->row, 1, 1);
-        gtk_grid_attach(GTK_GRID(lay->grid), control, 1, lay->row, 1, 1);
-        lay->row++;
-    } else {
-        gtk_widget_set_margin_start(label, 16);
-        gtk_widget_set_margin_start(control, 16);
-        gtk_grid_attach(GTK_GRID(lay->grid), label, 0, lay->row, 1, 1);
-        gtk_grid_attach(GTK_GRID(lay->grid), control, 0, lay->row + 1, 1, 1);
-        lay->row += 2;
-    }
+    gtk_grid_attach(GTK_GRID(lay->grid), label, 0, lay->row, 1, 1);
+    gtk_grid_attach(GTK_GRID(lay->grid), control, 1, lay->row, 1, 1);
+    lay->row++;
 }
 
 
@@ -206,9 +196,7 @@ static GtkWidget *add_shader_slider(shader_layout_t *lay, const char *text,
     scale = vice_gtk3_resource_scale_int_new_sprintf(fmt, GTK_ORIENTATION_HORIZONTAL,
                                                      0, 100, 5, chip);
     gtk_widget_set_hexpand(scale, TRUE);
-    if (lay->compact) {
-        gtk_widget_set_size_request(scale, 280, -1);
-    }
+    gtk_widget_set_size_request(scale, 280, -1);
     add_shader_row(lay, text, tip, scale);
     return scale;
 }
@@ -293,9 +281,6 @@ static void on_curved_toggled(GtkWidget *check, gpointer scale)
 
 /** \brief  Add all GPU CRT shader controls
  *
- * Used by the settings page and by the shader controls window, so both have
- * the same set.
- *
  * \param[in,out]   lay     layout
  * \param[in]       chip    video chip prefix
  */
@@ -312,12 +297,7 @@ static void add_shader_controls(shader_layout_t *lay, const char *chip)
     gtk_widget_set_tooltip_text(curved,
             "Bulge the picture like a CRT tube. Untick for a flat screen; "
             "the curvature strength below is kept for when you turn it back on.");
-    if (lay->compact) {
-        gtk_grid_attach(GTK_GRID(lay->grid), curved, 0, lay->row, 2, 1);
-    } else {
-        gtk_widget_set_margin_start(curved, 16);
-        gtk_grid_attach(GTK_GRID(lay->grid), curved, 0, lay->row, 1, 1);
-    }
+    gtk_grid_attach(GTK_GRID(lay->grid), curved, 0, lay->row, 2, 1);
     lay->row++;
 
     curvature = add_shader_slider(lay, "Screen curvature (%)",
@@ -396,7 +376,7 @@ static void add_shader_controls(shader_layout_t *lay, const char *chip)
 
 /** \brief  Create the GPU CRT shader controls, one row per setting
  *
- * For the shader controls window.
+ * Used by the GPU CRT shader settings page and the shader controls window.
  *
  * \param[in]   chip    video chip prefix
  *
@@ -408,62 +388,11 @@ GtkWidget *video_crt_shader_controls_create(const char *chip)
 
     lay.grid = gtk_grid_new();
     lay.row = 0;
-    lay.compact = TRUE;
     gtk_grid_set_row_spacing(GTK_GRID(lay.grid), 4);
     gtk_grid_set_column_spacing(GTK_GRID(lay.grid), 16);
     add_shader_controls(&lay, chip);
     gtk_widget_show_all(lay.grid);
     return lay.grid;
-}
-
-
-/** \brief  Show the GPU CRT shader sliders only while that filter is chosen
- *
- * \param[in]   shader_grid grid holding the shader title and sliders
- * \param[in]   chip        video chip prefix
- */
-static void update_shader_visibility(GtkWidget *shader_grid, const char *chip)
-{
-    int filter = VIDEO_FILTER_NONE;
-
-    if (resources_get_int_sprintf("%sFilter", &filter, chip) < 0) {
-        filter = VIDEO_FILTER_NONE;
-    }
-    gtk_widget_set_visible(shader_grid, filter == VIDEO_FILTER_GPU);
-}
-
-
-/** \brief  Handler for the 'toggled' event of the render filter radio buttons
- *
- * Connected after the radio group's own handler, so the resource is set.
- *
- * \param[in]   button      radio button
- * \param[in]   shader_grid grid holding the shader title and sliders
- */
-static void on_filter_toggled(GtkWidget *button, gpointer shader_grid)
-{
-    const char *chip;
-
-    if (!gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(button))) {
-        return;
-    }
-    chip = g_object_get_data(G_OBJECT(shader_grid), "Chip");
-    if (chip != NULL) {
-        update_shader_visibility(GTK_WIDGET(shader_grid), chip);
-    }
-}
-
-
-/** \brief  Connect on_filter_toggled() to one radio button of the group
- *
- * \param[in]   child       child widget of the radio group
- * \param[in]   shader_grid grid holding the shader title and sliders
- */
-static void connect_filter_toggled(GtkWidget *child, gpointer shader_grid)
-{
-    if (GTK_IS_RADIO_BUTTON(child)) {
-        g_signal_connect(child, "toggled", G_CALLBACK(on_filter_toggled), shader_grid);
-    }
 }
 
 
@@ -476,10 +405,9 @@ static void connect_filter_toggled(GtkWidget *child, gpointer shader_grid)
 GtkWidget *video_render_filter_widget_create(const char *chip)
 {
     GtkWidget *grid;
-    GtkWidget *shader_grid;
     GtkWidget *label;
     GtkWidget *render;
-    shader_layout_t lay;
+    GtkWidget *note;
 
     grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
@@ -498,29 +426,14 @@ GtkWidget *video_render_filter_widget_create(const char *chip)
             "GPU CRT shader: VICE's PAL/NTSC colour emulation, with screen curvature, "
             "scanlines and phosphor afterglow drawn by the GPU (DirectX and OpenGL 3+).");
 
-    /* shader title and sliders, shown only while the GPU filter is chosen */
-    shader_grid = gtk_grid_new();
-    gtk_grid_set_row_spacing(GTK_GRID(shader_grid), 8);
-    g_object_set_data_full(G_OBJECT(shader_grid), "Chip", g_strdup(chip), g_free);
-    gtk_grid_attach(GTK_GRID(grid), shader_grid, 0, 2, 1, 1);
-
-    label = gtk_label_new(NULL);
-    gtk_label_set_markup(GTK_LABEL(label), "<b>GPU CRT shader</b>");
-    gtk_widget_set_halign(label, GTK_ALIGN_START);
-    gtk_widget_set_margin_top(label, 8);
-    gtk_grid_attach(GTK_GRID(shader_grid), label, 0, 0, 1, 1);
-
-    lay.grid = shader_grid;
-    lay.row = 1;
-    lay.compact = FALSE;
-    add_shader_controls(&lay, chip);
-
-    gtk_container_foreach(GTK_CONTAINER(render), connect_filter_toggled, shader_grid);
+    note = gtk_label_new("GPU CRT shader settings: the \"GPU CRT shader\" page,\n"
+                         "or Settings \u2192 GPU CRT shader controls...");
+    gtk_widget_set_halign(note, GTK_ALIGN_START);
+    gtk_widget_set_margin_start(note, 16);
+    gtk_widget_set_sensitive(note, FALSE);
+    gtk_grid_attach(GTK_GRID(grid), note, 0, 2, 1, 1);
 
     gtk_widget_show_all(grid);
-    /* keep a later show_all of the settings page from showing hidden sliders */
-    gtk_widget_set_no_show_all(shader_grid, TRUE);
-    update_shader_visibility(shader_grid, chip);
     return grid;
 }
 

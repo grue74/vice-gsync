@@ -28,6 +28,9 @@
 #ifndef VICE_CRTSHADERWINDOW_H
 #define VICE_CRTSHADERWINDOW_H
 
+#include <gtk/gtk.h>
+
+GtkWidget *crt_shader_panel_create(const char *chip);
 void crt_shader_window_show(void);
 
 #endif
