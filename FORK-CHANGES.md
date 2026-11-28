@@ -639,3 +639,40 @@ Also merged with this: `autogen.sh` passes `ACLOCAL_AMFLAGS` (`-Im4`) to
 aclocal, so the bundled macros win over older copies from `autoconf-archive`
 (needed to build on Ubuntu 24.04 with it installed), and stops when a
 subdirectory fails.
+
+## 14. GTK3 on Windows: keep the GUI fonts cached
+
+File: `src/arch/gtk3/ui.c`
+
+**Why:** on Windows the settings dialog was slow (3.9 s to show the SID page,
+about 21 s to visit all 60 pages once; 0.09 s and 1.8 s on Linux), menus felt
+sluggish, and the GUI thread was busy even when nothing happened. Sampling the
+GUI thread with gdb showed it waiting in `CreateFileW` nearly all the time:
+Pango kept opening Windows font files (`YUGOTHM.TTC`, `MSGOTHIC.TTC`,
+`SIMSUN.TTC`, `COUR.TTF`, ...), about 20 times a second during normal
+emulation.
+
+The cause is in Pango's Windows backend (1.56): a font set holds the font and
+its fallback fonts from the registry's FontLink/SystemLink list (Segoe UI and
+Courier New, which `monospace` becomes, link to a dozen large CJK fonts).
+Fonts that nothing refers to are dropped from the cache, and making a font
+again opens its file through DirectWrite. So every label text change (the
+status bar's speed display) and every settings page reopened those files.
+
+**What:** once the first emulator window exists, VICE loads the font sets of
+the GUI through that window's own Pango context (same resolution and font
+options as the widgets) and keeps them until it exits: the GTK theme font and
+`monospace`, normal and bold, at 100, 90 and 80 % and the `<small>`/`<big>`
+sizes. Pango then finds those fonts in its cache. Windows only; takes about
+15 ms at start.
+
+Measured on Windows (all 60 settings pages of x64sc visited once, plus the
+open file count during 15 s of emulation):
+
+| | before | after |
+|---|---|---|
+| all settings pages | 20.9 s | 1.9 s |
+| SID page | 3.9 s | 0.14 s |
+| Hotkeys page | 1.7 s | 0.08 s |
+| opening the dialog | 0.22 s | 0.12 s |
+| font files opened while emulating | ~22/s | 0 |
