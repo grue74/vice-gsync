@@ -886,7 +886,8 @@ static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float sc
                 config->flipx ? 1.0f : 0.0f, config->flipy ? 1.0f : 0.0f);
     glUniform1f(glGetUniformLocation(program, "view_height"), view_h);
     glUniform1f(glGetUniformLocation(program, "gamma"), 2.2f);
-    glUniform1f(glGetUniformLocation(program, "curvature"), (float)config->crt_shader_curvature * (0.12f / 100.0f));
+    glUniform1f(glGetUniformLocation(program, "curvature"),
+                config->crt_shader_curved ? (float)config->crt_shader_curvature * (0.12f / 100.0f) : 0.0f);
     glUniform1f(glGetUniformLocation(program, "corner"), (float)config->crt_shader_corner * (0.12f / 100.0f));
     glUniform1f(glGetUniformLocation(program, "scanlines"), (float)config->crt_shader_scanlines / 100.0f);
     glUniform1f(glGetUniformLocation(program, "sharpness"), sharpness > 1.0f ? sharpness : 1.0f);

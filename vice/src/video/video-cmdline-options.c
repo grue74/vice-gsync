@@ -239,6 +239,8 @@ static const char * const cname_chip_gloptions[] =
     "-", "crtshadercorner", "CRTShaderCorner",
     "-", "crtshaderscanlines", "CRTShaderScanlines",
     "-", "crtshaderafterglow", "CRTShaderAfterglow",
+    "-", "crtshadercurved", "CRTShaderCurved",
+    "+", "crtshadercurved", "CRTShaderCurved",
     NULL
 };
 #endif
@@ -303,6 +305,12 @@ static cmdline_option_t cmdline_options_chip_gloptions[] =
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, NULL, NULL,
       "<ms>", "GPU CRT shader (filter 3): phosphor afterglow fade time, 0-100 ms (0 = none)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, NULL, (resource_value_t)1,
+      NULL, "GPU CRT shader (filter 3): curved screen (strength set by the curvature option)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, NULL, (resource_value_t)0,
+      NULL, "GPU CRT shader (filter 3): flat screen" },
     CMDLINE_LIST_END
 };
 #endif

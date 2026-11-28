@@ -230,6 +230,7 @@ struct video_render_config_s {
     int crt_beam_sim;              /* <CHIP>CRTBeamSim */
     int crt_beam_persistence;      /* <CHIP>CRTBeamPersistence, 0..100 % */
     int crt_beam_decay;            /* <CHIP>CRTBeamDecay, 0..100 % */
+    int crt_shader_curved;         /* <CHIP>CRTShaderCurved, 0 = flat screen (curvature ignored) */
     int crt_shader_curvature;      /* <CHIP>CRTShaderCurvature, 0..100 % */
     int crt_shader_corner;         /* <CHIP>CRTShaderCorner, 0..100 % */
     int crt_shader_scanlines;      /* <CHIP>CRTShaderScanlines, 0..100 % */

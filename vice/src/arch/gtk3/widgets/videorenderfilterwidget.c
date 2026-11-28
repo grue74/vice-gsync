@@ -10,6 +10,11 @@
  * $VICERES VDCFilter       x128
  * $VICERES VICFilter       xvic
  * $VICERES VICIIFilter     x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
+ * $VICERES CrtcCRTShaderCurved     xpet xcbm2
+ * $VICERES TEDCRTShaderCurved      xplus4
+ * $VICERES VDCCRTShaderCurved      x128
+ * $VICERES VICCRTShaderCurved      xvic
+ * $VICERES VICIICRTShaderCurved    x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
  * $VICERES CrtcCRTShaderCurvature  xpet xcbm2
  * $VICERES TEDCRTShaderCurvature   xplus4
  * $VICERES VDCCRTShaderCurvature   x128
@@ -84,9 +89,11 @@ static const vice_gtk3_radiogroup_entry_t filters[] = {
  * \param[in]   tip     tooltip
  * \param[in]   fmt     resource name format, "%s" is the chip
  * \param[in]   chip    video chip prefix
+ *
+ * \return  the slider
  */
-static void add_shader_slider(GtkWidget *grid, int row, const char *text,
-                              const char *tip, const char *fmt, const char *chip)
+static GtkWidget *add_shader_slider(GtkWidget *grid, int row, const char *text,
+                                    const char *tip, const char *fmt, const char *chip)
 {
     GtkWidget *label;
     GtkWidget *scale;
@@ -102,6 +109,21 @@ static void add_shader_slider(GtkWidget *grid, int row, const char *text,
     gtk_widget_set_margin_start(scale, 16);
     gtk_widget_set_tooltip_text(scale, tip);
     gtk_grid_attach(GTK_GRID(grid), scale, 0, row + 1, 1, 1);
+    return scale;
+}
+
+
+/** \brief  Handler for the 'toggled' event of the "Curved screen" check button
+ *
+ * The curvature strength only matters while the screen is curved.
+ *
+ * \param[in]   check   check button
+ * \param[in]   scale   curvature slider
+ */
+static void on_curved_toggled(GtkWidget *check, gpointer scale)
+{
+    gtk_widget_set_sensitive(GTK_WIDGET(scale),
+                             gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(check)));
 }
 
 
@@ -167,6 +189,8 @@ GtkWidget *video_render_filter_widget_create(const char *chip)
     GtkWidget *shader_grid;
     GtkWidget *label;
     GtkWidget *render;
+    GtkWidget *curved;
+    GtkWidget *curvature;
 
     grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
@@ -197,17 +221,29 @@ GtkWidget *video_render_filter_widget_create(const char *chip)
     gtk_widget_set_margin_top(label, 8);
     gtk_grid_attach(GTK_GRID(shader_grid), label, 0, 0, 1, 1);
 
-    add_shader_slider(shader_grid, 1, "Screen curvature (%)",
-                      "How much the picture bulges like a CRT tube. 0 = flat.",
-                      "%sCRTShaderCurvature", chip);
-    add_shader_slider(shader_grid, 3, "Rounded corners (%)",
+    curved = vice_gtk3_resource_check_button_new_sprintf("%sCRTShaderCurved",
+                                                         "Curved screen",
+                                                         chip);
+    gtk_widget_set_margin_start(curved, 16);
+    gtk_widget_set_tooltip_text(curved,
+            "Bulge the picture like a CRT tube. Untick for a flat screen; "
+            "the curvature strength below is kept for when you turn it back on.");
+    gtk_grid_attach(GTK_GRID(shader_grid), curved, 0, 1, 1, 1);
+
+    curvature = add_shader_slider(shader_grid, 2, "Screen curvature (%)",
+                                  "How much the picture bulges like a CRT tube. 0 = flat.",
+                                  "%sCRTShaderCurvature", chip);
+    g_signal_connect(curved, "toggled", G_CALLBACK(on_curved_toggled), curvature);
+    on_curved_toggled(curved, curvature);
+
+    add_shader_slider(shader_grid, 4, "Rounded corners (%)",
                       "Size of the rounded picture corners. 0 = square.",
                       "%sCRTShaderCorner", chip);
-    add_shader_slider(shader_grid, 5, "Scanlines (%)",
+    add_shader_slider(shader_grid, 6, "Scanlines (%)",
                       "Darkness of the gaps between the lines. The lines are drawn as beams: "
                       "bright lines are wider than dark ones. 0 = no scanlines.",
                       "%sCRTShaderScanlines", chip);
-    add_shader_slider(shader_grid, 7, "Phosphor afterglow (ms)",
+    add_shader_slider(shader_grid, 8, "Phosphor afterglow (ms)",
                       "How long the phosphor keeps glowing after a frame, so moving "
                       "objects leave a short fading trail. 0 = none, 10-30 = typical TV.",
                       "%sCRTShaderAfterglow", chip);

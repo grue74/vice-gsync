@@ -518,7 +518,14 @@ static int set_crt_beam_decay(int val, void *canvas)
     return 0;
 }
 
-/* GPU CRT shader (filter VIDEO_FILTER_GPU): screen curvature (%) */
+/* GPU CRT shader (filter VIDEO_FILTER_GPU): curved screen on/off */
+static int set_crt_shader_curved(int val, void *canvas)
+{
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_curved = val ? 1 : 0;
+    return 0;
+}
+
+/* GPU CRT shader: screen curvature (%) */
 static int set_crt_shader_curvature(int val, void *canvas)
 {
     if (val < 0 || val > 100) {
@@ -572,6 +579,7 @@ static const char * const vname_chip_gloptions_int[] = {
     "CRTShaderCorner",
     "CRTShaderScanlines",
     "CRTShaderAfterglow",
+    "CRTShaderCurved",
     NULL };
 
 /** \brief  Resource registration template for "${CHIP}AspectMode"
@@ -591,6 +599,7 @@ static resource_int_t resources_chip_gloptions_int[] =
     { NULL, 30                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_corner, NULL },
     { NULL, 60                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_scanlines, NULL },
     { NULL, 15                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_afterglow, NULL },
+    { NULL, 1                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_curved, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -1216,6 +1225,7 @@ int video_resources_chip_init(const char *chipname,
         resources_chip_gloptions_int[10].value_ptr = &((*canvas)->videoconfig->crt_shader_corner);
         resources_chip_gloptions_int[11].value_ptr = &((*canvas)->videoconfig->crt_shader_scanlines);
         resources_chip_gloptions_int[12].value_ptr = &((*canvas)->videoconfig->crt_shader_afterglow);
+        resources_chip_gloptions_int[13].value_ptr = &((*canvas)->videoconfig->crt_shader_curved);
 
         res = resources_register_int(resources_chip_gloptions_int);
         i = 0;

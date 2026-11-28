@@ -929,7 +929,9 @@ static void shader_set_constants(vice_directx_renderer_context_t *context, video
                      : 0.0f;
     constants->gamma = 2.2f;
     constants->interlaced = interlaced ? 1.0f : 0.0f;
-    constants->curvature = (float)config->crt_shader_curvature * (0.12f / 100.0f);
+    constants->curvature = config->crt_shader_curved
+                         ? (float)config->crt_shader_curvature * (0.12f / 100.0f)
+                         : 0.0f;
     constants->corner = (float)config->crt_shader_corner * (0.12f / 100.0f);
     constants->scanlines = (float)config->crt_shader_scanlines / 100.0f;
     /* pixel edges about half a window pixel wide: sharp, but not jagged */
