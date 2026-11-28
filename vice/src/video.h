@@ -37,6 +37,9 @@
 #define VIDEO_FILTER_NONE         0
 #define VIDEO_FILTER_CRT          1
 #define VIDEO_FILTER_SCALE2X      2
+/* VICE's own PAL/NTSC colour at 1x1 size, CRT look (geometry, scanlines,
+   afterglow) added on the GPU by renderers that support it (others: 1x1) */
+#define VIDEO_FILTER_GPU          3
 
 /* video filter type, resource "CHIPGLFilter" */
 #define VIDEO_GLFILTER_NEAREST      0
@@ -221,12 +224,16 @@ struct video_render_config_s {
     int scalex;                    /* Horizontal scaling */
     int scaley;                    /* Vertical scaling */
     int doublescan;                /* Doublescan enabled?  */
-    int filter;                    /* VIDEO_FILTER_NONE, VIDEO_FILTER_CRT, VIDEO_FILTER_SCALE2X */
+    int filter;                    /* VIDEO_FILTER_NONE, _CRT, _SCALE2X or _GPU */
     int glfilter;                  /* <CHIP>GLFilter */
     int vsync;                     /* <CHIP>VSync */
     int crt_beam_sim;              /* <CHIP>CRTBeamSim */
     int crt_beam_persistence;      /* <CHIP>CRTBeamPersistence, 0..100 % */
     int crt_beam_decay;            /* <CHIP>CRTBeamDecay, 0..100 % */
+    int crt_shader_curvature;      /* <CHIP>CRTShaderCurvature, 0..100 % */
+    int crt_shader_corner;         /* <CHIP>CRTShaderCorner, 0..100 % */
+    int crt_shader_scanlines;      /* <CHIP>CRTShaderScanlines, 0..100 % */
+    int crt_shader_afterglow;      /* <CHIP>CRTShaderAfterglow, phosphor fade time, 0..100 ms */
     int external_palette;          /* Use an external palette?  */
     char *external_palette_name;   /* Name of the external palette.  */
     int readable;                  /* reading of frame buffer is safe and fast */

@@ -164,6 +164,36 @@ typedef struct vice_opengl_renderer_context_s {
     /** \brief cached value of the vsync resource to avoid setting it each frame */
     unsigned long cached_vsync_resource;
 
+    /*
+     * GPU CRT shader (<CHIP>Filter = VIDEO_FILTER_GPU), see opengl_renderer.c.
+     * Same passes as the DirectX renderer: afterglow at the emulated size into
+     * crt_history_texture (used in turn), then the screen pass.
+     */
+
+    /** \brief afterglow pass program, 0 = not created */
+    GLuint crt_program_afterglow;
+
+    /** \brief screen pass program, 0 = not created */
+    GLuint crt_program_screen;
+
+    /** \brief framebuffer object for drawing into crt_history_texture */
+    GLuint crt_fbo;
+
+    /** \brief afterglow results, linear light */
+    GLuint crt_history_texture[2];
+
+    /** \brief size of crt_history_texture, 0 = not created */
+    unsigned int crt_history_width;
+
+    /** \brief size of crt_history_texture, 0 = not created */
+    unsigned int crt_history_height;
+
+    /** \brief crt_history_texture holding the latest result */
+    int crt_history_current;
+
+    /** \brief the shaders could not be created, don't try again */
+    bool crt_failed;
+
 #ifndef MACOS_COMPILE
     /** \brief frame pacing with VSync on (see opengl_pacing.c) */
     opengl_pacing_t pacing;

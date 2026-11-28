@@ -90,8 +90,12 @@ static int set_double_size_enabled(int double_size, void *canvas)
     int old_scaley;
     video_chip_cap_t *video_chip_cap = cv->videoconfig->cap;
     int val = double_size ? 1 : 0;
+    /* the GPU filter needs one texture row per raster line: single size while
+       it is selected, but the setting itself is kept for the other filters */
+    int effective = val && cv->videoconfig->filter != VIDEO_FILTER_GPU;
+    int old_effective = cv->videoconfig->rendermode == video_chip_cap->double_mode.rmode;
 
-    if (val) {
+    if (effective) {
         cap_render = &video_chip_cap->double_mode;
     } else {
         cap_render = &video_chip_cap->single_mode;
@@ -128,7 +132,7 @@ static int set_double_size_enabled(int double_size, void *canvas)
                 canvas->videoconfig->scaley, canvas->videoconfig->rendermode));
 
     cv->videoconfig->color_tables.updated = 0;
-    if ((cv->videoconfig->double_size_enabled != val
+    if ((old_effective != effective
          || old_scalex != cv->videoconfig->scalex
          || old_scaley != cv->videoconfig->scaley)
         && cv->viewport->update_canvas > 0) {
@@ -179,8 +183,8 @@ static resource_int_t resources_chip_scan[] =
 
 /** \brief  Setter for integer resource "${CHIP}Filter"
  *
- * Sets the "render mode" to `VIDEO_FILTER_NONE`, `VIDEO_FILTER_CRT` or
- * `VIDEO_FILTER_SCALE2X`.
+ * Sets the "render mode" to `VIDEO_FILTER_NONE`, `VIDEO_FILTER_CRT`,
+ * `VIDEO_FILTER_SCALE2X` or `VIDEO_FILTER_GPU`.
  *
  * \param[in]   filter  filter to use
  * \param[in]   canvas  video canvas
@@ -201,6 +205,7 @@ static int set_chip_rendermode(int filter, void *canvas)
         case VIDEO_FILTER_NONE:
         case VIDEO_FILTER_CRT:
         case VIDEO_FILTER_SCALE2X:
+        case VIDEO_FILTER_GPU:
             break;
         default:
             return -1;
@@ -227,10 +232,19 @@ static int set_chip_rendermode(int filter, void *canvas)
                 err = 1;
             }
             break;
+        case VIDEO_FILTER_GPU:
+            break;
     }
 
     if (err) {
         cv->videoconfig->filter = old;
+    }
+
+    /* entering or leaving the GPU filter: it forces single size while it is
+       selected, the DoubleSize setting itself is kept */
+    if ((old == VIDEO_FILTER_GPU) != (cv->videoconfig->filter == VIDEO_FILTER_GPU)
+        && cv->videoconfig->cap != NULL && cv->videoconfig->cap->dsize_allowed) {
+        set_double_size_enabled(cv->videoconfig->double_size_enabled, cv);
     }
 
     lib_free(dsize);
@@ -504,6 +518,46 @@ static int set_crt_beam_decay(int val, void *canvas)
     return 0;
 }
 
+/* GPU CRT shader (filter VIDEO_FILTER_GPU): screen curvature (%) */
+static int set_crt_shader_curvature(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_curvature = val;
+    return 0;
+}
+
+/* GPU CRT shader: rounded corner size (%) */
+static int set_crt_shader_corner(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_corner = val;
+    return 0;
+}
+
+/* GPU CRT shader: scanline strength (%) */
+static int set_crt_shader_scanlines(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_scanlines = val;
+    return 0;
+}
+
+/* GPU CRT shader: phosphor afterglow fade time constant (ms, 0 = off) */
+static int set_crt_shader_afterglow(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_afterglow = val;
+    return 0;
+}
+
 static const char * const vname_chip_gloptions_int[] = {
     "AspectMode",
     "GLFilter",
@@ -514,6 +568,10 @@ static const char * const vname_chip_gloptions_int[] = {
     "CRTBeamSim",
     "CRTBeamPersistence",
     "CRTBeamDecay",
+    "CRTShaderCurvature",
+    "CRTShaderCorner",
+    "CRTShaderScanlines",
+    "CRTShaderAfterglow",
     NULL };
 
 /** \brief  Resource registration template for "${CHIP}AspectMode"
@@ -529,6 +587,10 @@ static resource_int_t resources_chip_gloptions_int[] =
     { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_beam_sim, NULL },
     { NULL, 50                    , RES_EVENT_NO, NULL, NULL, set_crt_beam_persistence, NULL },
     { NULL, 25                    , RES_EVENT_NO, NULL, NULL, set_crt_beam_decay, NULL },
+    { NULL, 30                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_curvature, NULL },
+    { NULL, 30                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_corner, NULL },
+    { NULL, 60                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_scanlines, NULL },
+    { NULL, 15                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_afterglow, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -1150,6 +1212,10 @@ int video_resources_chip_init(const char *chipname,
         resources_chip_gloptions_int[6].value_ptr = &((*canvas)->videoconfig->crt_beam_sim);
         resources_chip_gloptions_int[7].value_ptr = &((*canvas)->videoconfig->crt_beam_persistence);
         resources_chip_gloptions_int[8].value_ptr = &((*canvas)->videoconfig->crt_beam_decay);
+        resources_chip_gloptions_int[9].value_ptr = &((*canvas)->videoconfig->crt_shader_curvature);
+        resources_chip_gloptions_int[10].value_ptr = &((*canvas)->videoconfig->crt_shader_corner);
+        resources_chip_gloptions_int[11].value_ptr = &((*canvas)->videoconfig->crt_shader_scanlines);
+        resources_chip_gloptions_int[12].value_ptr = &((*canvas)->videoconfig->crt_shader_afterglow);
 
         res = resources_register_int(resources_chip_gloptions_int);
         i = 0;

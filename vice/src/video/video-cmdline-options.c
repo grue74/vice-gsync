@@ -105,7 +105,7 @@ static cmdline_option_t cmdline_options_chip_render_filter[] =
 {
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, NULL, NULL,
-      "<Mode>", "Select rendering filter: (0: none, 1: CRT emulation, 2: scale2x)" },
+      "<Mode>", "Select rendering filter: (0: none, 1: CRT emulation, 2: scale2x, 3: GPU CRT shader)" },
     CMDLINE_LIST_END
 };
 
@@ -235,6 +235,10 @@ static const char * const cname_chip_gloptions[] =
     "+", "crtbeamsim", "CRTBeamSim",
     "-", "crtbeampersistence", "CRTBeamPersistence",
     "-", "crtbeamdecay", "CRTBeamDecay",
+    "-", "crtshadercurvature", "CRTShaderCurvature",
+    "-", "crtshadercorner", "CRTShaderCorner",
+    "-", "crtshaderscanlines", "CRTShaderScanlines",
+    "-", "crtshaderafterglow", "CRTShaderAfterglow",
     NULL
 };
 #endif
@@ -287,6 +291,18 @@ static cmdline_option_t cmdline_options_chip_gloptions[] =
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, NULL, NULL,
       "<percent>", "CRT beam simulation: phosphor fade time, in percent of the frame (0 = no afterglow)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<percent>", "GPU CRT shader (filter 3): screen curvature (0 = flat)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<percent>", "GPU CRT shader (filter 3): rounded corner size (0 = square)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<percent>", "GPU CRT shader (filter 3): scanline strength (0 = none)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<ms>", "GPU CRT shader (filter 3): phosphor afterglow fade time, 0-100 ms (0 = none)" },
     CMDLINE_LIST_END
 };
 #endif
