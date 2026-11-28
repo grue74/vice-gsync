@@ -57,6 +57,7 @@ libwidgets_a_SOURCES = \
 	ciamodelwidget.c \
 	contentpreviewwidget.c \
 	crtcontrolwidget.c \
+	crtshaderwindow.c \
 	crtpreviewwidget.c \
 	cwdwidget.c \
 	dirmenupopup.c \
@@ -238,6 +239,7 @@ EXTRA_DIST = \
 	ciamodelwidget.h \
 	contentpreviewwidget.h \
 	crtcontrolwidget.h \
+	crtshaderwindow.h \
 	crtpreviewwidget.h \
 	cwdwidget.h \
 	dirmenupopup.h \

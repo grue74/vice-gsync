@@ -279,6 +279,7 @@ static const ui_action_info_private_t action_info_list[] = {
 
     /* settings items */
     { ACTION_SETTINGS_DIALOG,       "settings-dialog",      "Open settings",                        VICE_MACHINE_ALL },
+    { ACTION_SETTINGS_CRT_SHADER,   "settings-crt-shader",  "Open GPU CRT shader controls",         VICE_MACHINE_ALL^VICE_MACHINE_VSID },
     { ACTION_SETTINGS_LOAD,         "settings-load",        "Load settings",                        VICE_MACHINE_ALL },
     { ACTION_SETTINGS_LOAD_FROM,    "settings-load-from",   "Load settings from custom file",       VICE_MACHINE_ALL },
     { ACTION_SETTINGS_LOAD_EXTRA,   "settings-load-extra",  "Load additional settings",             VICE_MACHINE_ALL },
