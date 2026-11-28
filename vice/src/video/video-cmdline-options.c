@@ -243,6 +243,10 @@ static const char * const cname_chip_gloptions[] =
     "+", "crtshadercurved", "CRTShaderCurved",
     "-", "crtshaderbeamwidth", "CRTShaderBeamWidth",
     "-", "crtshaderbeamgrow", "CRTShaderBeamGrow",
+    "-", "crtshadermasktype", "CRTShaderMaskType",
+    "-", "crtshadermask", "CRTShaderMask",
+    "-", "crtshadermasksize", "CRTShaderMaskSize",
+    "-", "crtshaderbloom", "CRTShaderBloom",
     NULL
 };
 #endif
@@ -319,6 +323,18 @@ static cmdline_option_t cmdline_options_chip_gloptions[] =
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, NULL, NULL,
       "<percent>", "GPU CRT shader (filter 3): how much bright scanlines widen (0 = all lines equal)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<type>", "GPU CRT shader (filter 3): phosphor mask (0 = off, 1 = aperture grille, 2 = slot mask, 3 = dot mask)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<percent>", "GPU CRT shader (filter 3): phosphor mask strength" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<pixels>", "GPU CRT shader (filter 3): phosphor triad size in screen pixels (0 = auto, 2, 3, 4, 6)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<percent>", "GPU CRT shader (filter 3): light the mask can't show spread to the dark pixels (0 = mask darkens highlights)" },
     CMDLINE_LIST_END
 };
 #endif

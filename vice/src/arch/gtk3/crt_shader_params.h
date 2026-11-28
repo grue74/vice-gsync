@@ -52,4 +52,70 @@ static inline void crt_shader_beam_sigmas(int width_pct, int grow_pct,
     }
 }
 
+
+/** \brief  Phosphor mask values for the screen shader */
+typedef struct crt_shader_mask_s {
+    float type;     /**< 0 = off, 1 = aperture grille, 2 = slot mask, 3 = dot mask */
+    float size;     /**< window pixels per phosphor triad (2, 3, 4 or 6) */
+    float dark;     /**< light let through where a channel has no phosphor */
+    float light;    /**< gain where it has one (keeps the average brightness) */
+    float spill;    /**< share of the clipped light moved onto the dark pixels */
+} crt_shader_mask_t;
+
+
+/** \brief  Phosphor mask values from the mask settings
+ *
+ * Each colour channel lights a part \c f of the window pixels (its phosphor
+ * stripes or dots). With dark = 1 - strength elsewhere, light =
+ * (1 - (1 - f) * dark) / f keeps the average brightness. Light above 1.0 on
+ * a phosphor pixel can't be shown; with bloom, that excess goes to the
+ * channel's dark pixels instead (excess * f / (1 - f) each), so bright areas
+ * keep their brightness and the mask fades there, as on a real tube.
+ *
+ * Has to match phosphor_at() in the shaders.
+ *
+ * \param[in]   type            <CHIP>CRTShaderMaskType, 0 .. 3
+ * \param[in]   strength_pct    <CHIP>CRTShaderMask, 0 .. 100
+ * \param[in]   size_setting    <CHIP>CRTShaderMaskSize, 0 = auto, 2, 3, 4, 6
+ * \param[in]   bloom_pct       <CHIP>CRTShaderBloom, 0 .. 100
+ * \param[in]   pic_height      picture height in window pixels (for auto size)
+ * \param[out]  mask            shader values
+ */
+static inline void crt_shader_mask_params(int type, int strength_pct, int size_setting,
+                                          int bloom_pct, float pic_height,
+                                          crt_shader_mask_t *mask)
+{
+    int n = size_setting;
+    float f;
+
+    mask->type = 0.0f;
+    mask->size = 3.0f;
+    mask->dark = 1.0f;
+    mask->light = 1.0f;
+    mask->spill = 0.0f;
+    if (type < 1 || type > 3 || strength_pct <= 0) {
+        return;
+    }
+    if (n != 2 && n != 3 && n != 4 && n != 6) {
+        /* auto: about 1/600 of the picture height, as on a 14" monitor */
+        n = pic_height < 1100.0f ? 2 : (pic_height < 1800.0f ? 3 : 4);
+    }
+
+    /* part of the pixels lit for one channel: magenta/green, RGB + black, RGB */
+    f = n == 2 ? 0.5f : (n == 4 ? 0.25f : 1.0f / 3.0f);
+    if (type == 2) {
+        /* slot mask: one dark row in every n + 1 */
+        f *= (float)n / (float)(n + 1);
+    } else if (type == 3 && n > 2) {
+        /* dot mask: one dark row in every n */
+        f *= (float)(n - 1) / (float)n;
+    }
+
+    mask->type = (float)type;
+    mask->size = (float)n;
+    mask->dark = 1.0f - (float)strength_pct / 100.0f;
+    mask->light = (1.0f - (1.0f - f) * mask->dark) / f;
+    mask->spill = (float)bloom_pct / 100.0f * f / (1.0f - f);
+}
+
 #endif

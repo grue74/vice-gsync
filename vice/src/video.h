@@ -236,6 +236,10 @@ struct video_render_config_s {
     int crt_shader_scanlines;      /* <CHIP>CRTShaderScanlines, 0..100 % */
     int crt_shader_beam_width;     /* <CHIP>CRTShaderBeamWidth, scanline thickness, 0..100 % */
     int crt_shader_beam_grow;      /* <CHIP>CRTShaderBeamGrow, widening of bright lines, 0..100 % */
+    int crt_shader_mask_type;      /* <CHIP>CRTShaderMaskType, 0 = off, 1 = grille, 2 = slot, 3 = dots */
+    int crt_shader_mask;           /* <CHIP>CRTShaderMask, mask strength, 0..100 % */
+    int crt_shader_mask_size;      /* <CHIP>CRTShaderMaskSize, pixels per triad, 0 = auto, 2, 3, 4, 6 */
+    int crt_shader_bloom;          /* <CHIP>CRTShaderBloom, clipped light spread out, 0..100 % */
     int crt_shader_afterglow;      /* <CHIP>CRTShaderAfterglow, phosphor fade time, 0..100 ms */
     int external_palette;          /* Use an external palette?  */
     char *external_palette_name;   /* Name of the external palette.  */

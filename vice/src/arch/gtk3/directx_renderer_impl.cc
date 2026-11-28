@@ -578,7 +578,12 @@ typedef struct shader_constants_s {
     float sharpness;    /**< horizontal pixel edge steepness (>= 1) */
     float beam_dark;    /**< scanline beam width (sigma, in lines) of a black line */
     float beam_bright;  /**< scanline beam width (sigma, in lines) of a white line */
-    float pad[3];
+    float mask_type;    /**< phosphor mask: 0 = off, 1 = grille, 2 = slot, 3 = dots */
+    float mask_size;    /**< window pixels per phosphor triad */
+    float mask_dark;    /**< light where a channel has no phosphor */
+    float mask_light;   /**< gain where it has one */
+    float mask_spill;   /**< share of clipped light moved to the dark pixels */
+    float pad[2];
 } shader_constants_t;
 
 static const char shader_source[] =
@@ -597,7 +602,12 @@ static const char shader_source[] =
     "    float  sharpness;\n"
     "    float  beam_dark;\n"
     "    float  beam_bright;\n"
-    "    float3 pad;\n"
+    "    float  mask_type;\n"
+    "    float  mask_size;\n"
+    "    float  mask_dark;\n"
+    "    float  mask_light;\n"
+    "    float  mask_spill;\n"
+    "    float2 pad;\n"
     "};\n"
     "Texture2D<float4> frame0  : register(t0);\n" /* latest field / frame */
     "Texture2D<float4> frame1  : register(t1);\n" /* previous field */
@@ -649,6 +659,42 @@ static const char shader_source[] =
     "    return c * exp(-0.5 * (d * d) / (sigma * sigma)) / (sigma * 2.5066283);\n"
     "}\n"
     "\n"
+    "/* phosphors at window pixel p: 1 for each colour channel with a phosphor\n"
+    "   there, 0 elsewhere (and in the dark rows of slot and dot masks); has to\n"
+    "   match crt_shader_mask_params() */\n"
+    "float3 phosphor_at(float2 p)\n"
+    "{\n"
+    "    float n = mask_size;\n"
+    "    float x = p.x;\n"
+    "    float y = p.y;\n"
+    "    float gap = 0.0;\n"
+    "    if (mask_type > 2.5) {\n"
+    "        /* dot mask: rows of triads, every other row shifted half a triad */\n"
+    "        x += fmod(floor(y / n), 2.0) * floor(n * 0.5);\n"
+    "        if (n > 2.5 && fmod(y, n) > n - 1.5) {\n"
+    "            gap = 1.0;\n"
+    "        }\n"
+    "    } else if (mask_type > 1.5) {\n"
+    "        /* slot mask: stripes broken every n + 1 rows, staggered per triad */\n"
+    "        float h = n + 1.0;\n"
+    "        y += fmod(floor(x / n), 2.0) * floor(h * 0.5);\n"
+    "        if (fmod(y, h) > h - 1.5) {\n"
+    "            gap = 1.0;\n"
+    "        }\n"
+    "    }\n"
+    "    float k = fmod(x, n);\n"
+    "    float3 m;\n"
+    "    if (n < 2.5) {\n"
+    "        /* 2 pixels: magenta, green */\n"
+    "        m = k < 0.5 ? float3(1.0, 0.0, 1.0) : float3(0.0, 1.0, 0.0);\n"
+    "    } else {\n"
+    "        /* 3 and 6 pixels: red, green, blue stripes; 4 pixels: RGB + black */\n"
+    "        float i = n > 3.5 && n < 4.5 ? k : floor(k * 3.0 / n);\n"
+    "        m = float3(step(abs(i), 0.5), step(abs(i - 1.0), 0.5), step(abs(i - 2.0), 0.5));\n"
+    "    }\n"
+    "    return m * (1.0 - gap);\n"
+    "}\n"
+    "\n"
     "/* screen pass, drawn at the window size */\n"
     "float4 ps_screen(float4 pos : SV_Position) : SV_Target\n"
     "{\n"
@@ -679,6 +725,14 @@ static const char shader_source[] =
     "    float3 flat = lerp(l0, l1, saturate((d - 0.5) * sharpness + 0.5));\n"
     "    float3 lines = beam(d, l0) + beam(1.0 - d, l1);\n"
     "    float3 lit = lerp(flat, lines, scanlines);\n"
+    "    /* phosphor mask: each pixel shows only its phosphors, brightened so the\n"
+    "       average stays the same; light above 1.0 goes to the dark pixels */\n"
+    "    if (mask_type > 0.5) {\n"
+    "        float3 ph = phosphor_at(floor(pos.xy));\n"
+    "        float3 on = lit * mask_light;\n"
+    "        float3 spill = max(on - 1.0, 0.0) * mask_spill;\n"
+    "        lit = lerp(lit * mask_dark + spill, min(on, 1.0), ph);\n"
+    "    }\n"
     "\n"
     "    float3 outside = inside ? float3(0.0, 0.0, 0.0) : bg.rgb;\n"
     "    float3 rgb = pow(saturate(lit), 1.0 / gamma);\n"
@@ -917,6 +971,7 @@ static void shader_set_constants(vice_directx_renderer_context_t *context, video
     double refresh = vsync_get_refresh_frequency();
     double frame_ms = refresh > 1.0 ? 1000.0 / refresh : 20.0;
     float width;
+    crt_shader_mask_t mask;
 
     if (FAILED(context->d3d_device_context->Map(context->shader_constants, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
         return;
@@ -950,7 +1005,15 @@ static void shader_set_constants(vice_directx_renderer_context_t *context, video
     if (constants->sharpness < 1.0f) {
         constants->sharpness = 1.0f;
     }
-    constants->pad[0] = constants->pad[1] = constants->pad[2] = 0.0f;
+    crt_shader_mask_params(config->crt_shader_mask_type, config->crt_shader_mask,
+                           config->crt_shader_mask_size, config->crt_shader_bloom,
+                           constants->rect[3] - constants->rect[1], &mask);
+    constants->mask_type = mask.type;
+    constants->mask_size = mask.size;
+    constants->mask_dark = mask.dark;
+    constants->mask_light = mask.light;
+    constants->mask_spill = mask.spill;
+    constants->pad[0] = constants->pad[1] = 0.0f;
 
     context->d3d_device_context->Unmap(context->shader_constants, 0);
 }

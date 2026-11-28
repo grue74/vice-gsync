@@ -40,6 +40,26 @@
  * $VICERES VDCCRTShaderBeamGrow    x128
  * $VICERES VICCRTShaderBeamGrow    xvic
  * $VICERES VICIICRTShaderBeamGrow  x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
+ * $VICERES CrtcCRTShaderMaskType    xpet xcbm2
+ * $VICERES TEDCRTShaderMaskType     xplus4
+ * $VICERES VDCCRTShaderMaskType     x128
+ * $VICERES VICCRTShaderMaskType     xvic
+ * $VICERES VICIICRTShaderMaskType   x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
+ * $VICERES CrtcCRTShaderMask        xpet xcbm2
+ * $VICERES TEDCRTShaderMask         xplus4
+ * $VICERES VDCCRTShaderMask         x128
+ * $VICERES VICCRTShaderMask         xvic
+ * $VICERES VICIICRTShaderMask       x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
+ * $VICERES CrtcCRTShaderMaskSize    xpet xcbm2
+ * $VICERES TEDCRTShaderMaskSize     xplus4
+ * $VICERES VDCCRTShaderMaskSize     x128
+ * $VICERES VICCRTShaderMaskSize     xvic
+ * $VICERES VICIICRTShaderMaskSize   x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
+ * $VICERES CrtcCRTShaderBloom       xpet xcbm2
+ * $VICERES TEDCRTShaderBloom        xplus4
+ * $VICERES VDCCRTShaderBloom        x128
+ * $VICERES VICCRTShaderBloom        xvic
+ * $VICERES VICIICRTShaderBloom      x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
  * $VICERES CrtcCRTShaderAfterglow  xpet xcbm2
  * $VICERES TEDCRTShaderAfterglow   xplus4
  * $VICERES VDCCRTShaderAfterglow   x128
@@ -123,6 +143,73 @@ static GtkWidget *add_shader_slider(GtkWidget *grid, int row, const char *text,
 }
 
 
+/** \brief  Phosphor mask types */
+static const vice_gtk3_combo_entry_int_t mask_types[] = {
+    { "Off",                       0 },
+    { "Aperture grille (stripes)", 1 },
+    { "Slot mask",                 2 },
+    { "Dot mask",                  3 },
+    VICE_GTK3_COMBO_ENTRY_INT_LIST_END
+};
+
+
+/** \brief  Phosphor mask sizes */
+static const vice_gtk3_combo_entry_int_t mask_sizes[] = {
+    { "Auto",     0 },
+    { "2 pixels", 2 },
+    { "3 pixels", 3 },
+    { "4 pixels", 4 },
+    { "6 pixels", 6 },
+    VICE_GTK3_COMBO_ENTRY_INT_LIST_END
+};
+
+
+/** \brief  Add a labelled combo box for one GPU CRT shader resource
+ *
+ * \param[in]   grid    grid to add to
+ * \param[in]   row     grid row for the label (the combo box goes below it)
+ * \param[in]   text    label text
+ * \param[in]   tip     tooltip
+ * \param[in]   fmt     resource name format, "%s" is the chip
+ * \param[in]   entries combo box entries
+ * \param[in]   chip    video chip prefix
+ *
+ * \return  the combo box
+ */
+static GtkWidget *add_shader_combo(GtkWidget *grid, int row, const char *text,
+                                   const char *tip, const char *fmt,
+                                   const vice_gtk3_combo_entry_int_t *entries,
+                                   const char *chip)
+{
+    GtkWidget *label;
+    GtkWidget *combo;
+
+    label = gtk_label_new(text);
+    gtk_widget_set_halign(label, GTK_ALIGN_START);
+    gtk_widget_set_margin_start(label, 16);
+    gtk_grid_attach(GTK_GRID(grid), label, 0, row, 1, 1);
+
+    combo = vice_gtk3_resource_combo_int_new_sprintf(fmt, entries, chip);
+    gtk_widget_set_halign(combo, GTK_ALIGN_START);
+    gtk_widget_set_margin_start(combo, 16);
+    gtk_widget_set_tooltip_text(combo, tip);
+    gtk_grid_attach(GTK_GRID(grid), combo, 0, row + 1, 1, 1);
+    return combo;
+}
+
+
+/** \brief  Handler for the 'changed' event of the phosphor mask type combo box
+ *
+ * \param[in]   combo       combo box
+ * \param[in]   mask_grid   grid with the other mask settings
+ */
+static void on_mask_type_changed(GtkWidget *combo, gpointer mask_grid)
+{
+    gtk_widget_set_sensitive(GTK_WIDGET(mask_grid),
+                             gtk_combo_box_get_active(GTK_COMBO_BOX(combo)) > 0);
+}
+
+
 /** \brief  Handler for the 'toggled' event of the "Curved screen" check button
  *
  * The curvature strength only matters while the screen is curved.
@@ -201,6 +288,8 @@ GtkWidget *video_render_filter_widget_create(const char *chip)
     GtkWidget *render;
     GtkWidget *curved;
     GtkWidget *curvature;
+    GtkWidget *mask_type;
+    GtkWidget *mask_grid;
 
     grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
@@ -261,7 +350,35 @@ GtkWidget *video_render_filter_widget_create(const char *chip)
                       "How much brighter lines grow taller than dark ones, so bright areas "
                       "close the gaps like on a real tube. 0 = all lines the same height.",
                       "%sCRTShaderBeamGrow", chip);
-    add_shader_slider(shader_grid, 12, "Phosphor afterglow (ms)",
+
+    mask_type = add_shader_combo(shader_grid, 12, "Phosphor mask",
+            "The pattern of red, green and blue phosphors on the tube, drawn in screen "
+            "pixels. Aperture grille = stripes (Trinitron), slot mask = stripes with "
+            "breaks (most TVs, Commodore 1084), dot mask = staggered dots.",
+            "%sCRTShaderMaskType", mask_types, chip);
+
+    /* mask settings, greyed while the mask is off */
+    mask_grid = gtk_grid_new();
+    gtk_grid_set_row_spacing(GTK_GRID(mask_grid), 8);
+    gtk_grid_attach(GTK_GRID(shader_grid), mask_grid, 0, 14, 1, 1);
+    add_shader_combo(mask_grid, 0, "Mask size",
+            "Screen pixels per red-green-blue group. Auto picks 2 below 1100 pixels "
+            "picture height, 3 below 1800 and 4 above (4K). The size of 6 suits screens "
+            "whose own subpixels clash with thin stripes (QD-OLED).",
+            "%sCRTShaderMaskSize", mask_sizes, chip);
+    add_shader_slider(mask_grid, 2, "Mask strength (%)",
+            "How dark the gaps between the phosphors are. The picture is brightened to "
+            "keep the same average brightness.",
+            "%sCRTShaderMask", chip);
+    add_shader_slider(mask_grid, 4, "Bloom (%)",
+            "Bright colours need more light than a masked pixel can give. Bloom spreads "
+            "that light over the gaps, so highlights stay bright and the mask fades in "
+            "them, as on a real tube. 0 = the mask darkens highlights.",
+            "%sCRTShaderBloom", chip);
+    g_signal_connect(mask_type, "changed", G_CALLBACK(on_mask_type_changed), mask_grid);
+    on_mask_type_changed(mask_type, mask_grid);
+
+    add_shader_slider(shader_grid, 15, "Phosphor afterglow (ms)",
                       "How long the phosphor keeps glowing after a frame, so moving "
                       "objects leave a short fading trail. 0 = none, 10-30 = typical TV.",
                       "%sCRTShaderAfterglow", chip);

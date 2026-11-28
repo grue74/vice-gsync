@@ -628,6 +628,11 @@ static const char crt_screen_source[] =
     "uniform float sharpness;\n"
     "uniform float beam_dark;\n"
     "uniform float beam_bright;\n"
+    "uniform float mask_type;\n"
+    "uniform float mask_size;\n"
+    "uniform float mask_dark;\n"
+    "uniform float mask_light;\n"
+    "uniform float mask_spill;\n"
     "out vec4 output_color;\n"
     "\n"
     "vec3 texel(int x, int y)\n"
@@ -650,6 +655,42 @@ static const char crt_screen_source[] =
        its light into the neighbouring lines instead of clipping */
     "    sigma = max(sigma, c * 0.3989423);\n"
     "    return c * exp(-0.5 * (d * d) / (sigma * sigma)) / (sigma * 2.5066283);\n"
+    "}\n"
+    "\n"
+    "/* phosphors at window pixel p: 1 for each colour channel with a phosphor\n"
+    "   there, 0 elsewhere (and in the dark rows of slot and dot masks); has to\n"
+    "   match crt_shader_mask_params() */\n"
+    "vec3 phosphor_at(vec2 p)\n"
+    "{\n"
+    "    float n = mask_size;\n"
+    "    float x = p.x;\n"
+    "    float y = p.y;\n"
+    "    float gap = 0.0;\n"
+    "    if (mask_type > 2.5) {\n"
+    "        /* dot mask: rows of triads, every other row shifted half a triad */\n"
+    "        x += mod(floor(y / n), 2.0) * floor(n * 0.5);\n"
+    "        if (n > 2.5 && mod(y, n) > n - 1.5) {\n"
+    "            gap = 1.0;\n"
+    "        }\n"
+    "    } else if (mask_type > 1.5) {\n"
+    "        /* slot mask: stripes broken every n + 1 rows, staggered per triad */\n"
+    "        float h = n + 1.0;\n"
+    "        y += mod(floor(x / n), 2.0) * floor(h * 0.5);\n"
+    "        if (mod(y, h) > h - 1.5) {\n"
+    "            gap = 1.0;\n"
+    "        }\n"
+    "    }\n"
+    "    float k = mod(x, n);\n"
+    "    vec3 m;\n"
+    "    if (n < 2.5) {\n"
+    "        /* 2 pixels: magenta, green */\n"
+    "        m = k < 0.5 ? vec3(1.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);\n"
+    "    } else {\n"
+    "        /* 3 and 6 pixels: red, green, blue stripes; 4 pixels: RGB + black */\n"
+    "        float i = n > 3.5 && n < 4.5 ? k : floor(k * 3.0 / n);\n"
+    "        m = vec3(step(abs(i), 0.5), step(abs(i - 1.0), 0.5), step(abs(i - 2.0), 0.5));\n"
+    "    }\n"
+    "    return m * (1.0 - gap);\n"
     "}\n"
     "\n"
     "void main()\n"
@@ -679,6 +720,14 @@ static const char crt_screen_source[] =
     "    vec3 flat_lines = mix(l0, l1, clamp((d - 0.5) * sharpness + 0.5, 0.0, 1.0));\n"
     "    vec3 lines = beam(d, l0) + beam(1.0 - d, l1);\n"
     "    vec3 lit = mix(flat_lines, lines, scanlines);\n"
+    "    /* phosphor mask: each pixel shows only its phosphors, brightened so the\n"
+    "       average stays the same; light above 1.0 goes to the dark pixels */\n"
+    "    if (mask_type > 0.5) {\n"
+    "        vec3 ph = phosphor_at(floor(pos));\n"
+    "        vec3 on = lit * mask_light;\n"
+    "        vec3 spill = max(on - 1.0, 0.0) * mask_spill;\n"
+    "        lit = mix(lit * mask_dark + spill, min(on, 1.0), ph);\n"
+    "    }\n"
     "\n"
     "    vec3 outside = inside ? vec3(0.0) : bg.rgb;\n"
     "    vec3 rgb = pow(clamp(lit, 0.0, 1.0), vec3(1.0 / gamma));\n"
@@ -882,6 +931,7 @@ static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float sc
     float sharpness = pic_w / (float)context->crt_history_width * 0.5f;
     float beam_dark;
     float beam_bright;
+    crt_shader_mask_t mask;
 
     glUseProgram(program);
     crt_bind_texture(program, "history", 0, context->crt_history_texture[context->crt_history_current]);
@@ -903,6 +953,13 @@ static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float sc
                            &beam_dark, &beam_bright);
     glUniform1f(glGetUniformLocation(program, "beam_dark"), beam_dark);
     glUniform1f(glGetUniformLocation(program, "beam_bright"), beam_bright);
+    crt_shader_mask_params(config->crt_shader_mask_type, config->crt_shader_mask,
+                           config->crt_shader_mask_size, config->crt_shader_bloom, pic_h, &mask);
+    glUniform1f(glGetUniformLocation(program, "mask_type"), mask.type);
+    glUniform1f(glGetUniformLocation(program, "mask_size"), mask.size);
+    glUniform1f(glGetUniformLocation(program, "mask_dark"), mask.dark);
+    glUniform1f(glGetUniformLocation(program, "mask_light"), mask.light);
+    glUniform1f(glGetUniformLocation(program, "mask_spill"), mask.spill);
 
     glDisable(GL_BLEND);
     glBindVertexArray(context->vao);

@@ -575,6 +575,46 @@ static int set_crt_shader_beam_grow(int val, void *canvas)
     return 0;
 }
 
+/* GPU CRT shader: phosphor mask type (0 = off, 1 = grille, 2 = slot, 3 = dots) */
+static int set_crt_shader_mask_type(int val, void *canvas)
+{
+    if (val < 0 || val > 3) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_mask_type = val;
+    return 0;
+}
+
+/* GPU CRT shader: phosphor mask strength (%) */
+static int set_crt_shader_mask(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_mask = val;
+    return 0;
+}
+
+/* GPU CRT shader: phosphor triad size in pixels (0 = auto) */
+static int set_crt_shader_mask_size(int val, void *canvas)
+{
+    if (val != 0 && val != 2 && val != 3 && val != 4 && val != 6) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_mask_size = val;
+    return 0;
+}
+
+/* GPU CRT shader: share of the light clipped by the mask spread out (%) */
+static int set_crt_shader_bloom(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_bloom = val;
+    return 0;
+}
+
 /* GPU CRT shader: phosphor afterglow fade time constant (ms, 0 = off) */
 static int set_crt_shader_afterglow(int val, void *canvas)
 {
@@ -602,6 +642,10 @@ static const char * const vname_chip_gloptions_int[] = {
     "CRTShaderCurved",
     "CRTShaderBeamWidth",
     "CRTShaderBeamGrow",
+    "CRTShaderMaskType",
+    "CRTShaderMask",
+    "CRTShaderMaskSize",
+    "CRTShaderBloom",
     NULL };
 
 /** \brief  Resource registration template for "${CHIP}AspectMode"
@@ -624,6 +668,10 @@ static resource_int_t resources_chip_gloptions_int[] =
     { NULL, 1                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_curved, NULL },
     { NULL, 40                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_beam_width, NULL },
     { NULL, 80                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_beam_grow, NULL },
+    { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_mask_type, NULL },
+    { NULL, 50                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_mask, NULL },
+    { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_mask_size, NULL },
+    { NULL, 70                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_bloom, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -1252,6 +1300,10 @@ int video_resources_chip_init(const char *chipname,
         resources_chip_gloptions_int[13].value_ptr = &((*canvas)->videoconfig->crt_shader_curved);
         resources_chip_gloptions_int[14].value_ptr = &((*canvas)->videoconfig->crt_shader_beam_width);
         resources_chip_gloptions_int[15].value_ptr = &((*canvas)->videoconfig->crt_shader_beam_grow);
+        resources_chip_gloptions_int[16].value_ptr = &((*canvas)->videoconfig->crt_shader_mask_type);
+        resources_chip_gloptions_int[17].value_ptr = &((*canvas)->videoconfig->crt_shader_mask);
+        resources_chip_gloptions_int[18].value_ptr = &((*canvas)->videoconfig->crt_shader_mask_size);
+        resources_chip_gloptions_int[19].value_ptr = &((*canvas)->videoconfig->crt_shader_bloom);
 
         res = resources_register_int(resources_chip_gloptions_int);
         i = 0;
