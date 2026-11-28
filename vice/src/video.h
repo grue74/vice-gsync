@@ -234,6 +234,8 @@ struct video_render_config_s {
     int crt_shader_curvature;      /* <CHIP>CRTShaderCurvature, 0..100 % */
     int crt_shader_corner;         /* <CHIP>CRTShaderCorner, 0..100 % */
     int crt_shader_scanlines;      /* <CHIP>CRTShaderScanlines, 0..100 % */
+    int crt_shader_beam_width;     /* <CHIP>CRTShaderBeamWidth, scanline thickness, 0..100 % */
+    int crt_shader_beam_grow;      /* <CHIP>CRTShaderBeamGrow, widening of bright lines, 0..100 % */
     int crt_shader_afterglow;      /* <CHIP>CRTShaderAfterglow, phosphor fade time, 0..100 ms */
     int external_palette;          /* Use an external palette?  */
     char *external_palette_name;   /* Name of the external palette.  */

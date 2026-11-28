@@ -39,6 +39,7 @@
 #endif
 
 #include "archdep.h"
+#include "crt_shader_params.h"
 #include "lib.h"
 #include "log.h"
 #include "machine.h"
@@ -625,6 +626,8 @@ static const char crt_screen_source[] =
     "uniform float corner;\n"
     "uniform float scanlines;\n"
     "uniform float sharpness;\n"
+    "uniform float beam_dark;\n"
+    "uniform float beam_bright;\n"
     "out vec4 output_color;\n"
     "\n"
     "vec3 texel(int x, int y)\n"
@@ -642,7 +645,10 @@ static const char crt_screen_source[] =
     "\n"
     "vec3 beam(float d, vec3 c)\n"
     "{\n"
-    "    vec3 sigma = mix(vec3(0.26), vec3(0.50), sqrt(c));\n"
+    "    vec3 sigma = mix(vec3(beam_dark), vec3(beam_bright), sqrt(c));\n"
+    /* a line never peaks above its own brightness: a too bright line spreads
+       its light into the neighbouring lines instead of clipping */
+    "    sigma = max(sigma, c * 0.3989423);\n"
     "    return c * exp(-0.5 * (d * d) / (sigma * sigma)) / (sigma * 2.5066283);\n"
     "}\n"
     "\n"
@@ -874,6 +880,8 @@ static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float sc
     float left = (view_w - pic_w) * 0.5f;
     float top = (view_h - pic_h) * 0.5f;
     float sharpness = pic_w / (float)context->crt_history_width * 0.5f;
+    float beam_dark;
+    float beam_bright;
 
     glUseProgram(program);
     crt_bind_texture(program, "history", 0, context->crt_history_texture[context->crt_history_current]);
@@ -891,6 +899,10 @@ static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float sc
     glUniform1f(glGetUniformLocation(program, "corner"), (float)config->crt_shader_corner * (0.12f / 100.0f));
     glUniform1f(glGetUniformLocation(program, "scanlines"), (float)config->crt_shader_scanlines / 100.0f);
     glUniform1f(glGetUniformLocation(program, "sharpness"), sharpness > 1.0f ? sharpness : 1.0f);
+    crt_shader_beam_sigmas(config->crt_shader_beam_width, config->crt_shader_beam_grow,
+                           &beam_dark, &beam_bright);
+    glUniform1f(glGetUniformLocation(program, "beam_dark"), beam_dark);
+    glUniform1f(glGetUniformLocation(program, "beam_bright"), beam_bright);
 
     glDisable(GL_BLEND);
     glBindVertexArray(context->vao);

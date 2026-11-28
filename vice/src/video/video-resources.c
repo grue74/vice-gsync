@@ -555,6 +555,26 @@ static int set_crt_shader_scanlines(int val, void *canvas)
     return 0;
 }
 
+/* GPU CRT shader: scanline beam thickness (%) */
+static int set_crt_shader_beam_width(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_beam_width = val;
+    return 0;
+}
+
+/* GPU CRT shader: how much bright scanlines widen (%) */
+static int set_crt_shader_beam_grow(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_beam_grow = val;
+    return 0;
+}
+
 /* GPU CRT shader: phosphor afterglow fade time constant (ms, 0 = off) */
 static int set_crt_shader_afterglow(int val, void *canvas)
 {
@@ -580,6 +600,8 @@ static const char * const vname_chip_gloptions_int[] = {
     "CRTShaderScanlines",
     "CRTShaderAfterglow",
     "CRTShaderCurved",
+    "CRTShaderBeamWidth",
+    "CRTShaderBeamGrow",
     NULL };
 
 /** \brief  Resource registration template for "${CHIP}AspectMode"
@@ -600,6 +622,8 @@ static resource_int_t resources_chip_gloptions_int[] =
     { NULL, 60                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_scanlines, NULL },
     { NULL, 15                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_afterglow, NULL },
     { NULL, 1                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_curved, NULL },
+    { NULL, 40                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_beam_width, NULL },
+    { NULL, 80                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_beam_grow, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -1226,6 +1250,8 @@ int video_resources_chip_init(const char *chipname,
         resources_chip_gloptions_int[11].value_ptr = &((*canvas)->videoconfig->crt_shader_scanlines);
         resources_chip_gloptions_int[12].value_ptr = &((*canvas)->videoconfig->crt_shader_afterglow);
         resources_chip_gloptions_int[13].value_ptr = &((*canvas)->videoconfig->crt_shader_curved);
+        resources_chip_gloptions_int[14].value_ptr = &((*canvas)->videoconfig->crt_shader_beam_width);
+        resources_chip_gloptions_int[15].value_ptr = &((*canvas)->videoconfig->crt_shader_beam_grow);
 
         res = resources_register_int(resources_chip_gloptions_int);
         i = 0;

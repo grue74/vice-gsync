@@ -30,6 +30,16 @@
  * $VICERES VDCCRTShaderScanlines   x128
  * $VICERES VICCRTShaderScanlines   xvic
  * $VICERES VICIICRTShaderScanlines x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
+ * $VICERES CrtcCRTShaderBeamWidth  xpet xcbm2
+ * $VICERES TEDCRTShaderBeamWidth   xplus4
+ * $VICERES VDCCRTShaderBeamWidth   x128
+ * $VICERES VICCRTShaderBeamWidth   xvic
+ * $VICERES VICIICRTShaderBeamWidth x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
+ * $VICERES CrtcCRTShaderBeamGrow   xpet xcbm2
+ * $VICERES TEDCRTShaderBeamGrow    xplus4
+ * $VICERES VDCCRTShaderBeamGrow    x128
+ * $VICERES VICCRTShaderBeamGrow    xvic
+ * $VICERES VICIICRTShaderBeamGrow  x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
  * $VICERES CrtcCRTShaderAfterglow  xpet xcbm2
  * $VICERES TEDCRTShaderAfterglow   xplus4
  * $VICERES VDCCRTShaderAfterglow   x128
@@ -243,7 +253,15 @@ GtkWidget *video_render_filter_widget_create(const char *chip)
                       "Darkness of the gaps between the lines. The lines are drawn as beams: "
                       "bright lines are wider than dark ones. 0 = no scanlines.",
                       "%sCRTShaderScanlines", chip);
-    add_shader_slider(shader_grid, 8, "Phosphor afterglow (ms)",
+    add_shader_slider(shader_grid, 8, "Line thickness (%)",
+                      "Height of the scanline beam. Low = thin sharp lines with wide dark gaps "
+                      "(like a sharp monitor), high = thick soft lines (like a TV).",
+                      "%sCRTShaderBeamWidth", chip);
+    add_shader_slider(shader_grid, 10, "Bright line widening (%)",
+                      "How much brighter lines grow taller than dark ones, so bright areas "
+                      "close the gaps like on a real tube. 0 = all lines the same height.",
+                      "%sCRTShaderBeamGrow", chip);
+    add_shader_slider(shader_grid, 12, "Phosphor afterglow (ms)",
                       "How long the phosphor keeps glowing after a frame, so moving "
                       "objects leave a short fading trail. 0 = none, 10-30 = typical TV.",
                       "%sCRTShaderAfterglow", chip);

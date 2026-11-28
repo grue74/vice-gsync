@@ -241,6 +241,8 @@ static const char * const cname_chip_gloptions[] =
     "-", "crtshaderafterglow", "CRTShaderAfterglow",
     "-", "crtshadercurved", "CRTShaderCurved",
     "+", "crtshadercurved", "CRTShaderCurved",
+    "-", "crtshaderbeamwidth", "CRTShaderBeamWidth",
+    "-", "crtshaderbeamgrow", "CRTShaderBeamGrow",
     NULL
 };
 #endif
@@ -311,6 +313,12 @@ static cmdline_option_t cmdline_options_chip_gloptions[] =
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
       NULL, NULL, NULL, (resource_value_t)0,
       NULL, "GPU CRT shader (filter 3): flat screen" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<percent>", "GPU CRT shader (filter 3): scanline thickness (0 = thin lines, wide gaps)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<percent>", "GPU CRT shader (filter 3): how much bright scanlines widen (0 = all lines equal)" },
     CMDLINE_LIST_END
 };
 #endif

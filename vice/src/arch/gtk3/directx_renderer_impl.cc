@@ -44,6 +44,7 @@
 extern "C"
 {
 #include "archdep.h"
+#include "crt_shader_params.h"
 #include "log.h"
 #include "render_queue.h"
 #include "resources.h"
@@ -575,7 +576,9 @@ typedef struct shader_constants_s {
     float corner;       /**< corner radius, part of the shorter picture side */
     float scanlines;    /**< scanline strength (0 .. 1) */
     float sharpness;    /**< horizontal pixel edge steepness (>= 1) */
-    float pad;
+    float beam_dark;    /**< scanline beam width (sigma, in lines) of a black line */
+    float beam_bright;  /**< scanline beam width (sigma, in lines) of a white line */
+    float pad[3];
 } shader_constants_t;
 
 static const char shader_source[] =
@@ -592,7 +595,9 @@ static const char shader_source[] =
     "    float  corner;\n"
     "    float  scanlines;\n"
     "    float  sharpness;\n"
-    "    float  pad;\n"
+    "    float  beam_dark;\n"
+    "    float  beam_bright;\n"
+    "    float3 pad;\n"
     "};\n"
     "Texture2D<float4> frame0  : register(t0);\n" /* latest field / frame */
     "Texture2D<float4> frame1  : register(t1);\n" /* previous field */
@@ -637,7 +642,10 @@ static const char shader_source[] =
     "   with the brightness, the area stays the same (no brightness change) */\n"
     "float3 beam(float d, float3 c)\n"
     "{\n"
-    "    float3 sigma = lerp(0.26, 0.50, sqrt(c));\n"
+    "    float3 sigma = lerp(beam_dark, beam_bright, sqrt(c));\n"
+    /* a line never peaks above its own brightness: a too bright line spreads
+       its light into the neighbouring lines instead of clipping */
+    "    sigma = max(sigma, c * 0.3989423);\n"
     "    return c * exp(-0.5 * (d * d) / (sigma * sigma)) / (sigma * 2.5066283);\n"
     "}\n"
     "\n"
@@ -934,13 +942,15 @@ static void shader_set_constants(vice_directx_renderer_context_t *context, video
                          : 0.0f;
     constants->corner = (float)config->crt_shader_corner * (0.12f / 100.0f);
     constants->scanlines = (float)config->crt_shader_scanlines / 100.0f;
+    crt_shader_beam_sigmas(config->crt_shader_beam_width, config->crt_shader_beam_grow,
+                           &constants->beam_dark, &constants->beam_bright);
     /* pixel edges about half a window pixel wide: sharp, but not jagged */
     width = constants->rect[2] - constants->rect[0];
     constants->sharpness = constants->frame[0] > 0.0f ? width / constants->frame[0] * 0.5f : 1.0f;
     if (constants->sharpness < 1.0f) {
         constants->sharpness = 1.0f;
     }
-    constants->pad = 0.0f;
+    constants->pad[0] = constants->pad[1] = constants->pad[2] = 0.0f;
 
     context->d3d_device_context->Unmap(context->shader_constants, 0);
 }
