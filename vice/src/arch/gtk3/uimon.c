@@ -133,6 +133,40 @@ static int font_type = FONT_TYPE_ASCII;
 
 static log_t monui_log = LOG_DEFAULT;
 
+/** \brief  Screen editor state (GTK thread only)
+ *
+ * C64 style editing: the arrow keys move the terminal's cursor over the
+ * visible screen, typed characters overwrite what is there, and Enter sends
+ * the line under the cursor to the monitor as if it was typed at the prompt.
+ * With the `>` command at the start of `m` lines, memory can be changed by
+ * typing over the bytes.
+ *
+ * While the cursor is away from the prompt, linenoise's own cursor position
+ * is kept in the terminal's saved cursor (ESC 7); it is restored (ESC 8)
+ * before any monitor output and before keys that go to linenoise.
+ */
+static struct {
+    gboolean active;    /**< cursor is away from the prompt */
+    glong prompt_row;   /**< terminal row of the prompt (buffer coordinates) */
+} screen_edit;
+
+static void screen_edit_feed(const char *seq)
+{
+    vte_terminal_feed(VTE_TERMINAL(fixed.term), seq, (gssize)strlen(seq));
+}
+
+/** \brief  Leave screen editing: put the cursor back where linenoise has it
+ *
+ * Call with fixed.lock held, on the GTK thread.
+ */
+static void screen_edit_leave(void)
+{
+    if (screen_edit.active && fixed.term != NULL) {
+        screen_edit_feed("\0338");
+    }
+    screen_edit.active = FALSE;
+}
+
 /* FIXME: this should perhaps be done using some function from archdep */
 static int is_dir(struct dirent *de)
 {
@@ -156,6 +190,8 @@ static gboolean write_to_terminal(gpointer _)
     }
 
     if (fixed.output_buffer) {
+        /* output goes where linenoise expects the cursor */
+        screen_edit_leave();
         vte_terminal_feed(VTE_TERMINAL(fixed.term), fixed.output_buffer, fixed.output_buffer_used_size);
 
         lib_free(fixed.output_buffer);
@@ -826,6 +862,193 @@ static gboolean cmd_plus_key_pressed(char **input_buffer, guint keyval, GtkWidge
 }
 #endif
 
+/** \brief  Feed queued monitor output now (fixed.lock held, GTK thread) */
+static void flush_output_locked(void)
+{
+    if (fixed.term != NULL && fixed.output_buffer != NULL) {
+        vte_terminal_feed(VTE_TERMINAL(fixed.term), fixed.output_buffer,
+                          fixed.output_buffer_used_size);
+        lib_free(fixed.output_buffer);
+        fixed.output_buffer = NULL;
+        fixed.output_buffer_allocated_size = 0;
+        fixed.output_buffer_used_size = 0;
+    }
+}
+
+/** \brief  Start screen editing: remember linenoise's cursor (ESC 7)
+ *
+ * Queued output is fed first, so a pending prompt redraw doesn't end up at
+ * the edit cursor later.
+ */
+static void screen_edit_enter(void)
+{
+    glong col;
+    glong row;
+
+    if (screen_edit.active) {
+        return;
+    }
+    flush_output_locked();
+    vte_terminal_get_cursor_position(VTE_TERMINAL(fixed.term), &col, &row);
+    screen_edit.prompt_row = row;
+    screen_edit_feed("\0337");
+    screen_edit.active = TRUE;
+}
+
+/** \brief  Enter on a screen line: send that line to the monitor
+ *
+ * The row's text is read from the terminal; a monitor prompt at its start
+ * ("(C:$e5cf) ") is dropped, then the cursor goes back to the prompt and the
+ * line replaces whatever was typed there (Ctrl+U), followed by Return.
+ * Bytes outside ASCII (C64 font glyphs in a text column) are left out; the
+ * monitor drops the text column of `m` lines itself.
+ */
+static void screen_edit_send_line(void)
+{
+    glong col;
+    glong row;
+    glong columns;
+    char *text;
+    char *start;
+    char *end;
+    char *p;
+
+    vte_terminal_get_cursor_position(VTE_TERMINAL(fixed.term), &col, &row);
+    columns = vte_terminal_get_column_count(VTE_TERMINAL(fixed.term));
+    text = vte_terminal_get_text_range(VTE_TERMINAL(fixed.term),
+                                       row, 0, row, columns - 1,
+                                       NULL, NULL, NULL);
+    screen_edit_leave();
+    if (text == NULL) {
+        return;
+    }
+
+    /* trailing newline and spaces */
+    end = text + strlen(text);
+    while (end > text && (end[-1] == '\n' || end[-1] == '\r' || end[-1] == ' ')) {
+        end--;
+    }
+    *end = '\0';
+
+    /* a monitor prompt: "(C:$e5cf) " */
+    start = text;
+    if (start[0] == '(') {
+        p = strstr(start, ") ");
+        if (p != NULL && p - start <= 12 && strchr(start, '$') != NULL
+                && strchr(start, '$') < p) {
+            start = p + 2;
+        }
+    }
+
+    fixed.input_buffer = append_char_to_input_buffer(fixed.input_buffer, 21);
+    for (p = start; *p != '\0'; p++) {
+        if ((unsigned char)*p >= 0x20 && (unsigned char)*p < 0x7f) {
+            fixed.input_buffer = append_char_to_input_buffer(fixed.input_buffer, *p);
+        }
+    }
+    fixed.input_buffer = append_char_to_input_buffer(fixed.input_buffer, 13);
+    g_free(text);
+}
+
+/** \brief  Keys of the screen editor (no modifier, fixed.lock held)
+ *
+ * Up leaves the prompt and moves the cursor over the screen; Down back on
+ * the prompt's row returns to it. Left/Right/Home/typing/Backspace/Delete
+ * work on the screen while away from the prompt, and on the command line
+ * (linenoise) otherwise. Page Up/Down are the command history.
+ *
+ * \return  TRUE if the key was handled here
+ */
+static gboolean screen_edit_key(guint keyval)
+{
+    glong col;
+    glong row;
+    char ch[2] = { 0, 0 };
+
+    if (fixed.input_buffer == NULL || fixed.term == NULL) {
+        return FALSE;
+    }
+
+    switch (keyval) {
+        case GDK_KEY_Up:
+        case GDK_KEY_KP_Up:
+            screen_edit_enter();
+            screen_edit_feed("\033[A");
+            return TRUE;
+        case GDK_KEY_Down:
+        case GDK_KEY_KP_Down:
+            if (screen_edit.active) {
+                vte_terminal_get_cursor_position(VTE_TERMINAL(fixed.term), &col, &row);
+                if (row + 1 >= screen_edit.prompt_row) {
+                    screen_edit_leave();
+                } else {
+                    screen_edit_feed("\033[B");
+                }
+            }
+            return TRUE;    /* Down on the prompt: nothing below it */
+        case GDK_KEY_Page_Up:
+        case GDK_KEY_KP_Page_Up:
+            screen_edit_leave();
+            fixed.input_buffer = append_char_to_input_buffer(fixed.input_buffer, 16);
+            return TRUE;
+        case GDK_KEY_Page_Down:
+        case GDK_KEY_KP_Page_Down:
+            screen_edit_leave();
+            fixed.input_buffer = append_char_to_input_buffer(fixed.input_buffer, 14);
+            return TRUE;
+        default:
+            break;
+    }
+
+    if (!screen_edit.active) {
+        return FALSE;   /* on the prompt: linenoise edits the command line */
+    }
+
+    switch (keyval) {
+        case GDK_KEY_Left:
+        case GDK_KEY_KP_Left:
+            screen_edit_feed("\033[D");
+            return TRUE;
+        case GDK_KEY_Right:
+        case GDK_KEY_KP_Right:
+            screen_edit_feed("\033[C");
+            return TRUE;
+        case GDK_KEY_Home:
+        case GDK_KEY_KP_Home:
+            screen_edit_feed("\r");
+            return TRUE;
+        case GDK_KEY_BackSpace:
+            /* rub out the character left of the cursor */
+            screen_edit_feed("\033[D \033[D");
+            return TRUE;
+        case GDK_KEY_Delete:
+        case GDK_KEY_KP_Delete:
+            /* delete under the cursor, the rest of the row moves left */
+            screen_edit_feed("\033[P");
+            return TRUE;
+        case GDK_KEY_Return:
+        case GDK_KEY_KP_Enter:
+            screen_edit_send_line();
+            return TRUE;
+        default:
+            break;
+    }
+    if (keyval >= GDK_KEY_space && keyval <= GDK_KEY_asciitilde) {
+        ch[0] = (char)keyval;
+        screen_edit_feed(ch);   /* overwrite on the screen */
+        return TRUE;
+    }
+    if (keyval >= GDK_KEY_KP_0 && keyval <= GDK_KEY_KP_9) {
+        ch[0] = (char)(keyval - GDK_KEY_KP_0 + '0');
+        screen_edit_feed(ch);
+        return TRUE;
+    }
+    if (keyval >= GDK_KEY_nobreakspace && keyval <= GDK_KEY_ydiaeresis) {
+        return TRUE;    /* ä, ö ...: not monitor input, stay on the screen */
+    }
+    return FALSE;
+}
+
 /** \brief  Handler for key press and release events of the VTE terminal
  *
  * \param[in]   widget      VTE terminal
@@ -850,6 +1073,21 @@ static gboolean on_term_key_event(GtkWidget   *widget,
 
     if (event->type == GDK_KEY_PRESS) {
         /*printf("keyval: %04x state:%04x\n", event->keyval, state);fflush(stdout);*/
+        /* screen editor: plain keys (Shift for typed characters, AltGr) */
+        if ((!(state & GDK_CONTROL_MASK) || (state & GDK_MOD1_MASK))
+#ifdef MACOS_COMPILE
+                && !(state & GDK_MOD2_MASK)     /* Cmd shortcuts */
+#endif
+           ) {
+            if (screen_edit_key(event->keyval)) {
+                retval = TRUE;
+                goto done;
+            }
+        }
+        /* any other key goes to linenoise, with the cursor back at the prompt */
+        if (!event->is_modifier) {
+            screen_edit_leave();
+        }
 #ifdef WINDOWS_COMPILE
         /* extra check for ALT-GR */
         if ((state & (GDK_CONTROL_MASK | GDK_MOD1_MASK)) == (GDK_CONTROL_MASK | GDK_MOD1_MASK)) {
@@ -897,6 +1135,7 @@ static gboolean on_term_button_press_event(GtkWidget *widget,
     }
 
     pthread_mutex_lock(&fixed.lock);
+    screen_edit_leave();    /* pasted text goes to the prompt */
     fixed.input_buffer = append_string_to_input_buffer(fixed.input_buffer, widget, GDK_SELECTION_PRIMARY);
     pthread_mutex_unlock(&fixed.lock);
 
