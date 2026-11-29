@@ -131,6 +131,10 @@ typedef struct sid_us_snapshot_state_s {
     uint8_t lastaccess_chipno;
 } sid_us_snapshot_state_t;
 
+typedef struct sid_hsusb_snapshot_state_s {
+    uint8_t regs[25];
+} sid_hsusb_snapshot_state_t;
+
 int sid_snapshot_write_module(struct snapshot_s *s);
 int sid_snapshot_read_module(struct snapshot_s *s);
 

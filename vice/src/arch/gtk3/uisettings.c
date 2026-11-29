@@ -155,6 +155,7 @@
 #include "settings_snapshot.h"
 #include "settings_sound.h"
 #include "settings_soundchip.h"
+#include "settings_hardsidusb.h"
 #include "settings_speed.h"
 #include "settings_supersnapshotv5.h"
 #include "settings_tapeport.h"
@@ -885,6 +886,9 @@ static ui_settings_tree_node_t pet_io_extensions[] = {
 static ui_settings_tree_node_t main_nodes_vsid[] = {
     { "Sound driver", "sound-driver", settings_sound_widget_create, NULL },
     { "SID",        "sid",      settings_soundchip_widget_create,   NULL },
+#ifdef HAVE_HARDSIDUSB
+    { "HardSID USB", "hardsid-usb", settings_hardsidusb_widget_create, NULL },
+#endif
     /* XXX: basically a selection between 'PAL'/'NTSC' (50/60Hz) */
     { "Model",      "model",    settings_model_widget_create,       NULL },
     { "Monitor",    "monitor",  settings_monitor_widget_create,     NULL },
@@ -989,6 +993,11 @@ static ui_settings_tree_node_t audio_nodes_c64[] = {
     { "SID",
       "sid",
       settings_soundchip_widget_create, NULL },
+#ifdef HAVE_HARDSIDUSB
+    { "HardSID USB",
+      "hardsid-usb",
+      settings_hardsidusb_widget_create, NULL },
+#endif
     { "Sampler",
       "sampler",
       settings_sampler_widget_create, NULL },
@@ -1253,6 +1262,11 @@ static ui_settings_tree_node_t audio_nodes_c128[] = {
     { "SID",
       "sid",
       settings_soundchip_widget_create, NULL },
+#ifdef HAVE_HARDSIDUSB
+    { "HardSID USB",
+      "hardsid-usb",
+      settings_hardsidusb_widget_create, NULL },
+#endif
     { "Sampler",
       "sampler",
       settings_sampler_widget_create, NULL },
@@ -1393,6 +1407,11 @@ static ui_settings_tree_node_t audio_nodes_scpu64[] = {
     { "SID",
       "sid",
       settings_soundchip_widget_create, NULL },
+#ifdef HAVE_HARDSIDUSB
+    { "HardSID USB",
+      "hardsid-usb",
+      settings_hardsidusb_widget_create, NULL },
+#endif
     { "Sampler",
       "sampler",
       settings_sampler_widget_create, NULL },

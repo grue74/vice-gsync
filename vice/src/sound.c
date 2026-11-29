@@ -41,6 +41,7 @@
 #endif
 
 #include "archdep.h"
+#include "hardsidusb.h"
 #include "cmdline.h"
 #include "debug.h"
 #include "fixpoint.h"
@@ -1797,6 +1798,11 @@ done:
 /* suspend sid (eg. before pause) */
 void sound_suspend(void)
 {
+#ifdef HAVE_HARDSIDUSB
+    /* pause, menus, the monitor, warp: a HardSID USB unit is silenced at
+       once, whatever the sound device */
+    hardsidusb_suspend();
+#endif
     if (!snddata.playdev) {
         return;
     }
@@ -1827,6 +1833,9 @@ void sound_suspend(void)
 /* resume sid */
 void sound_resume(void)
 {
+#ifdef HAVE_HARDSIDUSB
+    hardsidusb_resume();
+#endif
     if (!snddata.playdev) {
         return;
     }
