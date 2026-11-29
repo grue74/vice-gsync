@@ -955,3 +955,44 @@ the unit after that (Zadig can put the vendor driver back).
 Tested: the merged tree builds (MinGW64, the release options), x64sc lists the
 engine and its options, and the CPU/Lorenz tests give the same results as
 before the merge. Not tested with a unit yet.
+
+## 18. Monitor: screen editor, C64 font, PETSCII or screen code text
+
+Files: `src/monitor/mon_memory.c`, `src/monitor/mon_memory.h`,
+`src/monitor/monitor.c`, `src/monitor/mon_lex.l`, `src/monitor/mon_parse.y`,
+`src/monitor/mon_command.c`, `src/arch/gtk3/uimon.c`,
+`src/arch/gtk3/widgets/settings_monitor.c`,
+`src/arch/gtk3/widgets/base/unicodehelpers.c`
+
+**Why:** to edit memory on screen like on a real C64: list it with `m`, move
+the cursor up to a line, type over the bytes and press Return.
+
+**What:**
+- `m` lines can be sent back as input. They already start with `>` (enter
+  data), but the text column after the bytes was parsed too. A hex dump line
+  (`>C:0400  20 20 ...   text`) is now cut at the first run of three or more
+  spaces after its bytes. Only lines of exactly that form are changed, so
+  strings, decimal bytes and normal `>` lines are not; a hand-typed `>` line
+  with a three-space gap loses what follows the gap. This also makes copying
+  and pasting `m` lines work over telnet.
+- Screen editor in the GTK3 monitor window, C64 style: Up leaves the prompt and
+  the arrow keys move the cursor over the visible screen; typing overwrites,
+  Backspace rubs out, Delete moves the rest of the row left; Return sends the
+  line under the cursor (a monitor prompt at its start is dropped) and the
+  cursor goes back to the prompt; Down onto the prompt row returns to it.
+  Command history is on Page Up / Page Down (and Ctrl+P / Ctrl+N), since the
+  arrow keys move the cursor now. The cursor position linenoise expects is kept
+  with the terminal's saved cursor and restored before any monitor output.
+- Text column of memory dumps: PETSCII (as before) or screen codes, resource
+  `MonitorTextColumn` (`-montextcolumn 0|1`), monitor command
+  `textmode [petscii|screen]`, and "Memory dump text" on Settings > Monitor.
+- "C64 font" button on Settings > Monitor: sets the monitor font to Pet Me 64
+  (comes with VICE), which shows the real C64 characters, graphics and reversed
+  ones included.
+- Fix: the Pet Me (PET font) upper case screen code output used the Pet Me 64
+  code points.
+
+Tested: the `>` cut and `textmode` through the remote monitor of a headless
+x64sc (`vice/out/fitwork/montest/montest.py`, 14 checks); the bundled Pet Me
+64 has a glyph for every code point the monitor uses. The screen editor in the
+window is not tested yet. The telnet (PuTTY) screen editor is not done.
