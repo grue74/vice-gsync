@@ -368,7 +368,7 @@ unsigned char *vice_gtk3_scrcode_to_utf8_petme(unsigned char *s,
 
 unsigned char *vice_gtk3_scrcode_upper_to_utf8_petme(unsigned char *s, bool inverted)
 {
-    return vice_gtk3_scrcode_to_utf8_petme64(s, inverted, false);
+    return vice_gtk3_scrcode_to_utf8_petme(s, inverted, false);
 }
 
 /*
