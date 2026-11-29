@@ -59,7 +59,12 @@ int soundmovie_stop(void)
 static int soundmovie_init(const char *param, int *speed, int *fragsize, int *fragnr, int *channels)
 {
     if ((funcs != NULL) && (funcs->init != NULL)) {
-        return funcs->init(*speed, *channels, &buffer);
+        /* The movie gets the samples per emulated second, not the sound
+           card's rate: they differ when the speed is not 100 % (a 50 fps
+           target is 99.75 % on PAL, the audio would drift 150 ms a minute).
+           *speed itself must stay: sound.c checks it. */
+        int movie_rate = (int)(sound_get_emulated_sample_rate() + 0.5);
+        return funcs->init(movie_rate, *channels, &buffer);
     }
 
     return -1;

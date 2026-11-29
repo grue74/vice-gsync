@@ -682,7 +682,7 @@ open file count during 15 s of emulation):
 Files: `src/lib/libresidfp/src/resample/{Resampler.h,SincResampler.*,ZeroOrderResampler.h}`,
 `src/gfxoutputdrv/ffmpegexedrv.c`, `src/gfxoutputdrv/zmbvdrv.c`,
 `src/lib/libzmbv/zmbv_avi.{c,h}`, `src/arch/shared/sounddrv/soundmovie.c`,
-`src/arch/shared/coproc.{c,h}`
+`src/arch/shared/coproc.{c,h}`, `src/sound.{c,h}`
 
 **Why:** in long recordings the sound slowly ran behind the picture, and the
 ffmpeg recording did not work on Windows at all. Measured with a test program
@@ -697,6 +697,8 @@ second, comparing the flash and the beep in the recorded file:
 | ffmpeg mp4, NTSC, 44.1 kHz                 | -                      | -0.14 ms per minute |
 | ffmpeg mp4 with 20 s of warp in the middle | -                      | in sync (offset stays 2-4 ms) |
 | ffmpeg mp4, Linux                          | -                      | +0.09 ms per minute |
+| ZMBV AVI, speed "50 fps" (99.75 %)         | +149 ms per minute     | -0.01 ms per minute |
+| ffmpeg mp4, speed "50 fps"                 | -                      | +0.07 ms per minute |
 
 (The remaining constant 2-3 ms is the beep's own attack.)
 
@@ -725,7 +727,16 @@ Causes and fixes:
    moved the audio ahead for the rest of the recording. The video recording
    device (`soundmovie`) now drops the sound in warp too. VSID's file export
    uses its own devices and still gets it.
-4. **ffmpeg on Windows deadlocked.** The driver sent video and audio to ffmpeg
+4. **Speed other than 100 %.** `sid_init()` makes `rate × 100 / speed`
+   samples per emulated second, but the recording declared the sound card's
+   rate: at a "50 fps" target (99.75 % on PAL) the sound fell 149 ms a minute
+   behind, at 200 % it played twice as fast. The recording now gets the
+   engine's rate (`sound_get_emulated_sample_rate()`, e.g. 48119 Hz), and
+   ffmpeg resamples it to the usual rate (`-ar`). The rate can not change in
+   the middle of a file, so a speed change during a recording stops it with a
+   message. (Below 50 % speed VICE mutes the sound, so such a recording has
+   no sound.)
+5. **ffmpeg on Windows deadlocked.** The driver sent video and audio to ffmpeg
    through two TCP sockets, written one after the other by the emulation
    thread. ffmpeg opens its inputs one by one, reads ~5 s of each to probe it,
    and pauses an input that runs ahead of the other. The 4 s of silence VICE
@@ -742,8 +753,9 @@ Causes and fixes:
    Also fixed:
    - `fork_coproc()` on Windows: the child really inherits the pipe handles
      now (only those, via a handle list). Before, it got none, so nothing
-     written to a "|command" pipe arrived; this also affects the printer and
-     RS232 "|command" outputs.
+     written to the pipe arrived. The printer and RS232 "|command" outputs
+     use the same function, so they should work on Windows now too (not
+     tested).
    - The command runs as `cmd.exe /S /C "..."`, so quoted paths work. The
      output file name is quoted, so names with spaces work.
    - `ffmpeg.exe` next to the VICE program is used first, then the one in
@@ -759,3 +771,14 @@ Causes and fixes:
      unplayable file.
    - Codec names: `pcm_s16le` (was the format name `s16le`) and `hevc` (was
      `h265`, which ffmpeg does not know).
+6. **Stopping from the menu could race the sound thread.** `sound_flush()`
+   wrote the recording device while the emulation thread had yielded the
+   main lock, so a stop from the UI thread could free the recording's
+   buffers in the middle of a write. The recording device is now written
+   with the lock held. Tested: five recordings in a row, each stopped
+   through the UI action.
+
+Not tested: the half frame rate option, the audio-only formats (wav, mp3,
+mp2), and macOS. With RGB input, ffmpeg's H.264 encoder picks 4:4:4
+(High 4:4:4 profile), which some players (Windows' own player, browsers) do
+not play; VLC and mpv do.

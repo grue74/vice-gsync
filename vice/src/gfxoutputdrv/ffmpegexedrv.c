@@ -80,6 +80,7 @@
 #include "palette.h"
 #include "resources.h"
 #include "screenshot.h"
+#include "sound.h"
 #include "soundmovie.h"
 #include "uiapi.h"
 #include "util.h"
@@ -828,8 +829,15 @@ static int start_ffmpeg_executable(void)
                 cycles_per_second, den);
     }
     if (audio_enabled) {
-        sprintf(audio_opts, "-c:a %s -b:a %d ",
-                av_codec_get_option(audio_codec), audio_bitrate);
+        int out_rate = 0;
+        /* the stream carries the samples per emulated second (not 48000 when
+           the speed is not 100 %): let ffmpeg resample to the usual rate,
+           which every audio codec supports */
+        if (resources_get_int("SoundSampleRate", &out_rate) < 0 || out_rate <= 0) {
+            out_rate = audio_input_sample_rate;
+        }
+        sprintf(audio_opts, "-c:a %s -b:a %d -ar %d ",
+                av_codec_get_option(audio_codec), audio_bitrate, out_rate);
     }
 
     name = ffmpeg_command_name();
@@ -1143,6 +1151,12 @@ static int ffmpegexedrv_record(screenshot_t *screenshot)
     if (!ffmpeg_running) {
         /* waiting for the sound device: frames before the start are not recorded */
         return 0;
+    }
+    if (audio_enabled && audio_ready
+        && (int)(sound_get_emulated_sample_rate() + 0.5) != audio_input_sample_rate) {
+        ui_error("Video recording stopped: the emulation speed changed.\n\n"
+                 "The sound rate of a recording can not change during the recording.");
+        return -1;
     }
 
     drain_ffmpeg_output(ffmpeg_stdout);
