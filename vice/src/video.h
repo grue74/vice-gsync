@@ -245,6 +245,7 @@ struct video_render_config_s {
     int crt_shader_afterglow;      /* <CHIP>CRTShaderAfterglow, phosphor fade time, 0..100 ms */
     int crt_shader_afterglow_colour; /* <CHIP>CRTShaderAfterglowColour, blue fades first, 0..100 % */
     int crt_shader_convergence;    /* <CHIP>CRTShaderConvergence, red/blue beam offset, 0..100 % */
+    int crt_shader_monitor;        /* <CHIP>CRTShaderMonitor, 0 = colour, 1 = black & white, 2 = green, 3 = amber */
     int external_palette;          /* Use an external palette?  */
     char *external_palette_name;   /* Name of the external palette.  */
     int readable;                  /* reading of frame buffer is safe and fast */

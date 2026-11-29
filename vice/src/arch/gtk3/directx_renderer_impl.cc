@@ -588,6 +588,8 @@ typedef struct shader_constants_s {
     float decay_g;      /**< afterglow left after one emulated frame, green */
     float decay_b;      /**< afterglow left after one emulated frame, blue */
     float convergence;  /**< red/blue beam offset in the middle, frame texels */
+    float mono;         /**< 1 = monochrome monitor: the luma only */
+    float tint[3];      /**< monochrome phosphor colour, linear (1, 1, 1 for colour) */
     float pad;
 } shader_constants_t;
 
@@ -617,6 +619,8 @@ static const char shader_source[] =
     "    float  decay_g;\n"
     "    float  decay_b;\n"
     "    float  convergence;\n"
+    "    float  mono;\n"
+    "    float3 tint;\n"
     "    float  pad;\n"
     "};\n"
     "Texture2D<float4> frame0  : register(t0);\n" /* latest field / frame */
@@ -639,6 +643,11 @@ static const char shader_source[] =
     "    if (interlaced > 0.5) {\n"
     "        /* lines of the other field have alpha 0 */\n"
     "        rgb = lerp(frame1.Load(p).rgb, c.rgb, c.a);\n"
+    "    }\n"
+    "    if (mono > 0.5) {\n"
+    "        /* monochrome monitor: the luma of the signal (the PAL/NTSC colour\n"
+    "           was made with these weights, so this gives the chip's luma back) */\n"
+    "        rgb = dot(rgb, float3(0.299, 0.587, 0.114));\n"
     "    }\n"
     "    float3 lit = pow(saturate(rgb), gamma);\n"
     "    return float4(max(lit, history.Load(p).rgb * float3(decay, decay_g, decay_b)), 1.0);\n"
@@ -808,6 +817,8 @@ static const char shader_source[] =
     "    if (halation > 0.0) {\n"
     "        lit = lerp(lit, glow_at(s) * vig, halation);\n"
     "    }\n"
+    "    /* monochrome monitor: the luma in the colour of its phosphor */\n"
+    "    lit *= tint;\n"
     "\n"
     "    float3 outside = inside ? float3(0.0, 0.0, 0.0) : bg.rgb;\n"
     "    float3 rgb = pow(saturate(lit), 1.0 / gamma);\n"
@@ -1081,6 +1092,7 @@ static void shader_set_constants(vice_directx_renderer_context_t *context, video
     float width;
     crt_shader_mask_t mask;
     float decay[3];
+    int mono;
 
     if (FAILED(context->d3d_device_context->Map(context->shader_constants, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) {
         return;
@@ -1096,12 +1108,17 @@ static void shader_set_constants(vice_directx_renderer_context_t *context, video
     constants->frame[1] = (float)context->shader_history_height;
     constants->flip[0] = (flipidx & 1) ? 1.0f : 0.0f;
     constants->flip[1] = (flipidx & 2) ? 1.0f : 0.0f;
-    crt_shader_afterglow_decay(config->crt_shader_afterglow, config->crt_shader_afterglow_colour,
+    /* a monochrome tube has one beam and one phosphor: no mask, no
+       misconvergence, and all of the light fades alike */
+    mono = crt_shader_monitor_tint(config->crt_shader_monitor, constants->tint);
+    constants->mono = mono ? 1.0f : 0.0f;
+    crt_shader_afterglow_decay(config->crt_shader_afterglow,
+                               mono ? 0 : config->crt_shader_afterglow_colour,
                                frame_ms, decay);
     constants->decay = decay[0];
     constants->decay_g = decay[1];
     constants->decay_b = decay[2];
-    constants->convergence = (float)config->crt_shader_convergence / 100.0f;
+    constants->convergence = mono ? 0.0f : (float)config->crt_shader_convergence / 100.0f;
     constants->pad = 0.0f;
     constants->gamma = 2.2f;
     constants->interlaced = interlaced ? 1.0f : 0.0f;
@@ -1118,7 +1135,7 @@ static void shader_set_constants(vice_directx_renderer_context_t *context, video
     if (constants->sharpness < 1.0f) {
         constants->sharpness = 1.0f;
     }
-    crt_shader_mask_params(config->crt_shader_mask_type, config->crt_shader_mask,
+    crt_shader_mask_params(mono ? 0 : config->crt_shader_mask_type, config->crt_shader_mask,
                            config->crt_shader_mask_size, config->crt_shader_bloom,
                            constants->rect[3] - constants->rect[1], &mask);
     constants->mask_type = mask.type;

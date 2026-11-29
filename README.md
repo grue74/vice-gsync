@@ -45,6 +45,7 @@ Video:
 - Swap chain retry instead of rebuilding the device every frame.
 - Same pacing in the Linux/X11 OpenGL renderer (new, so far tested only under WSL).
 - GPU CRT shader render filter: curvature, scanline beams, phosphor mask, glow, afterglow (see below).
+- Monochrome monitors in the GPU CRT shader: black & white, green or amber phosphor (`-VICIIcrtshadermonitor 1|2|3`).
 
 Audio (reSIDfp):
 - Separate filter capacitors C1/C2, like a real board with 10 % parts; presets.

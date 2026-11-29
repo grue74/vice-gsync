@@ -599,6 +599,7 @@ static const char crt_afterglow_source[] =
     "uniform vec3 decay;\n"
     "uniform float gamma;\n"
     "uniform float interlaced;\n"
+    "uniform float mono;\n"
     "out vec4 output_color;\n"
     "void main()\n"
     "{\n"
@@ -608,6 +609,11 @@ static const char crt_afterglow_source[] =
     "    if (interlaced > 0.5) {\n"
     "        /* lines of the other field have alpha 0 */\n"
     "        rgb = mix(texelFetch(frame1, p, 0).rgb, c.rgb, c.a);\n"
+    "    }\n"
+    "    if (mono > 0.5) {\n"
+    "        /* monochrome monitor: the luma of the signal (the PAL/NTSC colour\n"
+    "           was made with these weights, so this gives the chip's luma back) */\n"
+    "        rgb = vec3(dot(rgb, vec3(0.299, 0.587, 0.114)));\n"
     "    }\n"
     "    vec3 lit = pow(clamp(rgb, 0.0, 1.0), vec3(gamma));\n"
     "    output_color = vec4(max(lit, texelFetch(history, p, 0).rgb * decay), 1.0);\n"
@@ -661,6 +667,7 @@ static const char crt_screen_source[] =
     "uniform float halation;\n"
     "uniform float vignette;\n"
     "uniform float convergence;\n"
+    "uniform vec3 tint;\n"
     "uniform sampler2D glow;\n"
     "out vec4 output_color;\n"
     "\n"
@@ -796,6 +803,8 @@ static const char crt_screen_source[] =
     "    if (halation > 0.0) {\n"
     "        lit = mix(lit, glow_at(s) * vig, halation);\n"
     "    }\n"
+    "    /* monochrome monitor: the luma in the colour of its phosphor */\n"
+    "    lit *= tint;\n"
     "\n"
     "    vec3 outside = inside ? vec3(0.0) : bg.rgb;\n"
     "    vec3 rgb = pow(clamp(lit, 0.0, 1.0), vec3(1.0 / gamma));\n"
@@ -966,6 +975,8 @@ static void crt_afterglow_pass(video_canvas_t *canvas, context_t *context)
     double frame_ms = refresh > 1.0 ? 1000.0 / refresh : 20.0;
     int afterglow = canvas->videoconfig->crt_shader_afterglow;
     float decay[3];
+    float tint[3];
+    int mono = crt_shader_monitor_tint(canvas->videoconfig->crt_shader_monitor, tint);
     GLint viewport[4];
 
     /* restored afterwards: on macOS the window viewport is only set by the system */
@@ -982,11 +993,13 @@ static void crt_afterglow_pass(video_canvas_t *canvas, context_t *context)
     crt_bind_texture(program, "frame1", 1, context->interlaced ? context->previous_frame_texture
                                                                : context->current_frame_texture);
     crt_bind_texture(program, "history", 2, context->crt_history_texture[context->crt_history_current]);
-    crt_shader_afterglow_decay(afterglow, canvas->videoconfig->crt_shader_afterglow_colour,
+    /* a monochrome tube has one phosphor: all of the light fades alike */
+    crt_shader_afterglow_decay(afterglow, mono ? 0 : canvas->videoconfig->crt_shader_afterglow_colour,
                                frame_ms, decay);
     glUniform3f(glGetUniformLocation(program, "decay"), decay[0], decay[1], decay[2]);
     glUniform1f(glGetUniformLocation(program, "gamma"), 2.2f);
     glUniform1f(glGetUniformLocation(program, "interlaced"), context->interlaced ? 1.0f : 0.0f);
+    glUniform1f(glGetUniformLocation(program, "mono"), mono ? 1.0f : 0.0f);
 
     glBindVertexArray(context->vao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
@@ -1053,6 +1066,9 @@ static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float sc
     float beam_dark;
     float beam_bright;
     crt_shader_mask_t mask;
+    float tint[3];
+    /* a monochrome tube has one beam and one phosphor: no mask, no misconvergence */
+    int mono = crt_shader_monitor_tint(config->crt_shader_monitor, tint);
 
     glUseProgram(program);
     crt_bind_texture(program, "history", 0, context->crt_history_texture[context->crt_history_current]);
@@ -1075,7 +1091,7 @@ static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float sc
                            &beam_dark, &beam_bright);
     glUniform1f(glGetUniformLocation(program, "beam_dark"), beam_dark);
     glUniform1f(glGetUniformLocation(program, "beam_bright"), beam_bright);
-    crt_shader_mask_params(config->crt_shader_mask_type, config->crt_shader_mask,
+    crt_shader_mask_params(mono ? 0 : config->crt_shader_mask_type, config->crt_shader_mask,
                            config->crt_shader_mask_size, config->crt_shader_bloom, pic_h, &mask);
     glUniform1f(glGetUniformLocation(program, "mask_type"), mask.type);
     glUniform1f(glGetUniformLocation(program, "mask_size"), mask.size);
@@ -1084,7 +1100,9 @@ static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float sc
     glUniform1f(glGetUniformLocation(program, "mask_spill"), mask.spill);
     glUniform1f(glGetUniformLocation(program, "halation"), (float)config->crt_shader_halation * (0.5f / 100.0f));
     glUniform1f(glGetUniformLocation(program, "vignette"), (float)config->crt_shader_vignette / 100.0f);
-    glUniform1f(glGetUniformLocation(program, "convergence"), (float)config->crt_shader_convergence / 100.0f);
+    glUniform1f(glGetUniformLocation(program, "convergence"),
+                mono ? 0.0f : (float)config->crt_shader_convergence / 100.0f);
+    glUniform3f(glGetUniformLocation(program, "tint"), tint[0], tint[1], tint[2]);
 
     glDisable(GL_BLEND);
     glBindVertexArray(context->vao);

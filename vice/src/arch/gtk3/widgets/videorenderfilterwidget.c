@@ -85,6 +85,11 @@
  * $VICERES VDCCRTShaderAfterglowColour   x128
  * $VICERES VICCRTShaderAfterglowColour   xvic
  * $VICERES VICIICRTShaderAfterglowColour x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
+ * $VICERES CrtcCRTShaderMonitor          xpet xcbm2
+ * $VICERES TEDCRTShaderMonitor           xplus4
+ * $VICERES VDCCRTShaderMonitor           x128
+ * $VICERES VICCRTShaderMonitor           xvic
+ * $VICERES VICIICRTShaderMonitor         x64 x64sc xscpu64 xdtv64 x128 xcbm5x0
  */
 
 /*
@@ -248,20 +253,85 @@ static GtkWidget *add_shader_combo(shader_layout_t *lay, const char *text,
 }
 
 
-/** \brief  Handler for the 'changed' event of the phosphor mask type combo box
+/** \brief  Monitor types */
+static const vice_gtk3_combo_entry_int_t monitor_types[] = {
+    { "Colour",                        0 },
+    { "Black & white (P4 phosphor)",   1 },
+    { "Green (P1 phosphor)",           2 },
+    { "Amber (P3 phosphor)",           3 },
+    VICE_GTK3_COMBO_ENTRY_INT_LIST_END
+};
+
+
+/** \brief  Phosphor afterglow (ms) set when the monitor type is chosen
  *
- * \param[in]   combo       combo box
- * \param[in]   controls    GPtrArray of the other mask controls
+ * White phosphor fades fast, green slower, amber slowest; the afterglow
+ * slider can still be changed afterwards.
  */
-static void on_mask_type_changed(GtkWidget *combo, gpointer controls)
+static const int monitor_afterglow[] = { 15, 15, 40, 60 };
+
+
+/** \brief  Grey out the controls that don't apply now
+ *
+ * A monochrome monitor has no phosphor mask, one beam (no misconvergence)
+ * and one phosphor (no afterglow colour); the mask settings also only matter
+ * while the mask is on.
+ *
+ * \param[in]   grid    controls grid from video_crt_shader_controls_create()
+ */
+static void update_sensitivity(GtkWidget *grid)
 {
-    GPtrArray *array = controls;
-    gboolean on = gtk_combo_box_get_active(GTK_COMBO_BOX(combo)) > 0;
+    GtkWidget *monitor = g_object_get_data(G_OBJECT(grid), "MonitorCombo");
+    GtkWidget *mask_type = g_object_get_data(G_OBJECT(grid), "MaskTypeCombo");
+    GPtrArray *mask_controls = g_object_get_data(G_OBJECT(grid), "MaskControls");
+    GPtrArray *colour_controls = g_object_get_data(G_OBJECT(grid), "ColourControls");
+    gboolean colour;
+    gboolean mask_on;
     guint i;
 
-    for (i = 0; i < array->len; i++) {
-        set_row_sensitive(g_ptr_array_index(array, i), on);
+    if (monitor == NULL || mask_type == NULL || mask_controls == NULL || colour_controls == NULL) {
+        return;     /* still being built */
     }
+    colour = gtk_combo_box_get_active(GTK_COMBO_BOX(monitor)) <= 0;
+    mask_on = gtk_combo_box_get_active(GTK_COMBO_BOX(mask_type)) > 0;
+
+    set_row_sensitive(mask_type, colour);
+    for (i = 0; i < mask_controls->len; i++) {
+        set_row_sensitive(g_ptr_array_index(mask_controls, i), colour && mask_on);
+    }
+    for (i = 0; i < colour_controls->len; i++) {
+        set_row_sensitive(g_ptr_array_index(colour_controls, i), colour);
+    }
+}
+
+
+/** \brief  Handler for the 'changed' event of the phosphor mask type combo box
+ *
+ * \param[in]   combo   combo box
+ * \param[in]   grid    controls grid
+ */
+static void on_mask_type_changed(GtkWidget *combo, gpointer grid)
+{
+    update_sensitivity(GTK_WIDGET(grid));
+}
+
+
+/** \brief  Handler for the 'changed' event of the monitor type combo box
+ *
+ * Sets the afterglow typical of the chosen phosphor.
+ *
+ * \param[in]   combo   combo box
+ * \param[in]   grid    controls grid
+ */
+static void on_monitor_changed(GtkWidget *combo, gpointer grid)
+{
+    GtkWidget *afterglow = g_object_get_data(G_OBJECT(grid), "AfterglowScale");
+    int type = gtk_combo_box_get_active(GTK_COMBO_BOX(combo));
+
+    if (afterglow != NULL && type >= 0 && type < (int)G_N_ELEMENTS(monitor_afterglow)) {
+        vice_gtk3_resource_scale_int_set(afterglow, monitor_afterglow[type]);
+    }
+    update_sensitivity(GTK_WIDGET(grid));
 }
 
 
@@ -288,8 +358,18 @@ static void add_shader_controls(shader_layout_t *lay, const char *chip)
 {
     GtkWidget *curved;
     GtkWidget *curvature;
+    GtkWidget *monitor;
     GtkWidget *mask_type;
+    GtkWidget *afterglow;
     GPtrArray *mask_controls;
+    GPtrArray *colour_controls;
+
+    monitor = add_shader_combo(lay, "Monitor type",
+            "Colour, or a monochrome monitor: it shows only the brightness (luma) of "
+            "the picture, in the colour of its phosphor, without a phosphor mask. "
+            "Choosing a type also sets the phosphor afterglow typical of it (white "
+            "15 ms, green 40 ms, amber 60 ms).",
+            "%sCRTShaderMonitor", monitor_types, chip);
 
     curved = vice_gtk3_resource_check_button_new_sprintf("%sCRTShaderCurved",
                                                          "Curved screen",
@@ -344,10 +424,9 @@ static void add_shader_controls(shader_layout_t *lay, const char *chip)
             "that light over the gaps, so highlights stay bright and the mask fades in "
             "them, as on a real tube. 0 = the mask darkens highlights.",
             "%sCRTShaderBloom", chip));
-    g_object_set_data_full(G_OBJECT(mask_type), "MaskControls", mask_controls,
+    g_object_set_data_full(G_OBJECT(lay->grid), "MaskControls", mask_controls,
                            (GDestroyNotify)g_ptr_array_unref);
-    g_signal_connect(mask_type, "changed", G_CALLBACK(on_mask_type_changed), mask_controls);
-    on_mask_type_changed(mask_type, mask_controls);
+    g_signal_connect(mask_type, "changed", G_CALLBACK(on_mask_type_changed), lay->grid);
 
     add_shader_slider(lay, "Halation (%)",
             "A wide soft glow around bright areas, from light scattered in the thick "
@@ -357,20 +436,30 @@ static void add_shader_controls(shader_layout_t *lay, const char *chip)
     add_shader_slider(lay, "Vignette (%)",
             "Darker edges and corners, like the brightness falloff of a tube. 0 = none.",
             "%sCRTShaderVignette", chip);
-    add_shader_slider(lay, "Convergence error (%)",
+    /* colour monitor only, greyed for a monochrome one */
+    colour_controls = g_ptr_array_new();
+    g_ptr_array_add(colour_controls, add_shader_slider(lay, "Convergence error (%)",
             "The red and blue beams land a little beside the green one, more towards "
             "the edges, giving thin colour fringes on sharp edges. 100 = one C64 pixel "
             "at the corners. 0 = perfect convergence.",
-            "%sCRTShaderConvergence", chip);
-    add_shader_slider(lay, "Phosphor afterglow (ms)",
+            "%sCRTShaderConvergence", chip));
+    afterglow = add_shader_slider(lay, "Phosphor afterglow (ms)",
             "How long the phosphor keeps glowing after a frame, so moving "
             "objects leave a short fading trail. 0 = none, 10-30 = typical TV.",
             "%sCRTShaderAfterglow", chip);
-    add_shader_slider(lay, "Afterglow colour (%)",
+    g_ptr_array_add(colour_controls, add_shader_slider(lay, "Afterglow colour (%)",
             "Real phosphors fade at different speeds: blue first, red last, so moving "
             "bright objects leave a warm trail. 100 = green and blue fade in 65 % and "
             "30 % of the time. 0 = all colours fade alike.",
-            "%sCRTShaderAfterglowColour", chip);
+            "%sCRTShaderAfterglowColour", chip));
+    g_object_set_data_full(G_OBJECT(lay->grid), "ColourControls", colour_controls,
+                           (GDestroyNotify)g_ptr_array_unref);
+
+    g_object_set_data(G_OBJECT(lay->grid), "MonitorCombo", monitor);
+    g_object_set_data(G_OBJECT(lay->grid), "MaskTypeCombo", mask_type);
+    g_object_set_data(G_OBJECT(lay->grid), "AfterglowScale", afterglow);
+    g_signal_connect(monitor, "changed", G_CALLBACK(on_monitor_changed), lay->grid);
+    update_sensitivity(lay->grid);
 }
 
 

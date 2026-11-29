@@ -79,6 +79,39 @@ static inline void crt_shader_afterglow_decay(int afterglow_ms, int colour_pct,
 }
 
 
+/** \brief  Phosphor colour of a monochrome monitor
+ *
+ * A monochrome tube shows only the brightness (luma) of the signal, in the
+ * colour of its one phosphor: P4 white (slightly bluish), P1 green, P3 amber.
+ * The colour is returned in linear light (display gamma 2.2), for the screen
+ * shader to multiply the luma with.
+ *
+ * \param[in]   monitor     <CHIP>CRTShaderMonitor, 0 = colour, 1 = black & white,
+ *                          2 = green, 3 = amber
+ * \param[out]  tint        red, green, blue (1, 1, 1 for a colour monitor)
+ *
+ * \return  1 for a monochrome monitor, 0 for colour
+ */
+static inline int crt_shader_monitor_tint(int monitor, float tint[3])
+{
+    static const float phosphor[4][3] = {
+        { 1.00f, 1.00f, 1.00f },    /* colour: unused */
+        { 0.92f, 0.96f, 1.00f },    /* P4 white */
+        { 0.20f, 1.00f, 0.40f },    /* P1 green, about #33ff66 */
+        { 1.00f, 0.69f, 0.00f }     /* P3 amber, about #ffb000 */
+    };
+    int i;
+
+    if (monitor < 1 || monitor > 3) {
+        monitor = 0;
+    }
+    for (i = 0; i < 3; i++) {
+        tint[i] = (float)pow((double)phosphor[monitor][i], 2.2);
+    }
+    return monitor != 0;
+}
+
+
 /** \brief  Phosphor mask values for the screen shader */
 typedef struct crt_shader_mask_s {
     float type;     /**< 0 = off, 1 = aperture grille, 2 = slot mask, 3 = dot mask */

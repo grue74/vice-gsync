@@ -655,6 +655,16 @@ static int set_crt_shader_convergence(int val, void *canvas)
     return 0;
 }
 
+/* GPU CRT shader: monitor type (0 = colour, 1 = black & white, 2 = green, 3 = amber) */
+static int set_crt_shader_monitor(int val, void *canvas)
+{
+    if (val < 0 || val > 3) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_monitor = val;
+    return 0;
+}
+
 /* GPU CRT shader: phosphor afterglow fade time constant (ms, 0 = off) */
 static int set_crt_shader_afterglow(int val, void *canvas)
 {
@@ -690,6 +700,7 @@ static const char * const vname_chip_gloptions_int[] = {
     "CRTShaderVignette",
     "CRTShaderAfterglowColour",
     "CRTShaderConvergence",
+    "CRTShaderMonitor",
     NULL };
 
 /** \brief  Resource registration template for "${CHIP}AspectMode"
@@ -720,6 +731,7 @@ static resource_int_t resources_chip_gloptions_int[] =
     { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_vignette, NULL },
     { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_afterglow_colour, NULL },
     { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_convergence, NULL },
+    { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_monitor, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -1356,6 +1368,7 @@ int video_resources_chip_init(const char *chipname,
         resources_chip_gloptions_int[21].value_ptr = &((*canvas)->videoconfig->crt_shader_vignette);
         resources_chip_gloptions_int[22].value_ptr = &((*canvas)->videoconfig->crt_shader_afterglow_colour);
         resources_chip_gloptions_int[23].value_ptr = &((*canvas)->videoconfig->crt_shader_convergence);
+        resources_chip_gloptions_int[24].value_ptr = &((*canvas)->videoconfig->crt_shader_monitor);
 
         res = resources_register_int(resources_chip_gloptions_int);
         i = 0;

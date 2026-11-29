@@ -251,6 +251,7 @@ static const char * const cname_chip_gloptions[] =
     "-", "crtshadervignette", "CRTShaderVignette",
     "-", "crtshaderafterglowcolour", "CRTShaderAfterglowColour",
     "-", "crtshaderconvergence", "CRTShaderConvergence",
+    "-", "crtshadermonitor", "CRTShaderMonitor",
     NULL
 };
 #endif
@@ -351,6 +352,9 @@ static cmdline_option_t cmdline_options_chip_gloptions[] =
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, NULL, NULL,
       "<percent>", "GPU CRT shader (filter 3): misconvergence, red and blue beside green, more at the edges (0 = none)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<type>", "GPU CRT shader (filter 3): monitor type (0: colour, 1: black & white, 2: green, 3: amber)" },
     CMDLINE_LIST_END
 };
 #endif

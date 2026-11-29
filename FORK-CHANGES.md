@@ -634,6 +634,19 @@ makes the PAL/NTSC colour on the CPU, at 1x size; the GPU then draws:
 - **Phosphor afterglow** in milliseconds, worked out per emulated frame so it
   doesn't depend on the display refresh rate; **afterglow colour** makes blue
   fade first and red last, like P22 phosphors.
+- **Monitor type:** colour, or a monochrome monitor, **black & white** (P4
+  phosphor, slightly bluish white), **green** (P1) or **amber** (P3). A
+  monochrome monitor shows only the luma: the shader takes it back out of
+  VICE's PAL/NTSC colour with the same weights it was made with
+  (0.299/0.587/0.114), so the VIC-II's luma levels come back and the CPU
+  chroma blur goes away; colours of the same luma become the same shade, as
+  on the real monitor. It is drawn in the phosphor's colour. A monochrome tube
+  has no phosphor mask, one beam and one phosphor, so the mask,
+  misconvergence and afterglow colour are off (and greyed in the GUI);
+  scanlines, curvature, halation (the green/amber glow), vignette and
+  afterglow stay. Choosing a type in the GUI also sets the afterglow typical
+  of its phosphor (white 15 ms, green 40 ms, amber 60 ms), which can still be
+  changed.
 
 All new effects are off by default, except curvature, corners, scanlines and a
 15 ms afterglow. The shader runs with the CRT beam simulation (section 1) and
@@ -664,6 +677,7 @@ of the same name in lower case (`-VICIIcrtshaderscanlines 60`):
 | `CRTShaderConvergence`     | 0-100 %      | 0       | red/blue beam offset                     |
 | `CRTShaderAfterglow`       | 0-100 ms     | 15      | phosphor fade time                       |
 | `CRTShaderAfterglowColour` | 0-100 %      | 0       | blue fades first, red last               |
+| `CRTShaderMonitor`         | 0-3          | 0       | colour / black & white / green / amber   |
 
 The shaders are original code, embedded in the renderers (the technique is
 the usual one of crt-geom and MAME's HLSL shaders; no code was copied). The

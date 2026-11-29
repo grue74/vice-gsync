@@ -58,6 +58,7 @@ static GtkWidget *shader_window = NULL;
 
 /** \brief  Shader resources reset by "Reset to defaults", without the chip */
 static const char * const shader_resources[] = {
+    "CRTShaderMonitor",
     "CRTShaderCurved",
     "CRTShaderCurvature",
     "CRTShaderCorner",
