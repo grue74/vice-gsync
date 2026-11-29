@@ -827,6 +827,14 @@ static int start_ffmpeg_executable(void)
         sprintf(video_opts, "-c:v %s -b:v %d -r %ld/%ld ",
                 av_codec_get_option(video_codec), video_bitrate,
                 cycles_per_second, den);
+        if (video_codec != AV_CODEC_ID_FFV1) {
+            /* Standard 4:2:0, which every player decodes (from RGB input
+               x264 would pick 4:4:4, which e.g. browsers and the Windows
+               player can not play). 4:2:0 halves the colour resolution, so
+               the picture is doubled first (sharp pixels): the colour then
+               keeps the full C64 resolution. FFV1 stays lossless RGB. */
+            strcat(video_opts, "-vf scale=iw*2:ih*2:flags=neighbor -pix_fmt yuv420p ");
+        }
     }
     if (audio_enabled) {
         int out_rate = 0;

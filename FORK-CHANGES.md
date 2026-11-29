@@ -778,7 +778,12 @@ Causes and fixes:
    with the lock held. Tested: five recordings in a row, each stopped
    through the UI action.
 
+7. **Files that every player plays.** From RGB input ffmpeg's H.264 encoder
+   picked 4:4:4 (High 4:4:4 profile), which Windows' own player and browsers
+   can not play. All codecs except the lossless FFV1 now get standard 4:2:0
+   (`-pix_fmt yuv420p`). 4:2:0 halves the colour resolution, so the picture
+   is first doubled with sharp pixels (`scale=iw*2:ih*2:flags=neighbor`,
+   e.g. 768x544): the colour keeps the full C64 resolution.
+
 Not tested: the half frame rate option, the audio-only formats (wav, mp3,
-mp2), and macOS. With RGB input, ffmpeg's H.264 encoder picks 4:4:4
-(High 4:4:4 profile), which some players (Windows' own player, browsers) do
-not play; VLC and mpv do.
+mp2), and macOS.
