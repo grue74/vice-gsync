@@ -2036,6 +2036,35 @@ int autostart_snapshot(const char *file_name, const char *program_name)
 }
 
 
+/** \brief  Count the files in the T64 image attached to \a tapeport
+ *
+ * Only "normal" records count, free records are skipped (the T64 header's
+ * own counts are unreliable).
+ *
+ * \param[in]   tapeport    tape port index (TAPEPORT_PORT_1/2)
+ *
+ * \return  number of files, -1 if no T64 image is attached
+ */
+static int t64_attached_file_count(unsigned int tapeport)
+{
+    tape_image_t *image = tape_image_dev[tapeport];
+    t64_t *t64;
+    int count = 0;
+    int i;
+
+    if (image == NULL || image->type != TAPE_TYPE_T64 || image->data == NULL) {
+        return -1;
+    }
+    t64 = (t64_t *)image->data;
+    for (i = 0; i < t64->header.num_entries; i++) {
+        if (t64->file_records[i].entry_type == T64_FILE_RECORD_NORMAL) {
+            count++;
+        }
+    }
+    return count;
+}
+
+
 /* Autostart tape image `file_name'.  */
 int autostart_tape(const char *file_name, const char *program_name,
                    unsigned int program_number, unsigned int runmode,
@@ -2066,6 +2095,27 @@ int autostart_tape(const char *file_name, const char *program_name,
     if (!(tape_image_attach(tapeunit, file_name) < 0)) {
         log_message(autostart_log,
                     "Attached file `%s' as a tape image on unit #%u.", file_name, tapeunit);
+
+        /* vice-gsync: a T64 with several files is only mounted when no
+           program was asked for, so the user picks one with LOAD"NAME" (or
+           LOAD for the first one). Attaching a T64 already turned the tape
+           traps on and pressed PLAY (tape.c). A T64 with one file is
+           autostarted as before. */
+        if (runmode == AUTOSTART_MODE_RUN && program_name == NULL
+                && program_number == 0) {
+            int files = t64_attached_file_count(tapeport);
+
+            if (files > 1) {
+                restore_drive_emulation_state(DRIVE_UNIT_MIN, 0);
+                log_message(autostart_log,
+                            "T64 has %d files: mounted on unit #%u, not autostarted.",
+                            files, tapeunit);
+                autostartmode = AUTOSTART_NONE;
+                deallocate_program_name();
+                return 0;
+            }
+        }
+
         if (!tape_tap_attached(tapeport)) {
             if (program_number == 0 || program_number == 1) {
                 do_seek = 0;

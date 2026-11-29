@@ -822,3 +822,56 @@ Causes and fixes:
 
 Not tested: the half frame rate option, the audio-only formats (wav, mp3,
 mp2), and macOS.
+
+## 16. Kernal traps work again; T64 files load, open and autostart
+
+Files: `src/traps.{c,h}`, `src/6510core.c`, `src/6510dtvcore.c`,
+`src/drive/drivecpu.c`, `src/drive/drivecpu65c02.c`, `src/tape/tape.c`,
+`src/autostart.c`
+
+**Why:** T64 tape images no longer loaded at all: autostart hung on a blank
+screen, and LOAD searched the "tape" forever. T64 has no real tape emulation;
+VICE answers the kernal's tape routines through kernal traps. Traps are
+written into a separate copy of the ROM, and the old "MMU translate" code
+fetched opcodes from that copy. Upstream switched that code off on
+2026-11-21 (`USE_MMU_TRANSLATE 0` in `vice.h`, commit a100be3d48, for the
+watchpoint fix of bug #2221); since then the CPU reads the clean ROM and
+never sees a trap. The same broke the disk traps: with true drive emulation
+off, LOAD"PROG",8 gave ?DEVICE NOT PRESENT. Upstream `main` had no fix as of
+2026-11-29.
+
+**What:**
+
+1. **Traps at opcode fetch.** `traps.c` keeps a 64 KB map of the addresses
+   where a trap is installed. After each opcode fetch the main CPU cores
+   (6510core: x64, x128, xpet, xplus4, xcbm2; 6510dtvcore: x64sc, xvic,
+   x64dtv) look the address up. When a trap is there, ROM is banked in
+   (`ROM_TRAP_ALLOWED`), the trap ROM holds the trap opcode, and the two
+   bytes the CPU fetched are the ones the trap replaces, the CPU gets the
+   trap opcode. That last test keeps x128's C128 kernal traps from firing in
+   the C64 kernal at the same address. Data reads still see the clean ROM,
+   as before, so a program copying the kernal gets no trap bytes. Drive CPUs
+   are not changed (`traps.h` is included at file scope in the drive CPU
+   files, because their CPU core is included inside a function). With
+   `USE_MMU_TRANSLATE 1` the old path is used as before. Not done for
+   xscpu64 (65816 core): its traps stay broken.
+2. **Attaching a T64 makes it usable.** T64 only loads through the tape
+   traps, so attaching one (File → Attach tape, the smart attach dialog's
+   Open button, `-1`) turns the kernal traps for that tape unit on and
+   presses PLAY, and a plain LOAD or LOAD"NAME" works at once. Detaching
+   releases PLAY and turns the traps off again if the attach turned them on.
+3. **Opening or dropping a T64:** one file is autostarted as before. With
+   more than one file the image is only attached, and the C64 stays at
+   READY for LOAD"NAME" (or LOAD for the first file). Choosing a file (the
+   smart attach dialog's file list, `image.t64:name` on the command line)
+   still autostarts that file. Files are counted from the T64's directory
+   ("normal" records), not from the header, which is often wrong.
+
+Tested (x64sc and x64 with a 1-file and a 2-file T64): autostart of the
+1-file T64, the 2-file T64 mounted at READY, LOAD (first file), LOAD"SECOND",
+`multi.t64:second`, attach only plus LOAD. x128 in C64 and C128 mode
+autostarts a T64. Disk traps: LOAD"PROG",8 from a D64 with true drive
+emulation off works again in x64sc (the release before this fix gave ?DEVICE
+NOT PRESENT). T64 LOAD also with the CPU turbo on (x64sc, x64). xvic, xpet,
+xplus4, xcbm2 and x64dtv start to READY with traps on. Disk autostart of a
+PRG (true drive emulation) unchanged.
