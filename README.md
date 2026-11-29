@@ -69,7 +69,7 @@ Install the Xcode command line tools (`xcode-select --install`) and
 
 ```sh
 sh vice/build/macOS/install-deps.sh
-export PATH="$(brew --prefix)/bin:$PATH"
+export PATH="$(brew --prefix bison)/bin:$(brew --prefix)/bin:$PATH"
 cd vice
 ./autogen.sh
 ./configure --enable-gtk3ui --with-fastsid
