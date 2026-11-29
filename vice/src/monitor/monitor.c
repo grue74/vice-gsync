@@ -1862,6 +1862,17 @@ static int set_monitor_scrollback_lines(int val, void *param)
     return 0;
 }
 
+/** \brief  Text column of hex memory dumps: 0 = PETSCII, 1 = screen codes */
+static int monitortextcolumn = 0;
+static int set_monitor_text_column(int val, void *param)
+{
+    if (val != MON_TEXT_COLUMN_PETSCII && val != MON_TEXT_COLUMN_SCREENCODE) {
+        return -1;
+    }
+    monitortextcolumn = val;
+    return 0;
+}
+
 static const resource_string_t resources_string[] = {
     { "MonitorLogFileName", "monitor.log", RES_EVENT_NO, NULL,
       &monitorlogfilename, set_monitor_log_filename, (void *)0 },
@@ -1883,6 +1894,8 @@ static const resource_int_t resources_int[] = {
 #endif
     { "MonitorScrollbackLines", 8192, RES_EVENT_NO, NULL,
       &monitorscrollbacklines, set_monitor_scrollback_lines, NULL },
+    { "MonitorTextColumn", MON_TEXT_COLUMN_PETSCII, RES_EVENT_NO, NULL,
+      &monitortextcolumn, set_monitor_text_column, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -1938,6 +1951,9 @@ static const cmdline_option_t cmdline_options[] =
     { "-monscrollbacklines", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "MonitorScrollbackLines", NULL,
       "<value>", "Set number of lines to keep in the monitor scrollback buffer" },
+    { "-montextcolumn", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "MonitorTextColumn", NULL,
+      "<type>", "Text column of memory dumps: 0: PETSCII, 1: screen codes" },
 #ifdef FEATURE_CPUMEMHISTORY
     { "-monchislines", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "MonitorChisLines", NULL,
@@ -3318,6 +3334,9 @@ static void monitor_process(char *cmd)
         }
 
         if (cmd) {
+            /* an `m` line sent back (screen editor, paste): drop its text column */
+            mon_memory_strip_dump_text(cmd);
+
             if (recording) {
 
                 trimmed_command = lib_strdup_trimmed(cmd);

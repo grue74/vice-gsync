@@ -136,10 +136,15 @@ for i in $EXECUTABLES; do
 done
 
 
+sdl2dir=""
 if test x"$CROSS" != "xtrue"; then
   # Assume MSYS2 on Windows here.
   dlls=`ntldd -R $BINDIST_DIR/x64sc.exe|gawk '/\\\\bin\\\\/{print $3;}'|cygpath -f -`
   test -n "$dlls"&&cp $dlls $BINDIST_DIR
+  # where SDL2.dll came from, for the sdl2-compat check below
+  for i in $dlls; do
+    test x"`basename $i`" = "xSDL2.dll"&&sdl2dir=`dirname $i`
+  done
 
   # drop unzip.exe and its dependencies in the bin/ =)
   if test x"$UNZIPBIN" != "xno"; then
@@ -174,8 +179,32 @@ else
   dlls=`find $dlldirs -false $dlls`
   echo "dlls = $dlls"
   test -n "$dlls"&&cp $dlls $BINDIST_DIR
+  # where SDL2.dll came from, for the sdl2-compat check below
+  for i in $dlls; do
+    test x"`basename $i`" = "xSDL2.dll"&&sdl2dir=`dirname $i`
+  done
   # Find the DLLs that are needed by other DLLs.
   get_dll_deps
+fi
+
+# sdl2-compat (SDL2's API implemented on SDL3, which MSYS2 and other
+# distributions ship as "SDL2") loads SDL3.dll at run time with LoadLibrary(),
+# so it isn't in any import table and the DLL walks above don't copy it.
+# Without it the emulators stop at start-up with "Failed loading SDL3 library".
+if test -e $BINDIST_DIR/SDL2.dll && grep -q -a "SDL3.dll" $BINDIST_DIR/SDL2.dll; then
+  if test -n "$sdl2dir" -a -e "$sdl2dir/SDL3.dll"; then
+    echo "SDL2.dll is sdl2-compat, copying SDL3.dll from $sdl2dir"
+    cp $sdl2dir/SDL3.dll $BINDIST_DIR
+    if test x"$CROSS" != "xtrue"; then
+      dlls=`ntldd -R $BINDIST_DIR/SDL3.dll|gawk '/\\\\bin\\\\/{print $3;}'|cygpath -f -`
+      test -n "$dlls"&&cp -u $dlls $BINDIST_DIR
+    else
+      get_dll_deps
+    fi
+  else
+    echo "Error: SDL2.dll is sdl2-compat, but SDL3.dll wasn't found next to it." >&2
+    exit 1
+  fi
 fi
 
 

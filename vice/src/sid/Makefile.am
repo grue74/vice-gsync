@@ -17,6 +17,7 @@ AM_CPPFLAGS = \
 	-I$(top_builddir)/src \
 	-I$(top_srcdir)/src \
 	-I$(top_srcdir)/src/lib/libresidfp/src/ \
+	-I$(top_srcdir)/src/lib \
 	-I$(top_srcdir)/src/joyport
 
 AM_CFLAGS = @VICE_CFLAGS@
@@ -35,6 +36,7 @@ libsid_a_SOURCES = \
 	hardsid.c \
 	parsid.c \
 	usbsid.c \
+	hardsidusb.c \
 	residfp.cc \
 	residfp.h \
 	sid-cmdline-options.c \

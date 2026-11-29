@@ -39,6 +39,8 @@ gboolean    statusbar_led_widget_get_toggleable(GtkWidget *widget);
 void        statusbar_led_widget_set_toggle_callback(GtkWidget *widget,
                                                      void (*cb)(GtkWidget *, gboolean));
 
+void        statusbar_led_widget_set_click_callback(GtkWidget *widget,
+                                                    void (*cb)(GtkWidget *));
 gboolean    statusbar_led_widget_get_active(GtkWidget *widget);
 void        statusbar_led_widget_set_active(GtkWidget *widget, gboolean active);
 

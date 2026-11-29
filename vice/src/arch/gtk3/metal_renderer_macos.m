@@ -421,6 +421,12 @@ static void metal_unrealize(GtkWidget *widget, gpointer data)
 
 static void metal_initialise(video_canvas_t *canvas)
 {
+    if (canvas->videoconfig->filter == VIDEO_FILTER_GPU) {
+        log_message(LOG_DEFAULT, "GPU CRT shader selected; using OpenGL");
+        canvas->renderer_backend = &vice_opengl_backend;
+        vice_opengl_backend.initialise(canvas);
+        return;
+    }
     metal_context *context = lib_calloc(1, sizeof(*context));
     char *path = NULL;
     FILE *shader = sysfile_open("nearest.metal", "Metal", &path, "rb");

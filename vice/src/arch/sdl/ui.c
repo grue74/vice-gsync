@@ -1004,8 +1004,57 @@ void sdl_vsid_draw_init(ui_draw_func_t func)
     vsid_draw_func = func;
 }
 
+/** \brief  Keep the vsid text buffer in step with the canvas
+ *
+ * The buffer and the text placement (menu_draw) are set up once, from the
+ * canvas at startup. A tune of the other video standard (PAL <-> NTSC)
+ * changes the canvas' draw buffer (its pitch, its height, where the picture
+ * starts): text drawn with the old pitch then comes out sheared, and the old
+ * allocation can be smaller than what is rendered from it. Follow the
+ * change: a new, cleared buffer of the canvas' size and the placement
+ * worked out again.
+ *
+ * \param[in]   canvas  the vsid canvas
+ */
+static void sdl_vsid_follow_canvas(video_canvas_t *canvas)
+{
+    static unsigned int last_pitch = 0;
+    static unsigned int last_height = 0;
+    static int last_x = -1;
+    static int last_y = -1;
+    draw_buffer_t *vsid;
+    draw_buffer_t *db;
+    unsigned int pitch;
+
+    if (canvas == NULL || canvas->draw_buffer == NULL || canvas->draw_buffer_vsid == NULL
+        || canvas->geometry == NULL) {
+        return;
+    }
+    vsid = canvas->draw_buffer_vsid;
+    db = canvas->draw_buffer;
+    if (db->draw_buffer_pitch == last_pitch && db->draw_buffer_height == last_height
+        && (int)canvas->geometry->gfx_position.x == last_x
+        && (int)canvas->geometry->gfx_position.y == last_y) {
+        return;
+    }
+    last_pitch = db->draw_buffer_pitch;
+    last_height = db->draw_buffer_height;
+    last_x = (int)canvas->geometry->gfx_position.x;
+    last_y = (int)canvas->geometry->gfx_position.y;
+
+    pitch = db->draw_buffer_pitch > db->draw_buffer_width ? db->draw_buffer_pitch
+                                                          : db->draw_buffer_width;
+    lib_free(vsid->draw_buffer);
+    vsid->draw_buffer = lib_calloc(1, (size_t)pitch * db->draw_buffer_height);
+    vsid->draw_buffer_width = db->draw_buffer_width;
+    vsid->draw_buffer_height = db->draw_buffer_height;
+    vsid->draw_buffer_pitch = db->draw_buffer_pitch;
+    sdl_ui_init_draw_params(canvas);
+}
+
 void sdl_vsid_draw(void)
 {
+    sdl_vsid_follow_canvas(sdl_active_canvas);
     if (vsid_draw_func) {
         vsid_draw_func();
     }

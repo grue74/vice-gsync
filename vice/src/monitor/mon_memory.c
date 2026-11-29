@@ -40,7 +40,9 @@
 #include "montypes.h"
 #include "mon_memory.h"
 #include "mon_util.h"
+#include "resources.h"
 #include "types.h"
+#include "util.h"
 
 
 #define ADDR_LIMIT(x) ((uint16_t)(addr_mask(x)))
@@ -207,6 +209,117 @@ static const int radix_chars_per_byte[] = {
     8, /* binary */
 };
 
+/** \brief  Drop the text column from a hex memory dump line given as input
+ *
+ * A hex `m` line looks like ">C:0400  20 20 20 20  01 02 03 04   text". Its
+ * prefix is the `>` (enter data) command, so the line can be edited and sent
+ * back (screen editor, copy and paste), but the text column after the bytes
+ * isn't data. The bytes never have more than two spaces between them, and
+ * the text column follows at least three, so the line is cut at the first
+ * run of three or more spaces after the bytes.
+ *
+ * The line is changed only if it has exactly that form: ">", an optional
+ * memory space ("C:", "8:" ...), a hex address, then only two-digit hex
+ * bytes up to the gap. Anything else (decimal bytes, strings, a line without
+ * a text column) is left alone.
+ *
+ * \param[in,out]   line    input line (changed in place)
+ */
+void mon_memory_strip_dump_text(char *line)
+{
+    char *p = line;
+    char *q;
+    int bytes = 0;
+    int spaces;
+
+    while (*p == ' ') {
+        p++;
+    }
+    if (*p != '>') {
+        return;
+    }
+    p++;
+    while (*p == ' ') {
+        p++;
+    }
+    /* optional memory space: one or two digits/letters and a colon */
+    q = p;
+    while (isalnum((unsigned char)*q) && q - p < 2) {
+        q++;
+    }
+    if (*q == ':' && q > p) {
+        p = q + 1;
+    }
+    /* address: 1 to 4 hex digits, then a space */
+    q = p;
+    while (isxdigit((unsigned char)*q) && q - p < 4) {
+        q++;
+    }
+    if (q == p || *q != ' ') {
+        return;
+    }
+    p = q;
+
+    while (*p != '\0') {
+        q = p;
+        while (*q == ' ') {
+            q++;
+        }
+        spaces = (int)(q - p);
+        if (spaces >= 3 && bytes > 0) {
+            *p = '\0';  /* text column starts here */
+            return;
+        }
+        if (*q == '\0') {
+            return;     /* no text column */
+        }
+        if (spaces == 0
+                || !isxdigit((unsigned char)q[0]) || !isxdigit((unsigned char)q[1])
+                || (q[2] != ' ' && q[2] != '\0')) {
+            return;     /* not a hex dump line */
+        }
+        bytes++;
+        p = q + 2;
+    }
+}
+
+/** \brief  `textmode` command: show or set the text column of `m`
+ *
+ * \param[in]   arg     "petscii"/"p", "screen"/"s" (any prefix of either
+ *                      word, also "0"/"1"), or NULL/empty to show the setting
+ */
+void mon_memory_text_column(const char *arg)
+{
+    int value = MON_TEXT_COLUMN_PETSCII;
+    size_t len;
+
+    if (arg != NULL) {
+        while (*arg == ' ') {
+            arg++;
+        }
+    }
+    len = (arg != NULL) ? strlen(arg) : 0;
+    while (len > 0 && arg[len - 1] == ' ') {
+        len--;
+    }
+    if (len > 0) {
+        if ((len <= 7 && util_strncasecmp(arg, "petscii", len) == 0)
+                || (len == 1 && arg[0] == '0')) {
+            value = MON_TEXT_COLUMN_PETSCII;
+        } else if ((len <= 10 && util_strncasecmp(arg, "screencode", len) == 0)
+                || (len == 1 && arg[0] == '1')) {
+            value = MON_TEXT_COLUMN_SCREENCODE;
+        } else {
+            mon_out("Unknown text mode, use `textmode petscii' or `textmode screen'.\n");
+            return;
+        }
+        resources_set_int("MonitorTextColumn", value);
+    }
+    resources_get_int("MonitorTextColumn", &value);
+    mon_out("Text column of memory dumps: %s\n",
+            value == MON_TEXT_COLUMN_SCREENCODE ? "screen codes" : "PETSCII");
+}
+
 static void set_addr_location(MON_ADDR *a, unsigned l)
 {
     *a = new_addr(addr_memspace(*a), addr_mask(l));
@@ -229,6 +342,9 @@ void mon_memory_display(int radix_type, MON_ADDR start_addr, MON_ADDR end_addr, 
     uint16_t display_number;
     uint8_t v;
     size_t plen;
+    int text_column = MON_TEXT_COLUMN_PETSCII;
+
+    resources_get_int("MonitorTextColumn", &text_column);
 
     /* FIXME: this should really be handled by the UI instead, ie the UI should
               always just give us valid numbers */
@@ -415,14 +531,19 @@ void mon_memory_display(int radix_type, MON_ADDR start_addr, MON_ADDR end_addr, 
         }
 
         if (radix_type != e_text) {
-            /* for numeric output, add N chars ascii output, plus two spaces */
+            /* for numeric output, add N chars text output (PETSCII or screen
+               codes, MonitorTextColumn), plus two spaces */
             uint8_t val;
 
             mon_out("  ");
 
             for (i = 0; i < real_width; i++) {
                 val = mon_get_mem_val(mem, addr + i);
-                mon_petscii_out(1, "%c", val);
+                if (text_column == MON_TEXT_COLUMN_SCREENCODE) {
+                    mon_scrcode_out(1, "%c", val);
+                } else {
+                    mon_petscii_out(1, "%c", val);
+                }
             }
         }
 

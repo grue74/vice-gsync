@@ -183,6 +183,7 @@ EXTRA_DIST = \
 	make-bindist_win32.sh \
 	mousedrv.h \
 	opengl_renderer.h \
+	crt_shader_params.h \
 	metal_renderer.h \
 	opengl_pacing.h \
 	opengl_present_stats.h \

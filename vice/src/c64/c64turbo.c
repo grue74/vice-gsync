@@ -164,6 +164,16 @@ void c64turbo_iec_access(unsigned int addr)
     }
 }
 
+/* For the UI (status bar): engaged = turbo switched on (mode not "off" and
+   enabled by the registers), mhz = the speed the CPU runs at right now
+   (1 during an IEC transfer or when a program set 1 MHz). Read from the UI
+   thread without a lock: two plain ints, a stale value only shows late. */
+void c64turbo_get_state(int *engaged, int *mhz)
+{
+    *engaged = turbo_mode_res != MAINCPU_TURBO_MODE_OFF && turbo_enabled;
+    *mhz = maincpu_turbo_div;
+}
+
 int c64turbo_is_io(unsigned int addr)
 {
     if ((addr & 0xf000) != 0xd000) {

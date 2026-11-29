@@ -55,6 +55,22 @@ public:
     virtual int32_t output() const = 0;
 
     virtual void reset() = 0;
+
+protected:
+    /**
+     * The resamplers step their phase in 1/1024 cycle units. The integer
+     * step truncates the exact clockFrequency / samplingFrequency ratio, which
+     * made the output rate too high (PAL, 48 kHz, two-pass sinc: 48010 Hz,
+     * +0.022 %): recorded audio drifted against the video.
+     * This returns the part the integer step loses, in 1/2^32 units of
+     * 1/1024 cycle; the resamplers carry it so the average step is exact.
+     */
+    static uint32_t stepFraction(double clockFrequency, double samplingFrequency)
+    {
+        const double step = clockFrequency / samplingFrequency * 1024.;
+        const double frac = (step - static_cast<double>(static_cast<int>(step))) * 4294967296.;
+        return frac >= 4294967295. ? 4294967295u : static_cast<uint32_t>(frac);
+    }
 };
 
 } // namespace reSIDfp

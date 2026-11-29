@@ -31,6 +31,9 @@ typedef struct zmbv_avi_s *zmbv_avi_t;
 extern zmbv_avi_t zmbv_avi_start (const char *fname, int width, int height, double fps, int audiorate);
 extern int zmbv_avi_stop (zmbv_avi_t zavi);
 
+/* the audio rate is only known once the sound device is open; the header is written at stop */
+extern void zmbv_avi_set_audiorate (zmbv_avi_t zavi, int audiorate);
+
 extern int zmbv_avi_write_chunk (zmbv_avi_t zavi, const char tag[4], uint32_t size, const void *data, uint32_t flags);
 
 extern int zmbv_avi_write_chunk_video (zmbv_avi_t zavi, const void *framedata, int size);

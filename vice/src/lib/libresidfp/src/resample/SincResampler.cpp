@@ -188,7 +188,8 @@ SincResampler::SincResampler(
         double clockFrequency,
         double samplingFrequency,
         double highestAccurateFrequency) :
-    cyclesPerSample(static_cast<int>(clockFrequency / samplingFrequency * 1024.))
+    cyclesPerSample(static_cast<int>(clockFrequency / samplingFrequency * 1024.)),
+    cyclesPerSampleFrac(stepFraction(clockFrequency, samplingFrequency))
 {
 #ifdef __cpp_lib_math_constants
     constexpr double PI = std::numbers::pi;
@@ -314,6 +315,12 @@ bool SincResampler::input(int32_t input)
         outputValue = fir(sampleOffset);
         ready = true;
         sampleOffset += cyclesPerSample;
+        sampleOffsetFrac += cyclesPerSampleFrac;
+        if (sampleOffsetFrac < cyclesPerSampleFrac)
+        {
+            // carry: the truncated parts add up to one more 1/1024 cycle
+            ++sampleOffset;
+        }
     }
 
     sampleOffset -= 1024;
@@ -325,6 +332,7 @@ void SincResampler::reset()
 {
     std::fill(std::begin(sample), std::end(sample), 0);
     sampleOffset = 0;
+    sampleOffsetFrac = 0;
     outputValue = 0;
 }
 

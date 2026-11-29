@@ -456,6 +456,14 @@ static const mon_cmds_t mon_cmd_array[] = {
       NO_FILENAME_ARG
     },
 
+    { "textmode", "",
+      "[petscii|screen]",
+      "Show or set how the text column of memory dumps (`m') shows the"
+      " bytes: as PETSCII or as screen codes.  Also on the monitor"
+      " settings page (resource MonitorTextColumn).",
+      NO_FILENAME_ARG
+    },
+
     { "mem", "m",
       "[<data_type>] [<address_opt_range>]",
       "Display the contents of memory.  If no datatype is given, the default"

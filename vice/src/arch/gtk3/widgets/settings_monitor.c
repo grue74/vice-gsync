@@ -102,6 +102,32 @@ static void on_font_set(GtkFontButton *button, gpointer user_data)
     }
 }
 
+/** \brief  C64 font for the monitor (bundled with VICE, data/common/PetMe64.ttf) */
+#define MONITOR_C64_FONT    "Pet Me 64 10"
+
+/** \brief  Handler for the 'clicked' event of the "C64 font" button
+ *
+ * Sets the monitor font to Pet Me 64: the monitor then shows PETSCII and
+ * screen code text with the real C64 characters.
+ *
+ * \param[in]   button      the button (unused)
+ * \param[in]   font_button font chooser button, updated to show the font
+ */
+static void on_c64_font_clicked(GtkButton *button, gpointer font_button)
+{
+    if (resources_set_string("MonitorFont", MONITOR_C64_FONT) == 0) {
+        gtk_font_chooser_set_font(GTK_FONT_CHOOSER(font_button), MONITOR_C64_FONT);
+        uimon_set_font();
+    }
+}
+
+/** \brief  Values for the "Memory dump text" combo (MonitorTextColumn) */
+static const vice_gtk3_combo_entry_int_t text_column_list[] = {
+    { "PETSCII",        0 },
+    { "Screen codes",   1 },
+    { NULL,            -1 }
+};
+
 /* temporarily disabled to see if that fixes bug #2015 */
 #if 0
 /** \brief  Filter function for font selection dialog
@@ -149,6 +175,9 @@ GtkWidget *settings_monitor_widget_create(GtkWidget *parent)
 #endif
     GtkWidget  *font_label;
     GtkWidget  *font_button;
+    GtkWidget  *c64_font_button;
+    GtkWidget  *text_label;
+    GtkWidget  *text_combo;
     GtkWidget  *colors_label;
     GtkWidget  *colors_wrapper;
     GtkWidget  *bg_button;
@@ -264,6 +293,28 @@ GtkWidget *settings_monitor_widget_create(GtkWidget *parent)
     gtk_widget_set_margin_top(font_button, 8);
     g_signal_connect(font_button, "font-set", G_CALLBACK(on_font_set), NULL);
 
+    c64_font_button = gtk_button_new_with_label("C64 font");
+    gtk_widget_set_tooltip_text(c64_font_button,
+            "Use the C64 character set font (Pet Me 64, comes with VICE): text"
+            " in memory dumps shows the real C64 characters, graphics and"
+            " reversed ones included.");
+    gtk_widget_set_margin_top(c64_font_button, 8);
+    g_signal_connect(c64_font_button, "clicked",
+                     G_CALLBACK(on_c64_font_clicked), font_button);
+
+    /* text column of memory dumps: PETSCII or screen codes */
+    text_label = gtk_label_new("Memory dump text");
+    gtk_widget_set_halign(text_label, GTK_ALIGN_START);
+    gtk_widget_set_margin_top(text_label, 8);
+    text_combo = vice_gtk3_resource_combo_int_new("MonitorTextColumn",
+                                                  text_column_list);
+    gtk_widget_set_halign(text_combo, GTK_ALIGN_START);
+    gtk_widget_set_margin_top(text_combo, 8);
+    gtk_widget_set_tooltip_text(text_combo,
+            "How the text column of memory dumps (m) shows the bytes: as"
+            " PETSCII, or as screen codes (what the bytes show in screen"
+            " memory). Monitor command: textmode petscii|screen");
+
     /* Monitor colors */
     colors_label = gtk_label_new("Monitor colors");
     gtk_widget_set_halign(colors_label, GTK_ALIGN_START);
@@ -322,7 +373,11 @@ GtkWidget *settings_monitor_widget_create(GtkWidget *parent)
     row++;
 #endif
     gtk_grid_attach(GTK_GRID(grid), font_label,     0, row, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), font_button,    1, row, 2, 1);
+    gtk_grid_attach(GTK_GRID(grid), font_button,    1, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), c64_font_button, 2, row, 1, 1);
+    row++;
+    gtk_grid_attach(GTK_GRID(grid), text_label,     0, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), text_combo,     1, row, 2, 1);
     row++;
     gtk_grid_attach(GTK_GRID(grid), colors_label,   0, row, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), colors_wrapper, 1, row, 2, 1);

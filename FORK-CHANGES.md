@@ -9,6 +9,7 @@ work, such as the x64 CPU turbo, is committed on `main` directly):
 |---------------------|-----------------------------------------------------------------|
 | `gtk3-smooth-video` | DirectX smooth video, CPU turbo (x64sc), reSIDfp fix, CMake/MSVC build |
 | `ultimate-uci`      | Ultimate Command Interface (UCI) emulation, netsid warp capture |
+| `gpu-crt-shader`    | GPU CRT shader render filter (section 13)                       |
 
 To update from upstream: `git fetch upstream && git merge upstream/main`.
 
@@ -82,7 +83,10 @@ configure option. CPU palette and video-filter rendering feed an RGBA8 nearest
 pipeline loaded from the installed `Metal/nearest.metal` resource. Aspect,
 mirroring, clockwise rotation and backing-pixel layout are per canvas. Metal
 scaling is nearest-neighbor; GL's bicubic and interlaced scaler paths are not
-Metal shader modes.
+Metal shader modes. The GPU CRT shader (section 13) exists only in the GL
+renderer, so a canvas whose `<CHIP>Filter` is the GPU CRT shader at startup
+uses OpenGL, paced and doubled like the fallback below; selecting it later
+takes effect at the next start.
 
 Metal initialization checks the device, command queue, bundled shader and
 pipelines. Any initialization failure selects the existing OpenGL backend and
@@ -179,7 +183,10 @@ snapshot), `src/c64/c64cpusc.c` + `src/mainc64cpu.c` (x64sc CPU core),
 `src/c64/c64cpu.c` (x64 CPU core), `src/dma.c/.h`, `src/c64/c64.c`,
 `src/c64/c64-snapshot.c`, `src/c64/Makefile.am`,
 `src/arch/gtk3/uisettings.c`, `src/arch/gtk3/widgets/settings_cputurbo.c/.h`,
-`src/arch/gtk3/widgets/Makefile.am`
+`src/arch/gtk3/widgets/Makefile.am`, status bar: `src/arch/gtk3/uistatusbar.c/.h`,
+`src/arch/gtk3/widgets/statusbarspeedwidget.c`,
+`src/arch/gtk3/widgets/statusbarledwidget.c/.h`, `src/arch/gtk3/c64ui.c`,
+`src/arch/gtk3/c64scui.c`
 
 **Why:** to run software with only the CPU faster, as the Ultimate 64 does,
 while staying as compatible as possible. Warp mode speeds up the whole
@@ -232,6 +239,20 @@ SDL menu). Resources and options:
 | `TurboBadlines`    | `-turbobadlines` / `+turbobadlines`      | keep badline timing (default on)                   |
 | `TurboIECSlowdown` | `-turboiecslowdown` / `+turboiecslowdown`| 1 MHz after IEC access (default on)                |
 
+**Status bar** (x64 and x64sc): a **Turbo** tick box next to "CRT" switches
+the turbo on and off. Off sets `TurboMode` to 0; on brings back the mode used
+before (manual if there was none in this session). A **turbo:** LED next to
+"warp:" is lit while the CPU actually runs faster than 1 MHz. It goes dark
+during IEC transfers (IEC slowdown), when a program sets 1 MHz through the
+registers, and in enable-bit mode until a program sets `$D030` bit 0; its
+tooltip shows the speed or the reason. Clicking the LED opens Settings >
+Machine > CPU turbo (like the drive LEDs' "Configure drives"); the LED
+widget got a click callback for this (`statusbar_led_widget_set_click_callback()`,
+clickable without toggling). Changes made in the settings dialog,
+by a snapshot or from the monitor show up in both. The C64 UI init hands the
+status bar a function (`c64turbo_get_state()`), so the other emulators get
+neither widget.
+
 Note: x64 isn't built by default; configure with `--enable-x64`.
 
 Measured with a BASIC loop that counts iterations for 60 jiffies (the
@@ -256,7 +277,9 @@ the upper bits of `$D030` and of bits 4-6 of `$D031` are guesses.
 ## 3. C64: Ultimate Command Interface (UCI) emulation, for netsid
 
 Files: `src/c64/cart/ultimate_uci.c/.h`, `src/c64/cart/c64carthooks.c`,
-`src/c64/cart/Makefile.am`, `src/cartridge.h`, `src/sound.c`, `src/socket.c`
+`src/c64/cart/Makefile.am`, `src/cartridge.h`, `src/sound.c`, `src/socket.c`,
+settings page: `src/arch/gtk3/widgets/settings_ultimateuci.c/.h`,
+`src/arch/gtk3/uisettings.c`, `src/arch/gtk3/widgets/Makefile.am`
 
 **Why:** to run netsid, and other software that uses the 1541 Ultimate-II /
 Ultimate 64 command interface, in VICE.
@@ -272,6 +295,11 @@ Ultimate 64 command interface, in VICE.
   `UltimateUCIMAC` (default `02:55:43:49:00:01`), `UltimateUCIProduct`
   (default `Ultimate 64 Elite`). Options: `-uci` / `+uci`, `-ucimac`,
   `-uciproduct`, ...
+- **Settings page:** Settings > Cartridges > Ultimate Command Interface
+  (x64, x64sc, x128, xscpu64): the on/off box, product name, MAC and IP
+  address (applied on Enter; an invalid address is refused and the old one
+  comes back), the firmware detail switches and the socket read wait. The
+  options are greyed out while the interface is off.
 - `sound.c`: in warp mode, samples keep going to a file sound device (wav)
   and to the recording device, so a netsid capture made in warp mode is
   complete. Normally VICE drops sound in warp.
@@ -473,6 +501,19 @@ reSIDfp used one value for both capacitors.
   set to its default on loading, so a setting always sounds the same. Both places share
   one list, stored in `sidfilter-presets.txt` in the VICE configuration
   directory, one line per preset (`widgets/sidfilterpresets.c`).
+- **6581 chip profiles** (Settings > Audio > SID, "ReSIDfp 6581 profile"):
+  upstream's list of 58 composer names, each of which only set the filter
+  range, is replaced by four full profiles: **reSIDfp default**, **6581R3**
+  (fitted to F1 Simulator, Lightforce and Shades; snake resistor set by ear
+  to x0.50), **6581R4** (fitted to Hard Track, Dune's K Remix and BMX Kidz
+  #4) and **6581R4 Hard Track**. A profile sets every reSIDfp 6581 filter
+  value (curve, range, DAC kink, snake, op-amp gain, resonance Q and
+  strength, wave offset, combined waveforms, C1/C2, curve knots); values it
+  doesn't name go to their defaults. Not the 8580 or reSID values. The
+  sliders on the page follow the chosen profile. Why: the old list was too
+  long to be usable and ignored every newer tunable.
+- VSID: the SID panel scrolls, and the window is made lower and moved up when
+  it opens taller than the screen's work area (it didn't fit on a laptop).
 
 **Measured** (voice 3 white noise through the lowpass at resonance 15,
 recorded to wav, 2-pole fit of the spectrum; repeat runs agree within 0.2 %):
@@ -528,7 +569,18 @@ filter settings. VSID's sound recording menu entries were disabled
   have no PSID player.
 - **Build:** MP3 needs LAME. On MSYS2: `pacman -S mingw-w64-x86_64-lame`,
   then configure with `--with-lame --with-static-lame --with-flac
-  --with-vorbis` (static LAME: no extra DLL in the release).
+  --with-vorbis` (`--with-static-lame` links LAME at build time instead of
+  loading it at run time; `libmp3lame-0.dll` is copied into the release).
+- **Release build** (Windows, from v3.10-gsync-7): MSYS2 packages as in
+  upstream's GitHub workflow (`curl`, `giflib`, `mpg123`, `libpcap`, `lame`,
+  `flac`, `libvorbis`, `glew`, `gtk3`, ...), then
+  `configure --enable-gtk3ui --enable-x64 --disable-html-docs --disable-arch
+  --with-lame --with-static-lame --with-flac --with-vorbis --with-libcurl
+  --enable-midi --enable-ethernet --with-gif --with-mpg123 --with-fastsid`.
+  MIDI, ethernet (TFE/RR-Net), web links (libcurl), GIF screenshots, MP3
+  decoding and FastSID were missing up to v3.10-gsync-6. Ethernet loads
+  `wpcap.dll` only when used, so VICE starts without Npcap. Still left out:
+  PortAudio sound input, Catweasel, ParSID, libieee1284, HTML docs.
 
 ---
 
@@ -655,3 +707,389 @@ came.
 In PuTTY, use connection type **Telnet** (SSH hangs: PuTTY waits for an SSH
 greeting), port 6510. PuTTY's "Telnet negotiation mode" must be Active (the
 default); in Passive mode it sends no IAC and output is LF only.
+
+## 13. GTK3: GPU CRT shader render filter
+
+Files: `src/arch/gtk3/directx_renderer_impl.cc`, `src/arch/gtk3/opengl_renderer.c`,
+`src/arch/gtk3/crt_shader_params.h`, `src/video/video-resources.c`,
+`src/video/video-cmdline-options.c`, `src/video.h`,
+`src/arch/gtk3/widgets/crtshaderwindow.c`, `src/arch/gtk3/widgets/settings_crtshader.c`,
+`src/arch/gtk3/widgets/videorenderfilterwidget.c`, `src/arch/gtk3/actions-settings.c`,
+`src/arch/shared/uiactions.c`
+
+**Why:** VICE's own CRT emulation does the PAL/NTSC colour well, but it works
+on the CPU at 1x or 2x size: no screen curvature, no phosphor mask, no glow,
+and its scanlines are drawn in emulated pixels, so they look flat on a large
+or high-resolution screen. A GPU shader can draw these at the window's own
+resolution, which matters on a 4K screen.
+
+**What:** a fourth render filter, **GPU CRT shader** (`<CHIP>Filter=3`), for
+the DirectX (Windows) and OpenGL 3.2+ (Linux, macOS) renderers. VICE still
+makes the PAL/NTSC colour on the CPU, at 1x size; the GPU then draws:
+
+- **Screen shape:** barrel curvature (can be turned off), rounded corners.
+- **Scanlines** as light beams in linear light: a Gaussian line profile whose
+  height grows with brightness, so dark lines are thin and bright areas close
+  the gaps. Line thickness and the widening are adjustable. A bright thin line
+  widens instead of clipping at white.
+- **Phosphor mask** in screen pixels: aperture grille, slot mask (stripes with
+  staggered breaks) or dot mask, 2, 3, 4 or 6 pixels per triad (Auto = from
+  the picture height, 4 on a 4K screen). The masked picture keeps its average
+  brightness; **Bloom** spreads the light a masked pixel can't show over the
+  gaps, so highlights stay bright and the mask fades in them.
+- **Halation:** a wide glow around bright areas (light scattered in the tube
+  glass), two blur passes at the emulated frame size, mixed in over the mask.
+- **Vignette** (darker edges), **convergence error** (red and blue beams
+  beside the green one, more towards the edges).
+- **Phosphor afterglow** in milliseconds, worked out per emulated frame so it
+  doesn't depend on the display refresh rate; **afterglow colour** makes blue
+  fade first and red last, like P22 phosphors.
+- **Monitor type:** colour, or a monochrome monitor, **black & white** (P4
+  phosphor, slightly bluish white), **green** (P1) or **amber** (P3). A
+  monochrome monitor shows only the luma: the shader takes it back out of
+  VICE's PAL/NTSC colour with the same weights it was made with
+  (0.299/0.587/0.114), so the VIC-II's luma levels come back and the CPU
+  chroma blur goes away; colours of the same luma become the same shade, as
+  on the real monitor. It is drawn in the phosphor's colour. A monochrome tube
+  has no phosphor mask, one beam and one phosphor, so the mask,
+  misconvergence and afterglow colour are off (and greyed in the GUI);
+  scanlines, curvature, halation (the green/amber glow), vignette and
+  afterglow stay. Choosing a type in the GUI also sets the afterglow typical
+  of its phosphor (white 15 ms, green 40 ms, amber 60 ms), which can still be
+  changed.
+
+All new effects are off by default, except curvature, corners, scanlines and a
+15 ms afterglow. The shader runs with the CRT beam simulation (section 1) and
+with interlaced modes. Rotation isn't supported (VICE falls back to the
+normal picture).
+
+Settings: the **GPU CRT shader** page in the settings dialog (after CRT), and
+**Settings → GPU CRT shader controls...** (action `settings-crt-shader`), a
+small window that stays open beside the emulator for tuning while it runs.
+Both have "GPU CRT shader on" and "Reset to defaults". Resources, all with
+the chip prefix (`VICII`, `VDC`, `VIC`, `TED`, `Crtc`) and command line options
+of the same name in lower case (`-VICIIcrtshaderscanlines 60`):
+
+| Resource                   | Range        | Default | Meaning                                  |
+|----------------------------|--------------|---------|------------------------------------------|
+| `CRTShaderCurved`          | 0/1          | 1       | curved screen (`+...curved` = flat)      |
+| `CRTShaderCurvature`       | 0-100 %      | 30      | curvature strength                       |
+| `CRTShaderCorner`          | 0-100 %      | 30      | rounded corner size                      |
+| `CRTShaderScanlines`       | 0-100 %      | 60      | scanline strength                        |
+| `CRTShaderBeamWidth`       | 0-100 %      | 40      | line thickness                           |
+| `CRTShaderBeamGrow`        | 0-100 %      | 80      | how much bright lines widen              |
+| `CRTShaderMaskType`        | 0-3          | 0       | off / aperture grille / slot / dot       |
+| `CRTShaderMask`            | 0-100 %      | 50      | mask strength                            |
+| `CRTShaderMaskSize`        | 0,2,3,4,6    | 0       | pixels per triad, 0 = auto               |
+| `CRTShaderBloom`           | 0-100 %      | 70      | clipped light spread over the gaps       |
+| `CRTShaderHalation`        | 0-100 %      | 0       | glow around bright areas                 |
+| `CRTShaderVignette`        | 0-100 %      | 0       | darker edges and corners                 |
+| `CRTShaderConvergence`     | 0-100 %      | 0       | red/blue beam offset                     |
+| `CRTShaderAfterglow`       | 0-100 ms     | 15      | phosphor fade time                       |
+| `CRTShaderAfterglowColour` | 0-100 %      | 0       | blue fades first, red last               |
+| `CRTShaderMonitor`         | 0-3          | 0       | colour / black & white / green / amber   |
+
+The shaders are original code, embedded in the renderers (the technique is
+the usual one of crt-geom and MAME's HLSL shaders; no code was copied). The
+DirectX shaders are compiled at run time with `d3dcompiler_47.dll` (part of
+Windows 10 and later); if that fails, VICE shows the normal picture.
+
+Also merged with this: `autogen.sh` passes `ACLOCAL_AMFLAGS` (`-Im4`) to
+aclocal, so the bundled macros win over older copies from `autoconf-archive`
+(needed to build on Ubuntu 24.04 with it installed), and stops when a
+subdirectory fails.
+
+## 14. GTK3 on Windows: keep the GUI fonts cached
+
+File: `src/arch/gtk3/ui.c`
+
+**Why:** on Windows the settings dialog was slow (3.9 s to show the SID page,
+about 21 s to visit all 60 pages once; 0.09 s and 1.8 s on Linux), menus felt
+sluggish, and the GUI thread was busy even when nothing happened. Sampling the
+GUI thread with gdb showed it waiting in `CreateFileW` nearly all the time:
+Pango kept opening Windows font files (`YUGOTHM.TTC`, `MSGOTHIC.TTC`,
+`SIMSUN.TTC`, `COUR.TTF`, ...), about 20 times a second during normal
+emulation.
+
+The cause is in Pango's Windows backend (1.56): a font set holds the font and
+its fallback fonts from the registry's FontLink/SystemLink list (Segoe UI and
+Courier New, which `monospace` becomes, link to a dozen large CJK fonts).
+Fonts that nothing refers to are dropped from the cache, and making a font
+again opens its file through DirectWrite. So every label text change (the
+status bar's speed display) and every settings page reopened those files.
+
+**What:** once the first emulator window exists, VICE loads the font sets of
+the GUI through that window's own Pango context (same resolution and font
+options as the widgets) and keeps them until it exits: the GTK theme font and
+`monospace`, normal and bold, at 100, 90 and 80 % and the `<small>`/`<big>`
+sizes. Pango then finds those fonts in its cache. Windows only; takes about
+15 ms at start.
+
+Measured on Windows (all 60 settings pages of x64sc visited once, plus the
+open file count during 15 s of emulation):
+
+| | before | after |
+|---|---|---|
+| all settings pages | 20.9 s | 1.9 s |
+| SID page | 3.9 s | 0.14 s |
+| Hotkeys page | 1.7 s | 0.08 s |
+| opening the dialog | 0.22 s | 0.12 s |
+| font files opened while emulating | ~22/s | 0 |
+
+## 15. Video recording: audio and video stay in sync, ffmpeg works on Windows
+
+Files: `src/lib/libresidfp/src/resample/{Resampler.h,SincResampler.*,ZeroOrderResampler.h}`,
+`src/gfxoutputdrv/ffmpegexedrv.c`, `src/gfxoutputdrv/zmbvdrv.c`,
+`src/lib/libzmbv/zmbv_avi.{c,h}`, `src/arch/shared/sounddrv/soundmovie.c`,
+`src/arch/shared/coproc.{c,h}`, `src/sound.{c,h}`
+
+**Why:** in long recordings the sound slowly ran behind the picture, and the
+ffmpeg recording did not work on Windows at all. Measured with a test program
+that flashes the screen white and starts a beep in the same frame, once a
+second, comparing the flash and the beep in the recorded file:
+
+| Recording (x64sc)                          | before                 | after              |
+|--------------------------------------------|------------------------|--------------------|
+| ZMBV AVI, PAL, 48 kHz, 3 min               | +13 ms per minute      | 0.00 ms per minute |
+| ZMBV AVI, NTSC, 44.1 kHz                   | audio 8.8 % too fast   | -0.08 ms per minute |
+| ffmpeg mp4, PAL, 48 kHz, 3 min (Windows)   | hangs, no file         | +0.01 ms per minute |
+| ffmpeg mp4, NTSC, 44.1 kHz                 | -                      | -0.14 ms per minute |
+| ffmpeg mp4 with 20 s of warp in the middle | -                      | in sync (offset stays 2-4 ms) |
+| ffmpeg mp4, Linux                          | -                      | +0.09 ms per minute |
+| ZMBV AVI, speed "50 fps" (99.75 %)         | +149 ms per minute     | -0.01 ms per minute |
+| ffmpeg mp4, speed "50 fps"                 | -                      | +0.07 ms per minute |
+
+(The remaining constant 2-3 ms is the beep's own attack.)
+
+Causes and fixes:
+
+1. **reSIDfp's resampler made slightly too many samples.** It steps through
+   the SID clock in 1/1024 cycle units, and the step (clock / sample rate)
+   was truncated to a whole number of those. The two-pass sinc resampler
+   truncates twice: PAL at 48 kHz gave 48010.45 samples per emulated second
+   (+0.022 %), NTSC at 44.1 kHz +0.040 %, PAL at 96 kHz +0.048 %. In normal
+   playback that is invisible (VICE paces itself to the sound card, so the
+   emulation ran 0.02 % slow), but a recording says 48000 Hz and holds 48010
+   samples a second: 0.8 to 1.7 s of drift per hour. Now the part of the step
+   that the integer drops is carried in a 32-bit fraction, so the average step
+   is exact. The FIR phase and the snapshot format are unchanged (a restored
+   snapshot starts the fraction at 0). Emulation with sound now runs at
+   exactly 100 %.
+2. **ZMBV wrote the wrong sample rate.** The AVI is opened before the sound
+   device reports its rate, so the header got the default 48000 Hz (or the
+   previous recording's rate): with 44.1 kHz sound the audio played 8.8 % too
+   fast. `zmbv_avi_set_audiorate()` sets the real rate before the header is
+   written at stop.
+3. **Warp.** Video recording skips the frames while warp is on
+   (`screenshot.c`), but since the netsid and VSID export work the recording
+   device also got the sound in warp: every warp (autostart, fast loading)
+   moved the audio ahead for the rest of the recording. The video recording
+   device (`soundmovie`) now drops the sound in warp too. VSID's file export
+   uses its own devices and still gets it.
+4. **Speed other than 100 %.** `sid_init()` makes `rate × 100 / speed`
+   samples per emulated second, but the recording declared the sound card's
+   rate: at a "50 fps" target (99.75 % on PAL) the sound fell 149 ms a minute
+   behind, at 200 % it played twice as fast. The recording now gets the
+   engine's rate (`sound_get_emulated_sample_rate()`, e.g. 48119 Hz), and
+   ffmpeg resamples it to the usual rate (`-ar`). The rate can not change in
+   the middle of a file, so a speed change during a recording stops it with a
+   message. (Below 50 % speed VICE mutes the sound, so such a recording has
+   no sound.)
+5. **ffmpeg on Windows deadlocked.** The driver sent video and audio to ffmpeg
+   through two TCP sockets, written one after the other by the emulation
+   thread. ffmpeg opens its inputs one by one, reads ~5 s of each to probe it,
+   and pauses an input that runs ahead of the other. The 4 s of silence VICE
+   primed the audio with were not enough, so ffmpeg waited for audio while
+   VICE was blocked writing video. On Linux the large socket buffers usually
+   hid it; on Windows it hung at the first frame. It also kept the streams in
+   step by dropping or doubling video frames.
+   Now VICE writes **one live Matroska stream to ffmpeg's stdin**: a raw RGB24
+   video track and a 16-bit PCM track, each block with its exact time stamp
+   (video frame n at n × cycles per frame / cycles per second, audio sample n
+   at n / rate, 10 µs units). ffmpeg reads only that pipe, so nothing can
+   deadlock, no frames are dropped or doubled, and the output frame rate is
+   the exact fraction (`-r 985248/19656` for PAL).
+   Also fixed:
+   - `fork_coproc()` on Windows: the child really inherits the pipe handles
+     now (only those, via a handle list). Before, it got none, so nothing
+     written to the pipe arrived. The printer and RS232 "|command" outputs
+     use the same function, so they should work on Windows now too (not
+     tested).
+   - The command runs as `cmd.exe /S /C "..."`, so quoted paths work. The
+     output file name is quoted, so names with spaces work.
+   - `ffmpeg.exe` next to the VICE program is used first, then the one in
+     the `PATH`.
+   - The check that ffmpeg exists works on Windows (it always passed
+     before). A missing ffmpeg gives one clear error message instead of a
+     hang.
+   - ffmpeg's error messages go to the VICE log, and the first one is shown
+     when ffmpeg stops the recording (for example, a codec the container
+     does not support).
+   - VICE waits for ffmpeg to finish the file (when the recording stops,
+     before the next one, at exit) instead of killing it, which left an
+     unplayable file.
+   - Codec names: `pcm_s16le` (was the format name `s16le`) and `hevc` (was
+     `h265`, which ffmpeg does not know).
+6. **Stopping from the menu could race the sound thread.** `sound_flush()`
+   wrote the recording device while the emulation thread had yielded the
+   main lock, so a stop from the UI thread could free the recording's
+   buffers in the middle of a write. The recording device is now written
+   with the lock held. Tested: five recordings in a row, each stopped
+   through the UI action.
+
+7. **Files that every player plays.** From RGB input ffmpeg's H.264 encoder
+   picked 4:4:4 (High 4:4:4 profile), which Windows' own player and browsers
+   can not play. All codecs except the lossless FFV1 now get standard 4:2:0
+   (`-pix_fmt yuv420p`). 4:2:0 halves the colour resolution, so the picture
+   is first doubled with sharp pixels (`scale=iw*2:ih*2:flags=neighbor`,
+   e.g. 768x544): the colour keeps the full C64 resolution.
+
+Not tested: the half frame rate option, the audio-only formats (wav, mp3,
+mp2), and macOS.
+
+## 16. Kernal traps work again; T64 files load, open and autostart
+
+Files: `src/traps.{c,h}`, `src/6510core.c`, `src/6510dtvcore.c`,
+`src/drive/drivecpu.c`, `src/drive/drivecpu65c02.c`, `src/tape/tape.c`,
+`src/autostart.c`
+
+**Why:** T64 tape images no longer loaded at all: autostart hung on a blank
+screen, and LOAD searched the "tape" forever. T64 has no real tape emulation;
+VICE answers the kernal's tape routines through kernal traps. Traps are
+written into a separate copy of the ROM, and the old "MMU translate" code
+fetched opcodes from that copy. Upstream switched that code off on
+2026-11-21 (`USE_MMU_TRANSLATE 0` in `vice.h`, commit a100be3d48, for the
+watchpoint fix of bug #2221); since then the CPU reads the clean ROM and
+never sees a trap. The same broke the disk traps: with true drive emulation
+off, LOAD"PROG",8 gave ?DEVICE NOT PRESENT. Upstream `main` had no fix as of
+2026-11-29.
+
+**What:**
+
+1. **Traps at opcode fetch.** `traps.c` keeps a 64 KB map of the addresses
+   where a trap is installed. After each opcode fetch the main CPU cores
+   (6510core: x64, x128, xpet, xplus4, xcbm2; 6510dtvcore: x64sc, xvic,
+   x64dtv) look the address up. When a trap is there, ROM is banked in
+   (`ROM_TRAP_ALLOWED`), the trap ROM holds the trap opcode, and the two
+   bytes the CPU fetched are the ones the trap replaces, the CPU gets the
+   trap opcode. That last test keeps x128's C128 kernal traps from firing in
+   the C64 kernal at the same address. Data reads still see the clean ROM,
+   as before, so a program copying the kernal gets no trap bytes. Drive CPUs
+   are not changed (`traps.h` is included at file scope in the drive CPU
+   files, because their CPU core is included inside a function). With
+   `USE_MMU_TRANSLATE 1` the old path is used as before. Not done for
+   xscpu64 (65816 core): its traps stay broken.
+2. **Attaching a T64 makes it usable.** T64 only loads through the tape
+   traps, so attaching one (File → Attach tape, the smart attach dialog's
+   Open button, `-1`) turns the kernal traps for that tape unit on and
+   presses PLAY, and a plain LOAD or LOAD"NAME" works at once. Detaching
+   releases PLAY and turns the traps off again if the attach turned them on.
+3. **Opening or dropping a T64:** one file is autostarted as before. With
+   more than one file the image is only attached, and the C64 stays at
+   READY for LOAD"NAME" (or LOAD for the first file). Choosing a file (the
+   smart attach dialog's file list, `image.t64:name` on the command line)
+   still autostarts that file. Files are counted from the T64's directory
+   ("normal" records), not from the header, which is often wrong.
+
+Tested (x64sc and x64 with a 1-file and a 2-file T64): autostart of the
+1-file T64, the 2-file T64 mounted at READY, LOAD (first file), LOAD"SECOND",
+`multi.t64:second`, attach only plus LOAD. x128 in C64 and C128 mode
+autostarts a T64. Disk traps: LOAD"PROG",8 from a D64 with true drive
+emulation off works again in x64sc (the release before this fix gave ?DEVICE
+NOT PRESENT). T64 LOAD also with the CPU turbo on (x64sc, x64). xvic, xpet,
+xplus4, xcbm2 and x64dtv start to READY with traps on. Disk autostart of a
+PRG (true drive emulation) unchanged.
+
+---
+
+## 17. HardSID USB: HardSID 4U, UPlay and Uno driven directly over USB
+
+Files: `src/lib/libhardsidusb/` (new), `src/sid/hardsidusb.c`,
+`src/hardsidusb.h`, `src/sid/sid.c/.h`, `src/sid/sid-resources.c`,
+`src/sid/sid-cmdline-options.c`, `src/sid/sid-snapshot.c/.h`, `src/sound.c`,
+`src/arch/gtk3/widgets/settings_hardsidusb.c/.h`,
+`src/arch/gtk3/uisettings.c`, `src/arch/sdl/menu_sid.c`, `configure.ac`,
+`doc/vice.texi`
+
+**Why:** VICE's HardSID support goes through the vendor's `hardsid.dll`, which
+works only on Windows with the vendor driver. This engine talks to the unit's
+USB protocol itself, on Windows, Linux and macOS.
+
+**What:** merged from Max Vilkki's branch
+([gitlab.com/dahliazone/c64/vice-hardsid-usb](https://gitlab.com/dahliazone/c64/vice-hardsid-usb),
+`hardsid-usb` at 8e6dde6240, 2026-11-24), without its development notes,
+upstream patch write-ups and build scripts:
+
+- **SID engine 9, "HardSID USB"** (`-sidenginemodel 2304` for a 6581, `2305`
+  for an 8580). Up to four SIDs on the unit's sockets. Which chip sits in
+  which socket (`-hsusbchip1` ... `-hsusbchip4`), favourite sockets per model
+  (`-hsusbprefer6581`, `-hsusbprefer8580`), cycle exact or low latency
+  timing, latency 10-200 ms, pitch corrected to the emulated machine's clock
+  or raw, and the unit's clock error in ppm.
+- The unit is silenced on pause, in menus, the monitor and warp, and the
+  status bar says when it can't be played. Snapshots keep the SID registers.
+- **GTK3:** a HardSID USB settings page of its own (in the audio settings, next to SID; the clock correction in ppm added by this fork) with the
+  unit's status. **SDL:** the same settings in the SID menu.
+- Its own library, `libhardsidusb`: libusb on Windows and Linux (on Windows
+  with the WinUSB driver, bound once with [Zadig](https://zadig.akeo.ie)),
+  IOKit on macOS. Unit tests and the `hsusb-probe` tool are in its `tests/`
+  and `tools/`.
+- **Fork fix:** `SetProcessInformation` is looked up at run time. MinGW
+  declares it only for Windows 8 and later, so the Windows build failed, and
+  Windows 7 doesn't have it.
+
+**Build:** on by default when libusb-1.0 (or IOKit) is found;
+`--enable-hardsidusb` makes configure stop if it isn't, `--disable-hardsidusb`
+leaves it out. MSYS2: `pacman -S mingw-w64-x86_64-libusb`. From
+v3.10-gsync-9 the Windows release has it, and with libusb it also has
+USBSID-Pico support; `libusb-1.0.dll` is in the zip.
+
+**Using a unit on Windows:** uninstall the vendor driver in Device Manager,
+bind **WinUSB** to "HardSID 4U" (USB ID 6581:8580) with Zadig, replug, then
+choose the "HardSID USB" engine. Programs that use `hardsid.dll` won't see
+the unit after that (Zadig can put the vendor driver back).
+
+Tested: the merged tree builds (MinGW64, the release options), x64sc lists the
+engine and its options, and the CPU/Lorenz tests give the same results as
+before the merge. Not tested with a unit yet.
+
+## 18. Monitor: screen editor, C64 font, PETSCII or screen code text
+
+Files: `src/monitor/mon_memory.c`, `src/monitor/mon_memory.h`,
+`src/monitor/monitor.c`, `src/monitor/mon_lex.l`, `src/monitor/mon_parse.y`,
+`src/monitor/mon_command.c`, `src/arch/gtk3/uimon.c`,
+`src/arch/gtk3/widgets/settings_monitor.c`,
+`src/arch/gtk3/widgets/base/unicodehelpers.c`
+
+**Why:** to edit memory on screen like on a real C64: list it with `m`, move
+the cursor up to a line, type over the bytes and press Return.
+
+**What:**
+- `m` lines can be sent back as input. They already start with `>` (enter
+  data), but the text column after the bytes was parsed too. A hex dump line
+  (`>C:0400  20 20 ...   text`) is now cut at the first run of three or more
+  spaces after its bytes. Only lines of exactly that form are changed, so
+  strings, decimal bytes and normal `>` lines are not; a hand-typed `>` line
+  with a three-space gap loses what follows the gap. This also makes copying
+  and pasting `m` lines work over telnet.
+- Screen editor in the GTK3 monitor window, C64 style: Up leaves the prompt and
+  the arrow keys move the cursor over the visible screen; typing overwrites,
+  Backspace rubs out, Delete moves the rest of the row left; Return sends the
+  line under the cursor (a monitor prompt at its start is dropped) and the
+  cursor goes back to the prompt; Down onto the prompt row returns to it.
+  Command history is on Page Up / Page Down (and Ctrl+P / Ctrl+N), since the
+  arrow keys move the cursor now. The cursor position linenoise expects is kept
+  with the terminal's saved cursor and restored before any monitor output.
+- Text column of memory dumps: PETSCII (as before) or screen codes, resource
+  `MonitorTextColumn` (`-montextcolumn 0|1`), monitor command
+  `textmode [petscii|screen]`, and "Memory dump text" on Settings > Monitor.
+- "C64 font" button on Settings > Monitor: sets the monitor font to Pet Me 64
+  (comes with VICE), which shows the real C64 characters, graphics and reversed
+  ones included.
+- Fix: the Pet Me (PET font) upper case screen code output used the Pet Me 64
+  code points.
+
+Tested: the `>` cut and `textmode` through the remote monitor of a headless
+x64sc (`vice/out/fitwork/montest/montest.py`, 14 checks); the bundled Pet Me
+64 has a glyph for every code point the monitor uses. The screen editor in the
+window is not tested yet. The telnet (PuTTY) screen editor is not done.

@@ -80,6 +80,8 @@ void c64turbo_register_store(unsigned int addr, uint8_t value);
 /* After each I/O access: an IEC port access slows down for a while */
 void c64turbo_iec_access(unsigned int addr);
 
+void c64turbo_get_state(int *engaged, int *mhz);
+
 struct snapshot_s;
 int c64turbo_snapshot_write_module(struct snapshot_s *s);
 int c64turbo_snapshot_read_module(struct snapshot_s *s);

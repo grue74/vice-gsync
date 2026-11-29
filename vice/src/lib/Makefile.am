@@ -4,6 +4,10 @@ if HAVE_USBSID
 SUBDIRS += libusbsiddrv
 endif
 
+if HAVE_HARDSIDUSB
+SUBDIRS += libhardsidusb
+endif
+
 if HAVE_RESIDFP
 SUBDIRS += libresidfp
 endif
@@ -29,6 +33,12 @@ libzmbv:
 if HAVE_USBSID
 libusbsiddrv:
 	(cd libusbsiddrv; $(MAKE))
+endif
+
+.PHONY: libhardsidusb
+if HAVE_HARDSIDUSB
+libhardsidusb:
+	(cd libhardsidusb; $(MAKE))
 endif
 
 .PHONY: libresidfp

@@ -1951,6 +1951,15 @@ static const uint8_t fetch_tab[] = {
         {
             static uint8_t lastop;
             FETCH_OPCODE(opcode);
+#if !USE_MMU_TRANSLATE && !defined(DRIVE_CPU)
+            /* kernal traps: fetch the trap opcode where one is installed
+               and ROM is banked in (see traps.h) */
+            if (traps_fetch_map[reg_pc & 0xffff]
+                    && ROM_TRAP_ALLOWED()
+                    && traps_fetch_is_trap(reg_pc & 0xffff, (uint8_t)p0, (uint8_t)p1)) {
+                SET_OPCODE(TRAP_OPCODE | ((uint32_t)p2 << 8));
+            }
+#endif
             if (!CPU_IS_JAMMED) {
                 /* remember current opcode */
                 lastop = p0;
