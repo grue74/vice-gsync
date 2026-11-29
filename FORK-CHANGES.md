@@ -875,3 +875,56 @@ emulation off works again in x64sc (the release before this fix gave ?DEVICE
 NOT PRESENT). T64 LOAD also with the CPU turbo on (x64sc, x64). xvic, xpet,
 xplus4, xcbm2 and x64dtv start to READY with traps on. Disk autostart of a
 PRG (true drive emulation) unchanged.
+
+---
+
+## 17. HardSID USB: HardSID 4U, UPlay and Uno driven directly over USB
+
+Files: `src/lib/libhardsidusb/` (new), `src/sid/hardsidusb.c`,
+`src/hardsidusb.h`, `src/sid/sid.c/.h`, `src/sid/sid-resources.c`,
+`src/sid/sid-cmdline-options.c`, `src/sid/sid-snapshot.c/.h`, `src/sound.c`,
+`src/arch/gtk3/widgets/settings_hardsidusb.c/.h`,
+`src/arch/gtk3/uisettings.c`, `src/arch/sdl/menu_sid.c`, `configure.ac`,
+`doc/vice.texi`
+
+**Why:** VICE's HardSID support goes through the vendor's `hardsid.dll`, which
+works only on Windows with the vendor driver. This engine talks to the unit's
+USB protocol itself, on Windows, Linux and macOS.
+
+**What:** merged from Max Vilkki's branch
+([gitlab.com/dahliazone/c64/vice-hardsid-usb](https://gitlab.com/dahliazone/c64/vice-hardsid-usb),
+`hardsid-usb` at 8e6dde6240, 2026-11-24), without its development notes,
+upstream patch write-ups and build scripts:
+
+- **SID engine 9, "HardSID USB"** (`-sidenginemodel 2304` for a 6581, `2305`
+  for an 8580). Up to four SIDs on the unit's sockets. Which chip sits in
+  which socket (`-hsusbchip1` ... `-hsusbchip4`), favourite sockets per model
+  (`-hsusbprefer6581`, `-hsusbprefer8580`), cycle exact or low latency
+  timing, latency 10-200 ms, pitch corrected to the emulated machine's clock
+  or raw, and the unit's clock error in ppm.
+- The unit is silenced on pause, in menus, the monitor and warp, and the
+  status bar says when it can't be played. Snapshots keep the SID registers.
+- **GTK3:** a HardSID USB settings page of its own (in the audio settings, next to SID) with the
+  unit's status. **SDL:** the same settings in the SID menu.
+- Its own library, `libhardsidusb`: libusb on Windows and Linux (on Windows
+  with the WinUSB driver, bound once with [Zadig](https://zadig.akeo.ie)),
+  IOKit on macOS. Unit tests and the `hsusb-probe` tool are in its `tests/`
+  and `tools/`.
+- **Fork fix:** `SetProcessInformation` is looked up at run time. MinGW
+  declares it only for Windows 8 and later, so the Windows build failed, and
+  Windows 7 doesn't have it.
+
+**Build:** on by default when libusb-1.0 (or IOKit) is found;
+`--enable-hardsidusb` makes configure stop if it isn't, `--disable-hardsidusb`
+leaves it out. MSYS2: `pacman -S mingw-w64-x86_64-libusb`. From
+v3.10-gsync-9 the Windows release has it, and with libusb it also has
+USBSID-Pico support; `libusb-1.0.dll` is in the zip.
+
+**Using a unit on Windows:** uninstall the vendor driver in Device Manager,
+bind **WinUSB** to "HardSID 4U" (USB ID 6581:8580) with Zadig, replug, then
+choose the "HardSID USB" engine. Programs that use `hardsid.dll` won't see
+the unit after that (Zadig can put the vendor driver back).
+
+Tested: the merged tree builds (MinGW64, the release options), x64sc lists the
+engine and its options, and the CPU/Lorenz tests give the same results as
+before the merge. Not tested with a unit yet.

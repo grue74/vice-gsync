@@ -67,6 +67,7 @@ Features:
 - Larger settings dialog; pages that don't fit scroll.
 - CMake / Visual Studio (MSVC + vcpkg) build.
 - Remote monitor works with telnet clients such as PuTTY.
+- HardSID USB: HardSID 4U / UPlay / Uno played directly over USB, no vendor driver (by Max Vilkki).
 
 ### GPU CRT shader
 
