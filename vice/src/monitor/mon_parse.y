@@ -147,7 +147,7 @@ void set_yydebug(int val);
 %token CMD_HELP CMD_WATCH CMD_DISK CMD_QUIT CMD_CHDIR CMD_BANK
 %token CMD_LOAD_LABELS CMD_SAVE_LABELS CMD_ADD_LABEL CMD_DEL_LABEL CMD_SHOW_LABELS CMD_CLEAR_LABELS
 %token CMD_RECORD CMD_MON_STOP CMD_PLAYBACK CMD_CHAR_DISPLAY CMD_SPRITE_DISPLAY
-%token CMD_TEXT_DISPLAY CMD_SCREENCODE_DISPLAY CMD_ENTER_DATA CMD_ENTER_BIN_DATA CMD_KEYBUF
+%token CMD_TEXT_DISPLAY CMD_SCREENCODE_DISPLAY CMD_TEXT_MODE CMD_ENTER_DATA CMD_ENTER_BIN_DATA CMD_KEYBUF
 %token CMD_BLOAD CMD_BSAVE CMD_SCREEN CMD_UNTIL CMD_CPU CMD_YYDEBUG
 %token CMD_BACKTRACE CMD_SCREENSHOT CMD_PWD CMD_DIR CMD_MKDIR CMD_RMDIR
 %token CMD_RESOURCE_GET CMD_RESOURCE_SET CMD_LOAD_RESOURCES CMD_SAVE_RESOURCES
@@ -565,6 +565,8 @@ monitor_misc_rules: CMD_DISK rest_of_line end_cmd
                     { mon_backtrace(); }
                   | CMD_DIR opt_rest_of_line end_cmd
                      { mon_show_dir($2); }
+                  | CMD_TEXT_MODE opt_rest_of_line end_cmd
+                     { mon_memory_text_column($2); lib_free($2); }
                   | CMD_PWD end_cmd
                      { mon_show_pwd(); }
                   | CMD_MKDIR rest_of_line_or_quoted end_cmd
