@@ -615,13 +615,26 @@ void hsusb_fine_timer_begin(void)
     static volatile LONG throttling_done = 0;
 
     if (InterlockedExchange(&throttling_done, 1) == 0) {
-        PROCESS_POWER_THROTTLING_STATE state;
+        /* Looked up at run time: MinGW declares SetProcessInformation only
+         * for _WIN32_WINNT >= 0x0602 (its default is 0x0601), and Windows 7
+         * doesn't have it at all, so a direct call wouldn't even load there. */
+        typedef BOOL (WINAPI *set_process_information_t)(HANDLE, PROCESS_INFORMATION_CLASS, LPVOID, DWORD);
+        HMODULE kernel32 = GetModuleHandleA("kernel32.dll");
+        set_process_information_t set_process_information = NULL;
 
-        memset(&state, 0, sizeof state);
-        state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
-        state.ControlMask = PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
-        state.StateMask = 0;    /* never ignored */
-        SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof state);
+        if (kernel32 != NULL) {
+            set_process_information = (set_process_information_t)(void (*)(void))
+                GetProcAddress(kernel32, "SetProcessInformation");
+        }
+        if (set_process_information != NULL) {
+            PROCESS_POWER_THROTTLING_STATE state;
+
+            memset(&state, 0, sizeof state);
+            state.Version = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+            state.ControlMask = PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION;
+            state.StateMask = 0;    /* never ignored */
+            set_process_information(GetCurrentProcess(), ProcessPowerThrottling, &state, sizeof state);
+        }
     }
 #endif
     InterlockedIncrement(&fine_timer_count);
