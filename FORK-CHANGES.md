@@ -86,7 +86,10 @@ snapshot), `src/c64/c64cpusc.c` + `src/mainc64cpu.c` (x64sc CPU core),
 `src/c64/c64cpu.c` (x64 CPU core), `src/dma.c/.h`, `src/c64/c64.c`,
 `src/c64/c64-snapshot.c`, `src/c64/Makefile.am`,
 `src/arch/gtk3/uisettings.c`, `src/arch/gtk3/widgets/settings_cputurbo.c/.h`,
-`src/arch/gtk3/widgets/Makefile.am`
+`src/arch/gtk3/widgets/Makefile.am`, status bar: `src/arch/gtk3/uistatusbar.c/.h`,
+`src/arch/gtk3/widgets/statusbarspeedwidget.c`,
+`src/arch/gtk3/widgets/statusbarledwidget.c/.h`, `src/arch/gtk3/c64ui.c`,
+`src/arch/gtk3/c64scui.c`
 
 **Why:** to run software with only the CPU faster, as the Ultimate 64 does,
 while staying as compatible as possible. Warp mode speeds up the whole
@@ -139,6 +142,20 @@ SDL menu). Resources and options:
 | `TurboBadlines`    | `-turbobadlines` / `+turbobadlines`      | keep badline timing (default on)                   |
 | `TurboIECSlowdown` | `-turboiecslowdown` / `+turboiecslowdown`| 1 MHz after IEC access (default on)                |
 
+**Status bar** (x64 and x64sc): a **Turbo** tick box next to "CRT" switches
+the turbo on and off. Off sets `TurboMode` to 0; on brings back the mode used
+before (manual if there was none in this session). A **turbo:** LED next to
+"warp:" is lit while the CPU actually runs faster than 1 MHz. It goes dark
+during IEC transfers (IEC slowdown), when a program sets 1 MHz through the
+registers, and in enable-bit mode until a program sets `$D030` bit 0; its
+tooltip shows the speed or the reason. Clicking the LED opens Settings >
+Machine > CPU turbo (like the drive LEDs' "Configure drives"); the LED
+widget got a click callback for this (`statusbar_led_widget_set_click_callback()`,
+clickable without toggling). Changes made in the settings dialog,
+by a snapshot or from the monitor show up in both. The C64 UI init hands the
+status bar a function (`c64turbo_get_state()`), so the other emulators get
+neither widget.
+
 Note: x64 isn't built by default; configure with `--enable-x64`.
 
 Measured with a BASIC loop that counts iterations for 60 jiffies (the
@@ -163,7 +180,9 @@ the upper bits of `$D030` and of bits 4-6 of `$D031` are guesses.
 ## 3. C64: Ultimate Command Interface (UCI) emulation, for netsid
 
 Files: `src/c64/cart/ultimate_uci.c/.h`, `src/c64/cart/c64carthooks.c`,
-`src/c64/cart/Makefile.am`, `src/cartridge.h`, `src/sound.c`, `src/socket.c`
+`src/c64/cart/Makefile.am`, `src/cartridge.h`, `src/sound.c`, `src/socket.c`,
+settings page: `src/arch/gtk3/widgets/settings_ultimateuci.c/.h`,
+`src/arch/gtk3/uisettings.c`, `src/arch/gtk3/widgets/Makefile.am`
 
 **Why:** to run netsid, and other software that uses the 1541 Ultimate-II /
 Ultimate 64 command interface, in VICE.
@@ -179,6 +198,11 @@ Ultimate 64 command interface, in VICE.
   `UltimateUCIMAC` (default `02:55:43:49:00:01`), `UltimateUCIProduct`
   (default `Ultimate 64 Elite`). Options: `-uci` / `+uci`, `-ucimac`,
   `-uciproduct`, ...
+- **Settings page:** Settings > Cartridges > Ultimate Command Interface
+  (x64, x64sc, x128, xscpu64): the on/off box, product name, MAC and IP
+  address (applied on Enter; an invalid address is refused and the old one
+  comes back), the firmware detail switches and the socket read wait. The
+  options are greyed out while the interface is off.
 - `sound.c`: in warp mode, samples keep going to a file sound device (wav)
   and to the recording device, so a netsid capture made in warp mode is
   complete. Normally VICE drops sound in warp.
@@ -435,7 +459,18 @@ filter settings. VSID's sound recording menu entries were disabled
   have no PSID player.
 - **Build:** MP3 needs LAME. On MSYS2: `pacman -S mingw-w64-x86_64-lame`,
   then configure with `--with-lame --with-static-lame --with-flac
-  --with-vorbis` (static LAME: no extra DLL in the release).
+  --with-vorbis` (`--with-static-lame` links LAME at build time instead of
+  loading it at run time; `libmp3lame-0.dll` is copied into the release).
+- **Release build** (Windows, from v3.10-gsync-7): MSYS2 packages as in
+  upstream's GitHub workflow (`curl`, `giflib`, `mpg123`, `libpcap`, `lame`,
+  `flac`, `libvorbis`, `glew`, `gtk3`, ...), then
+  `configure --enable-gtk3ui --enable-x64 --disable-html-docs --disable-arch
+  --with-lame --with-static-lame --with-flac --with-vorbis --with-libcurl
+  --enable-midi --enable-ethernet --with-gif --with-mpg123 --with-fastsid`.
+  MIDI, ethernet (TFE/RR-Net), web links (libcurl), GIF screenshots, MP3
+  decoding and FastSID were missing up to v3.10-gsync-6. Ethernet loads
+  `wpcap.dll` only when used, so VICE starts without Npcap. Still left out:
+  PortAudio sound input, Catweasel, ParSID, libieee1284, HTML docs.
 
 ---
 

@@ -189,6 +189,7 @@ libwidgets_a_SOURCES = \
 	settings_speed.c \
 	settings_supersnapshotv5.c \
 	settings_tapeport.c \
+	settings_ultimateuci.c \
 	settings_ultimem.c \
 	settings_userport.c \
 	settings_vfli.c \
@@ -372,6 +373,7 @@ EXTRA_DIST = \
 	settings_speed.h \
 	settings_supersnapshotv5.h \
 	settings_tapeport.h \
+	settings_ultimateuci.h \
 	settings_ultimem.h \
 	settings_userport.h \
 	settings_vfli.h \
