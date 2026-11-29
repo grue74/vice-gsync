@@ -253,6 +253,12 @@ static const feature_list_t featurelist[] = {
 #endif
 #endif
 /* (all) */
+    { "HAVE_HARDSIDUSB", "Enable HardSID USB support (4U, UPlay, Uno; no vendor driver)",
+#ifndef HAVE_HARDSIDUSB
+        0 },
+#else
+        1 },
+#endif
     { "HAVE_USBSID", "Enable USBSID support",
 #ifndef HAVE_USBSID
         0 },

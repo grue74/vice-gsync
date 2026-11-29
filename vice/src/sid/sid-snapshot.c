@@ -36,6 +36,7 @@
 #include "fastsid.h"
 #include "hardsid.h"
 #include "usbsid.h"
+#include "hardsidusb.h"
 #include "log.h"
 #include "parsid.h"
 #include "resources.h"
@@ -953,6 +954,40 @@ static int sid_snapshot_read_us_module(snapshot_module_t *m, int sidnr)
 #endif
 
 
+/* SIDHARDSIDUSB 1.4 snapshot module format:
+
+   type  | name                 | description
+   -------------------------------------------
+   ARRAY | registers            | 25 BYTES: the SID's registers $00-$18
+
+   On load the registers are written back to the unit as a new timeline
+   (control registers last), at the snapshot's clock.
+ */
+
+#ifdef HAVE_HARDSIDUSB
+static int sid_snapshot_write_hsusb_module(snapshot_module_t *m, int sidnr)
+{
+    sid_hsusb_snapshot_state_t sid_state;
+
+    hardsidusb_state_read(sidnr, &sid_state);
+    if (SMW_BA(m, sid_state.regs, sizeof sid_state.regs) < 0) {
+        return -1;
+    }
+    return 0;
+}
+
+static int sid_snapshot_read_hsusb_module(snapshot_module_t *m, int sidnr)
+{
+    sid_hsusb_snapshot_state_t sid_state;
+
+    if (SMR_BA(m, sid_state.regs, sizeof sid_state.regs) < 0) {
+        return -1;
+    }
+    hardsidusb_state_write(sidnr, &sid_state);
+    return 0;
+}
+#endif
+
 /* ---------------------------------------------------------------------*/
 
 #define SNAP_MAJOR_EXTENDED 1
@@ -994,6 +1029,11 @@ static char *sid_snapshot_module_name(int sidnr, int sid_engine)
 #ifdef HAVE_USBSID
         case SID_ENGINE_USBSID:
             engine = "USBSID";
+            break;
+#endif
+#ifdef HAVE_HARDSIDUSB
+        case SID_ENGINE_HARDSIDUSB:
+            engine = "HARDSIDUSB";
             break;
 #endif
     }
@@ -1065,6 +1105,13 @@ static int sid_snapshot_write_module_extended(snapshot_t *s, int sidnr)
 #ifdef HAVE_USBSID
         case SID_ENGINE_USBSID:
             if (sid_snapshot_write_us_module(m, sidnr) < 0) {
+                goto fail;
+            }
+            break;
+#endif
+#ifdef HAVE_HARDSIDUSB
+        case SID_ENGINE_HARDSIDUSB:
+            if (sid_snapshot_write_hsusb_module(m, sidnr) < 0) {
                 goto fail;
             }
             break;
@@ -1168,6 +1215,13 @@ static int sid_snapshot_read_module_extended(snapshot_t *s, int sidnr)
 #ifdef HAVE_USBSID
         case SID_ENGINE_USBSID:
             if (sid_snapshot_read_us_module(m, sidnr) < 0) {
+                goto fail;
+            }
+            break;
+#endif
+#ifdef HAVE_HARDSIDUSB
+        case SID_ENGINE_HARDSIDUSB:
+            if (sid_snapshot_read_hsusb_module(m, sidnr) < 0) {
                 goto fail;
             }
             break;

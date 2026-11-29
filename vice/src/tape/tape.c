@@ -43,6 +43,7 @@
 #include "maincpu.h"
 #include "mem.h"
 #include "network.h"
+#include "resources.h"
 #include "t64.h"
 #include "tap.h"
 #include "tape-internal.h"
@@ -78,6 +79,10 @@ static int tape_is_initialized = 0;
 
 /* Tape traps to be installed.  */
 static const trap_t *tape_traps;
+
+/* vice-gsync: set when attaching a T64 turned the unit's traps on, so the
+   detach can turn them off again. */
+static int t64_traps_turned_on[TAPEPORT_MAX_PORTS];
 
 /* Logging goes here.  */
 static log_t tape_log = LOG_DEFAULT;
@@ -489,6 +494,12 @@ int tape_image_detach_internal(unsigned int unit)
         case TAPE_TYPE_T64:
             log_message(tape_log,
                         "Detaching T64 image `%s'.", tape_image_dev[unit - 1]->name);
+            /* release PLAY and undo the traps the attach turned on */
+            datasette_set_tape_sense(unit - 1, 0);
+            if (t64_traps_turned_on[unit - 1]) {
+                t64_traps_turned_on[unit - 1] = 0;
+                resources_set_int_sprintf("TrapDevice%u", 0, unit);
+            }
             break;
         case TAPE_TYPE_TAP:
             log_message(tape_log,
@@ -584,6 +595,21 @@ static int tape_image_attach_internal(unsigned int unit, const char *name)
     switch (tape_image_dev[unit - 1]->type) {
         case TAPE_TYPE_T64:
             log_message(tape_log, "T64 image '%s' attached.", name);
+            /* vice-gsync: T64 only loads through the tape traps, so make it
+               usable right away: turn the traps on for this unit and press
+               PLAY, then a plain LOAD (or LOAD"NAME") works. */
+            {
+                int traps_on = 0;
+
+                if (resources_get_int_sprintf("TrapDevice%u", &traps_on, unit) == 0
+                        && !traps_on) {
+                    if (resources_set_int_sprintf("TrapDevice%u", 1, unit) == 0) {
+                        t64_traps_turned_on[unit - 1] = 1;
+                        log_message(tape_log, "Kernal traps for tape unit #%u turned on for T64.", unit);
+                    }
+                }
+            }
+            datasette_set_tape_sense(unit - 1, 1);
             break;
         case TAPE_TYPE_TAP:
             datasette_set_tape_image(unit - 1, (tap_t *)tape_image_dev[unit - 1]->data);

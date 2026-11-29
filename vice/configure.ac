@@ -98,6 +98,7 @@ VICE_ARG_WITH_LIST(static-lame,             [  --with-static-lame      staticall
 VICE_ARG_WITH_LIST(portaudio,               [  --with-portaudio        use PortAudio for sound input])
 VICE_ARG_ENABLE_LIST(catweasel,             [  --enable-catweasel      enables CatWeasel (PCI/Zorro/Clockport SID card) support])
 VICE_ARG_ENABLE_LIST(hardsid,               [  --disable-hardsid       disables HardSID support])
+VICE_ARG_ENABLE_LIST(hardsidusb,            [  --disable-hardsidusb    disables HardSID USB (4U, UPlay, Uno driven directly over USB) support])
 VICE_ARG_ENABLE_LIST(midi,                  [  --enable-midi           enable MIDI support])
 VICE_ARG_ENABLE_LIST(new8580filter,         [  --disable-new8580filter disable new 8580 filters])
 VICE_ARG_ENABLE_LIST(parsid,                [  --enable-parsid         enables ParSID support])
@@ -462,6 +463,7 @@ HAVE_GIF_SUPPORT="no "
 HAVE_LIBUSB_SUPPORT="no "
 HAVE_USBSID_SUPPORT="no "
 HAVE_HARDSID_SUPPORT="no "
+HAVE_HARDSIDUSB_SUPPORT="no "
 HAVE_HWSCALE_SUPPORT="no "
 HAVE_IOSID_SUPPORT="no "
 HAVE_IPV6_SUPPORT="no "
@@ -807,8 +809,8 @@ if test x"$is_win32" = "xyes" -o x"$is_win32_gtk3" = "xyes"; then
     HAVE_CATWEASELMKIII_SUPPORT="yes"
   fi
 
-  dnl check for usbsid required libraries and headers
-  if test x"$enable_usbsid" != "xno" ; then
+  dnl check for the libusb that USBSID-Pico and HardSID USB need
+  if test x"$enable_usbsid" != "xno" -o x"$enable_hardsidusb" != "xno" ; then
     PKG_PROG_PKG_CONFIG
     WIN32_USBSID_HEADER_PRESENT=yes
     AC_CHECK_HEADERS(libusb-1.0/libusb.h,,[WIN32_USBSID_HEADER_PRESENT=no],)
@@ -3087,6 +3089,56 @@ if test x"$is_unix" = "xyes"; then
 
 fi
 
+dnl HardSID USB: HardSID 4U, UPlay and Uno driven directly over USB, with no
+dnl vendor driver (src/lib/libhardsidusb).
+dnl macOS: IOKit and CoreFoundation; libusb is never used there, because its
+dnl interface claim panics the macOS 26 kernel with these units.
+dnl Linux, BSD, Windows: libusb-1.0 (on Windows with WinUSB bound by Zadig),
+dnl and on Windows also cfgmgr32 (finding units libusb can't see).
+dnl The library runs a thread of its own, so -pthread is added where VICE
+dnl doesn't already link it (SDL2 and headless builds).
+HARDSIDUSB_LIBS=""
+hardsidusb_ok=no
+AC_MSG_CHECKING([for HardSID USB support])
+if test x"$enable_hardsidusb" != "xno"; then
+  if test x"$is_unix_macosx" = "xyes"; then
+    old_LIBS="$LIBS"
+    LIBS="$LIBS -framework IOKit -framework CoreFoundation"
+    AC_LINK_IFELSE([AC_LANG_PROGRAM([[#include <IOKit/IOKitLib.h>
+#include <IOKit/usb/IOUSBLib.h>]],
+                                    [[CFMutableDictionaryRef d = IOServiceMatching(kIOUSBDeviceClassName); CFRelease(d);]])],
+                   [hardsidusb_ok=yes
+                    HARDSIDUSB_LIBS="-framework IOKit -framework CoreFoundation"],
+                   [])
+    LIBS="$old_LIBS"
+    if test x"$hardsidusb_ok" = "xyes"; then
+      AC_MSG_RESULT([yes (IOKit)])
+    else
+      AC_MSG_RESULT([no (IOKit USB not found)])
+    fi
+  elif test x"$HAVE_LIBUSB_SUPPORT" = "xyes"; then
+    hardsidusb_ok=yes
+    if test x"$is_win32" = "xyes" -o x"$is_win32_gtk3" = "xyes"; then
+      HARDSIDUSB_LIBS="-lcfgmgr32 -lwinmm"
+    else
+      HARDSIDUSB_LIBS="-pthread"
+    fi
+    AC_MSG_RESULT([yes (libusb)])
+  else
+    AC_MSG_RESULT([no (libusb-1.0 not found)])
+  fi
+  if test x"$hardsidusb_ok" = "xyes"; then
+    AC_DEFINE(HAVE_HARDSIDUSB,,[Support for HardSID USB (4U, UPlay, Uno) driven directly over USB.])
+    HAVE_HARDSIDUSB_SUPPORT="yes"
+  elif test x"$enable_hardsidusb" = "xyes"; then
+    AC_MSG_ERROR([HardSID USB support was asked for, but neither IOKit (macOS) nor libusb-1.0 was found])
+  fi
+else
+  AC_MSG_RESULT([no (disabled)])
+fi
+AM_CONDITIONAL(HAVE_HARDSIDUSB, test x"$hardsidusb_ok" = "xyes")
+AC_SUBST(HARDSIDUSB_LIBS)
+
 AC_TYPE_SIGNAL
 AC_FUNC_VFORK
 AC_CHECK_TYPES(u_short)
@@ -3635,6 +3687,7 @@ AC_OUTPUT([Makefile
            src/lib/p64/Makefile
            src/lib/linenoise-ng/Makefile
            src/lib/libusbsiddrv/Makefile
+           src/lib/libhardsidusb/Makefile
            src/lib/libzmbv/Makefile
            src/lib/md5/Makefile
            src/monitor/Makefile
@@ -3795,6 +3848,7 @@ fi
 if test x"$real_arch" = "xUnix" -o x"$real_arch" = "xOSX" -o x"$real_arch" = "xWin32"; then
     echo "MIDI support                 : $HAVE_MIDI_SUPPORT (--enable/disable-midi)"
     echo "USBSID-Pico support          : $HAVE_USBSID_SUPPORT"
+    echo "HardSID USB support          : $HAVE_HARDSIDUSB_SUPPORT"
 fi
 
 if test x"$real_arch" != "xOSX" -a x"$real_arch" != "xBeOS"; then

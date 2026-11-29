@@ -36,6 +36,7 @@
 #include "types.h"
 #include "archdep.h"
 #include "soundmovie.h"
+#include "vsync.h"
 
 static soundmovie_buffer_t *buffer = NULL;
 static soundmovie_funcs_t  *funcs = NULL;
@@ -58,7 +59,12 @@ int soundmovie_stop(void)
 static int soundmovie_init(const char *param, int *speed, int *fragsize, int *fragnr, int *channels)
 {
     if ((funcs != NULL) && (funcs->init != NULL)) {
-        return funcs->init(*speed, *channels, &buffer);
+        /* The movie gets the samples per emulated second, not the sound
+           card's rate: they differ when the speed is not 100 % (a 50 fps
+           target is 99.75 % on PAL, the audio would drift 150 ms a minute).
+           *speed itself must stay: sound.c checks it. */
+        int movie_rate = (int)(sound_get_emulated_sample_rate() + 0.5);
+        return funcs->init(movie_rate, *channels, &buffer);
     }
 
     return -1;
@@ -75,6 +81,13 @@ static int soundmovie_write(int16_t *pbuf, size_t nr)
         return 0;
     }
     if ((buffer == NULL) || (buffer->size == 0)) {
+        return 0;
+    }
+
+    /* Video recording skips the frames while warp is on (screenshot.c), so
+       skip the sound too: otherwise every bit of warp (autostart, loading)
+       moves the audio ahead of the picture for the rest of the recording. */
+    if (vsync_get_warp_mode()) {
         return 0;
     }
 

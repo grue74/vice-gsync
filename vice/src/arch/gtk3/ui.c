@@ -1834,6 +1834,82 @@ void ui_set_window_geometries(void)
 }
 
 
+#ifdef WINDOWS_COMPILE
+/** \brief  Keep the fonts of the GUI in Pango's cache (Windows)
+ *
+ * Pango on Windows builds a font set from the font and its fallback fonts
+ * (the FontLink/SystemLink list: Segoe UI and Courier New link to a dozen
+ * large CJK fonts). Fonts nobody refers to any more are dropped, and making
+ * a font again opens its file (DirectWrite font face). So every label text
+ * change (the status bar's speed display) and every settings page reopened
+ * those files, about 20 times a second while running and seconds per page.
+ *
+ * Loading the font sets once through a window's own Pango context (same
+ * resolution and font options as the widgets) and keeping them makes Pango
+ * find the fonts in its cache. Covers the UI font and monospace, normal and
+ * bold, at the sizes in use (100/90/80 %, <small>, <big>).
+ *
+ * \param[in]   data    primary window
+ *
+ * \return  G_SOURCE_REMOVE
+ */
+static gboolean keep_fonts_cached(gpointer data)
+{
+    static const double scales[] = {
+        1.0, 0.9, 0.8, PANGO_SCALE_SMALL, PANGO_SCALE_LARGE
+    };
+    static const char *families[] = { NULL, "monospace" };
+    static GPtrArray *fontsets = NULL;
+    GtkWidget *window = data;
+    PangoContext *context;
+    PangoFontDescription *base = NULL;
+    size_t f;
+    size_t s;
+    int w;
+
+    if (fontsets != NULL || !GTK_IS_WIDGET(window)) {
+        return G_SOURCE_REMOVE;
+    }
+    fontsets = g_ptr_array_new_with_free_func(g_object_unref);
+    context = gtk_widget_get_pango_context(window);
+    gtk_style_context_get(gtk_widget_get_style_context(window), GTK_STATE_FLAG_NORMAL,
+                          "font", &base, NULL);
+    if (base == NULL) {
+        return G_SOURCE_REMOVE;
+    }
+    for (f = 0; f < G_N_ELEMENTS(families); f++) {
+        for (w = 0; w < 2; w++) {
+            for (s = 0; s < G_N_ELEMENTS(scales); s++) {
+                PangoFontDescription *desc = pango_font_description_copy(base);
+                PangoFontset *fontset;
+
+                if (families[f] != NULL) {
+                    pango_font_description_set_family(desc, families[f]);
+                }
+                pango_font_description_set_weight(desc, w ? PANGO_WEIGHT_BOLD : PANGO_WEIGHT_NORMAL);
+                if (pango_font_description_get_size_is_absolute(base)) {
+                    pango_font_description_set_absolute_size(desc,
+                            pango_font_description_get_size(base) * scales[s]);
+                } else {
+                    pango_font_description_set_size(desc,
+                            (gint)(pango_font_description_get_size(base) * scales[s]));
+                }
+                fontset = pango_context_load_fontset(context, desc,
+                                                     pango_context_get_language(context));
+                if (fontset != NULL) {
+                    /* the reference keeps the fonts in the cache until exit */
+                    g_ptr_array_add(fontsets, fontset);
+                }
+                pango_font_description_free(desc);
+            }
+        }
+    }
+    pango_font_description_free(base);
+    return G_SOURCE_REMOVE;
+}
+#endif
+
+
 /** \brief  Create a toplevel window to represent a video canvas
  *
  * This function takes a video canvas structure and builds the widgets
@@ -2000,6 +2076,12 @@ void ui_create_main_window(video_canvas_t *canvas)
     ui_resources.window_widget[target_window] = new_window;
 
     canvas->window_index = target_window;
+
+#ifdef WINDOWS_COMPILE
+    if (target_window == PRIMARY_WINDOW) {
+        g_idle_add(keep_fonts_cached, new_window);
+    }
+#endif
 
     /* gtk_window_set_title(GTK_WINDOW(new_window), canvas->viewport->title); */
 

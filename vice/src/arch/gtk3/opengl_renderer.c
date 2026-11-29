@@ -39,6 +39,7 @@
 #endif
 
 #include "archdep.h"
+#include "crt_shader_params.h"
 #include "lib.h"
 #include "log.h"
 #include "machine.h"
@@ -213,6 +214,15 @@ static void on_widget_realized(GtkWidget *widget, gpointer data)
 
     glGenTextures(1, &context->current_frame_texture);
     glGenTextures(1, &context->previous_frame_texture);
+
+    /* GPU CRT shader objects belong to the GL context: created when first used */
+    context->crt_program_afterglow = 0;
+    context->crt_program_screen = 0;
+    context->crt_program_glow = 0;
+    context->crt_fbo = 0;
+    context->crt_history_width = 0;
+    context->crt_history_height = 0;
+    context->crt_failed = false;
 
     vice_opengl_renderer_clear_current(context);
 
@@ -559,6 +569,553 @@ static void update_frame_textures(context_t *context, backbuffer_t *backbuffer)
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+/*
+ * GPU CRT shader (<CHIP>Filter = VIDEO_FILTER_GPU)
+ *
+ * The same two passes as in the DirectX renderer (directx_renderer_impl.cc,
+ * keep them in step): VICE's own PAL/NTSC colour at 1x1 goes into an
+ * afterglow pass at the emulated size (once per emulated frame, linear
+ * light), then the screen pass adds curvature, rounded corners and
+ * scanlines drawn as beams whose width grows with brightness.
+ *
+ * The technique follows the well known CRT shaders (crt-geom by cgwg,
+ * Themaister and DOLLS; MAME's HLSL by Ryan Holtz and ImJezze); this is an
+ * independent, simplified implementation. The sources are built in, so a
+ * missing data file can't stop VICE from starting; if they fail to compile,
+ * the normal renderer is used.
+ */
+
+/** \brief fullscreen triangle, no vertex data needed */
+static const char crt_vertex_source[] =
+    "#version 150\n"
+    "void main()\n"
+    "{\n"
+    "    vec2 uv = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);\n"
+    "    gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);\n"
+    "}\n";
+
+/** \brief afterglow pass, drawn at the emulated frame size */
+static const char crt_afterglow_source[] =
+    "#version 150\n"
+    "uniform sampler2D frame0;\n"     /* latest field / frame */
+    "uniform sampler2D frame1;\n"     /* previous field */
+    "uniform sampler2D history;\n"    /* previous afterglow result */
+    "uniform vec3 decay;\n"
+    "uniform float gamma;\n"
+    "uniform float interlaced;\n"
+    "uniform float mono;\n"
+    "out vec4 output_color;\n"
+    "void main()\n"
+    "{\n"
+    "    ivec2 p = ivec2(gl_FragCoord.xy);\n"
+    "    vec4 c = texelFetch(frame0, p, 0);\n"
+    "    vec3 rgb = c.rgb;\n"
+    "    if (interlaced > 0.5) {\n"
+    "        /* lines of the other field have alpha 0 */\n"
+    "        rgb = mix(texelFetch(frame1, p, 0).rgb, c.rgb, c.a);\n"
+    "    }\n"
+    "    if (mono > 0.5) {\n"
+    "        /* monochrome monitor: the luma of the signal (the PAL/NTSC colour\n"
+    "           was made with these weights, so this gives the chip's luma back) */\n"
+    "        rgb = vec3(dot(rgb, vec3(0.299, 0.587, 0.114)));\n"
+    "    }\n"
+    "    vec3 lit = pow(clamp(rgb, 0.0, 1.0), vec3(gamma));\n"
+    "    output_color = vec4(max(lit, texelFetch(history, p, 0).rgb * decay), 1.0);\n"
+    "}\n";
+
+/** \brief halation pass: one direction of a Gaussian blur (sigma 2 % of the
+ *         frame width), drawn at the emulated frame size */
+static const char crt_glow_source[] =
+    "#version 150\n"
+    "uniform sampler2D src;\n"
+    "uniform vec2 frame;\n"
+    "uniform vec2 dir;\n"
+    "out vec4 output_color;\n"
+    "void main()\n"
+    "{\n"
+    "    vec2 p = floor(gl_FragCoord.xy);\n"
+    "    float sigma = frame.x * 0.02;\n"
+    "    vec3 sum = vec3(0.0);\n"
+    "    float wsum = 0.0;\n"
+    "    for (int i = -24; i <= 24; i++) {\n"
+    "        float fi = float(i);\n"
+    "        float w = exp(-0.5 * fi * fi / (sigma * sigma));\n"
+    "        ivec2 q = clamp(ivec2(p + dir * fi), ivec2(0), ivec2(frame) - 1);\n"
+    "        sum += texelFetch(src, q, 0).rgb * w;\n"
+    "        wsum += w;\n"
+    "    }\n"
+    "    output_color = vec4(sum / wsum, 1.0);\n"
+    "}\n";
+
+/** \brief screen pass, drawn at the window size */
+static const char crt_screen_source[] =
+    "#version 150\n"
+    "uniform sampler2D history;\n"
+    "uniform vec4 rect;\n"            /* picture: left, top, right, bottom (pixels from the top left) */
+    "uniform vec4 bg;\n"
+    "uniform vec2 frame;\n"
+    "uniform vec2 flip;\n"
+    "uniform float view_height;\n"
+    "uniform float gamma;\n"
+    "uniform float curvature;\n"
+    "uniform float corner;\n"
+    "uniform float scanlines;\n"
+    "uniform float sharpness;\n"
+    "uniform float beam_dark;\n"
+    "uniform float beam_bright;\n"
+    "uniform float mask_type;\n"
+    "uniform float mask_size;\n"
+    "uniform float mask_dark;\n"
+    "uniform float mask_light;\n"
+    "uniform float mask_spill;\n"
+    "uniform float halation;\n"
+    "uniform float vignette;\n"
+    "uniform float convergence;\n"
+    "uniform vec3 tint;\n"
+    "uniform sampler2D glow;\n"
+    "out vec4 output_color;\n"
+    "\n"
+    "vec3 texel(int x, int y)\n"
+    "{\n"
+    "    return texelFetch(history, clamp(ivec2(x, y), ivec2(0), ivec2(frame) - 1), 0).rgb;\n"
+    "}\n"
+    "\n"
+    "vec3 line_at(float x, int y)\n"
+    "{\n"
+    "    float fx = x - 0.5;\n"
+    "    float x0 = floor(fx);\n"
+    "    float t = clamp((fx - x0 - 0.5) * sharpness + 0.5, 0.0, 1.0);\n"
+    "    return mix(texel(int(x0), y), texel(int(x0) + 1, y), t);\n"
+    "}\n"
+    "\n"
+    "vec3 beam(float d, vec3 c)\n"
+    "{\n"
+    "    vec3 sigma = mix(vec3(beam_dark), vec3(beam_bright), sqrt(c));\n"
+    /* a line never peaks above its own brightness: a too bright line spreads
+       its light into the neighbouring lines instead of clipping */
+    "    sigma = max(sigma, c * 0.3989423);\n"
+    "    return c * exp(-0.5 * (d * d) / (sigma * sigma)) / (sigma * 2.5066283);\n"
+    "}\n"
+    "\n"
+    "/* light of the scanlines at frame position s (texels), linear */\n"
+    "vec3 scan_light(vec2 s)\n"
+    "{\n"
+    "    /* the two lines around this point */\n"
+    "    float fy = s.y - 0.5;\n"
+    "    float y0 = floor(fy);\n"
+    "    float d = fy - y0;\n"
+    "    vec3 l0 = line_at(s.x, int(y0));\n"
+    "    vec3 l1 = line_at(s.x, int(y0) + 1);\n"
+    "\n"
+    "    vec3 flat_lines = mix(l0, l1, clamp((d - 0.5) * sharpness + 0.5, 0.0, 1.0));\n"
+    "    vec3 lines = beam(d, l0) + beam(1.0 - d, l1);\n"
+    "    return mix(flat_lines, lines, scanlines);\n"
+    "}\n"
+    "/* phosphors at window pixel p: 1 for each colour channel with a phosphor\n"
+    "   there, 0 elsewhere (and in the dark rows of slot and dot masks); has to\n"
+    "   match crt_shader_mask_params() */\n"
+    "vec3 phosphor_at(vec2 p)\n"
+    "{\n"
+    "    float n = mask_size;\n"
+    "    float x = p.x;\n"
+    "    float y = p.y;\n"
+    "    float gap = 0.0;\n"
+    "    if (mask_type > 2.5) {\n"
+    "        /* dot mask: rows of triads, every other row shifted half a triad */\n"
+    "        x += mod(floor(y / n), 2.0) * floor(n * 0.5);\n"
+    "        if (n > 2.5 && mod(y, n) > n - 1.5) {\n"
+    "            gap = 1.0;\n"
+    "        }\n"
+    "    } else if (mask_type > 1.5) {\n"
+    "        /* slot mask: stripes broken every n + 1 rows, staggered per triad */\n"
+    "        float h = n + 1.0;\n"
+    "        y += mod(floor(x / n), 2.0) * floor(h * 0.5);\n"
+    "        if (mod(y, h) > h - 1.5) {\n"
+    "            gap = 1.0;\n"
+    "        }\n"
+    "    }\n"
+    "    float k = mod(x, n);\n"
+    "    vec3 m;\n"
+    "    if (n < 2.5) {\n"
+    "        /* 2 pixels: magenta, green */\n"
+    "        m = k < 0.5 ? vec3(1.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0);\n"
+    "    } else {\n"
+    "        /* 3 and 6 pixels: red, green, blue stripes; 4 pixels: RGB + black */\n"
+    "        float i = n > 3.5 && n < 4.5 ? k : floor(k * 3.0 / n);\n"
+    "        m = vec3(step(abs(i), 0.5), step(abs(i - 1.0), 0.5), step(abs(i - 2.0), 0.5));\n"
+    "    }\n"
+    "    return m * (1.0 - gap);\n"
+    "}\n"
+    "\n"
+    "/* the blurred picture at frame position s (texels), bilinear */\n"
+    "vec3 glow_texel(int x, int y)\n"
+    "{\n"
+    "    return texelFetch(glow, clamp(ivec2(x, y), ivec2(0), ivec2(frame) - 1), 0).rgb;\n"
+    "}\n"
+    "\n"
+    "vec3 glow_at(vec2 s)\n"
+    "{\n"
+    "    vec2 f = s - 0.5;\n"
+    "    vec2 i0 = floor(f);\n"
+    "    vec2 t = f - i0;\n"
+    "    int x = int(i0.x);\n"
+    "    int y = int(i0.y);\n"
+    "    vec3 top = mix(glow_texel(x, y), glow_texel(x + 1, y), t.x);\n"
+    "    vec3 bottom = mix(glow_texel(x, y + 1), glow_texel(x + 1, y + 1), t.x);\n"
+    "    return mix(top, bottom, t.y);\n"
+    "}\n"
+    "\n"
+    "void main()\n"
+    "{\n"
+    "    vec2 pos = vec2(gl_FragCoord.x, view_height - gl_FragCoord.y);\n"
+    "    vec2 size = rect.zw - rect.xy;\n"
+    "    vec2 c = (pos - rect.xy) / size * 2.0 - 1.0;\n"
+    "    bool inside = all(lessThanEqual(abs(c), vec2(1.0)));\n"
+    "\n"
+    "    c *= 1.0 + curvature * c.yx * c.yx;\n"
+    "\n"
+    "    float r = corner * min(size.x, size.y) * 0.5;\n"
+    "    vec2 q = (abs(c) - 1.0) * size * 0.5 + r;\n"
+    "    float dist = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - r;\n"
+    "    float mask = clamp(0.5 - dist, 0.0, 1.0);\n"
+    "\n"
+    "    vec2 uv = c * 0.5 + 0.5;\n"
+    "    uv = mix(uv, 1.0 - uv, flip);\n"
+    "    vec2 s = uv * frame;\n"
+    "\n"
+    "    vec3 lit = scan_light(s);\n"
+    "    if (convergence > 0.0) {\n"
+    "        /* misconvergence: the red and blue beams land a little beside the\n"
+    "           green one, more towards the edges */\n"
+    "        float off = convergence * (0.3 + 0.35 * dot(c, c));\n"
+    "        lit.r = scan_light(s + vec2(off, 0.0)).r;\n"
+    "        lit.b = scan_light(s - vec2(off, 0.0)).b;\n"
+    "    }\n"
+    "    /* vignette: the tube is darker towards the edges and corners */\n"
+    "    float vig = 1.0 - vignette * (1.0 - (1.0 - 0.5 * c.x * c.x) * (1.0 - 0.5 * c.y * c.y));\n"
+    "    lit *= vig;\n"
+    "    /* phosphor mask: each pixel shows only its phosphors, brightened so the\n"
+    "       average stays the same; light above 1.0 goes to the dark pixels */\n"
+    "    if (mask_type > 0.5) {\n"
+    "        vec3 ph = phosphor_at(floor(pos));\n"
+    "        vec3 on = lit * mask_light;\n"
+    "        vec3 spill = max(on - 1.0, 0.0) * mask_spill;\n"
+    "        lit = mix(lit * mask_dark + spill, min(on, 1.0), ph);\n"
+    "    }\n"
+    "\n"
+    "    /* halation: light scattered in the tube glass, over the phosphor mask */\n"
+    "    if (halation > 0.0) {\n"
+    "        lit = mix(lit, glow_at(s) * vig, halation);\n"
+    "    }\n"
+    "    /* monochrome monitor: the luma in the colour of its phosphor */\n"
+    "    lit *= tint;\n"
+    "\n"
+    "    vec3 outside = inside ? vec3(0.0) : bg.rgb;\n"
+    "    vec3 rgb = pow(clamp(lit, 0.0, 1.0), vec3(1.0 / gamma));\n"
+    "    output_color = vec4(mix(outside, rgb, mask), 1.0);\n"
+    "}\n";
+
+/** \brief Compile and link one CRT shader program, 0 on failure (logged) */
+static GLuint crt_create_program(const char *fragment_source, const char *name)
+{
+    const char *sources[2] = { crt_vertex_source, fragment_source };
+    GLenum types[2] = { GL_VERTEX_SHADER, GL_FRAGMENT_SHADER };
+    GLuint shaders[2];
+    GLuint program;
+    GLint status = GL_FALSE;
+    char info_log[1024];
+    int i;
+
+    program = glCreateProgram();
+    for (i = 0; i < 2; i++) {
+        shaders[i] = glCreateShader(types[i]);
+        glShaderSource(shaders[i], 1, &sources[i], NULL);
+        glCompileShader(shaders[i]);
+        glGetShaderiv(shaders[i], GL_COMPILE_STATUS, &status);
+        if (status == GL_FALSE) {
+            glGetShaderInfoLog(shaders[i], sizeof(info_log), NULL, info_log);
+            log_error(opengl_log, "GPU CRT shader %s failed to compile:\n%s", name, info_log);
+        }
+        glAttachShader(program, shaders[i]);
+    }
+    if (status != GL_FALSE) {
+        glLinkProgram(program);
+        glGetProgramiv(program, GL_LINK_STATUS, &status);
+        if (status == GL_FALSE) {
+            glGetProgramInfoLog(program, sizeof(info_log), NULL, info_log);
+            log_error(opengl_log, "GPU CRT shader %s failed to link:\n%s", name, info_log);
+        }
+    }
+    for (i = 0; i < 2; i++) {
+        glDetachShader(program, shaders[i]);
+        glDeleteShader(shaders[i]);
+    }
+    if (status == GL_FALSE) {
+        glDeleteProgram(program);
+        return 0;
+    }
+    return program;
+}
+
+/** \brief Create the CRT shader programs and framebuffer (once per GL context) */
+static bool crt_create(context_t *context)
+{
+    if (context->crt_program_screen) {
+        return true;
+    }
+    if (context->crt_failed || context->gl_context_is_legacy) {
+        return false;
+    }
+    context->crt_failed = true; /* until it all worked */
+
+    context->crt_program_afterglow = crt_create_program(crt_afterglow_source, "afterglow");
+    context->crt_program_screen    = crt_create_program(crt_screen_source, "screen");
+    context->crt_program_glow      = crt_create_program(crt_glow_source, "halation");
+    if (!context->crt_program_afterglow || !context->crt_program_screen || !context->crt_program_glow) {
+        if (context->crt_program_afterglow) {
+            glDeleteProgram(context->crt_program_afterglow);
+        }
+        if (context->crt_program_screen) {
+            glDeleteProgram(context->crt_program_screen);
+        }
+        if (context->crt_program_glow) {
+            glDeleteProgram(context->crt_program_glow);
+        }
+        context->crt_program_afterglow = 0;
+        context->crt_program_screen = 0;
+        context->crt_program_glow = 0;
+        return false;
+    }
+    glGenFramebuffers(1, &context->crt_fbo);
+    glGenTextures(2, context->crt_history_texture);
+    glGenTextures(2, context->crt_glow_texture);
+
+    log_message(opengl_log, "GPU CRT shader ready");
+    context->crt_failed = false;
+    return true;
+}
+
+/** \brief Size the afterglow history for the current frame, cleared to black */
+static bool crt_prepare_history(context_t *context)
+{
+    const GLfloat black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
+    GLuint textures[4];
+    int i;
+
+    if (context->current_frame_width == 0 || context->current_frame_height == 0) {
+        return false;
+    }
+    if (context->crt_history_width == context->current_frame_width
+        && context->crt_history_height == context->current_frame_height) {
+        return true;
+    }
+
+    /* afterglow history and halation blur: same size, format and sampling */
+    textures[0] = context->crt_history_texture[0];
+    textures[1] = context->crt_history_texture[1];
+    textures[2] = context->crt_glow_texture[0];
+    textures[3] = context->crt_glow_texture[1];
+    glBindFramebuffer(GL_FRAMEBUFFER, context->crt_fbo);
+    for (i = 0; i < 4; i++) {
+        glBindTexture(GL_TEXTURE_2D, textures[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, context->current_frame_width, context->current_frame_height,
+                     0, GL_RGBA, GL_FLOAT, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_BASE_LEVEL, 0);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                               textures[i], 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+            log_error(opengl_log, "GPU CRT shader: afterglow framebuffer not usable");
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glBindTexture(GL_TEXTURE_2D, 0);
+            context->crt_failed = true;
+            return false;
+        }
+        glClearBufferfv(GL_COLOR, 0, black);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+
+    log_message(opengl_log, "GPU CRT shader, emulated frame %ux%u",
+                context->current_frame_width, context->current_frame_height);
+    context->crt_history_width  = context->current_frame_width;
+    context->crt_history_height = context->current_frame_height;
+    context->crt_history_current = 0;
+    return true;
+}
+
+/** \brief Bind a texture to a texture unit and a sampler uniform */
+static void crt_bind_texture(GLuint program, const char *name, int unit, GLuint texture)
+{
+    glActiveTexture(GL_TEXTURE0 + unit);
+    glBindTexture(GL_TEXTURE_2D, texture);
+    glUniform1i(glGetUniformLocation(program, name), unit);
+}
+
+/** \brief Unbind the textures used by a pass */
+static void crt_unbind_textures(void)
+{
+    int i;
+
+    for (i = 3; i >= 0; i--) {
+        glActiveTexture(GL_TEXTURE0 + i);
+        glBindTexture(GL_TEXTURE_2D, 0);
+    }
+}
+
+/**
+ * \brief Afterglow pass: mix the new emulated frame into the history
+ *
+ * Done once per emulated frame, so the fade speed doesn't depend on the
+ * display refresh rate (presenting a frame twice).
+ */
+static void crt_afterglow_pass(video_canvas_t *canvas, context_t *context)
+{
+    GLuint program = context->crt_program_afterglow;
+    int next = context->crt_history_current ^ 1;
+    double refresh = vsync_get_refresh_frequency();
+    double frame_ms = refresh > 1.0 ? 1000.0 / refresh : 20.0;
+    int afterglow = canvas->videoconfig->crt_shader_afterglow;
+    float decay[3];
+    float tint[3];
+    int mono = crt_shader_monitor_tint(canvas->videoconfig->crt_shader_monitor, tint);
+    GLint viewport[4];
+
+    /* restored afterwards: on macOS the window viewport is only set by the system */
+    glGetIntegerv(GL_VIEWPORT, viewport);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, context->crt_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                           context->crt_history_texture[next], 0);
+    glViewport(0, 0, context->crt_history_width, context->crt_history_height);
+    glDisable(GL_BLEND);
+
+    glUseProgram(program);
+    crt_bind_texture(program, "frame0", 0, context->current_frame_texture);
+    crt_bind_texture(program, "frame1", 1, context->interlaced ? context->previous_frame_texture
+                                                               : context->current_frame_texture);
+    crt_bind_texture(program, "history", 2, context->crt_history_texture[context->crt_history_current]);
+    /* a monochrome tube has one phosphor: all of the light fades alike */
+    crt_shader_afterglow_decay(afterglow, mono ? 0 : canvas->videoconfig->crt_shader_afterglow_colour,
+                               frame_ms, decay);
+    glUniform3f(glGetUniformLocation(program, "decay"), decay[0], decay[1], decay[2]);
+    glUniform1f(glGetUniformLocation(program, "gamma"), 2.2f);
+    glUniform1f(glGetUniformLocation(program, "interlaced"), context->interlaced ? 1.0f : 0.0f);
+    glUniform1f(glGetUniformLocation(program, "mono"), mono ? 1.0f : 0.0f);
+
+    glBindVertexArray(context->vao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    crt_unbind_textures();
+    glUseProgram(0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+
+    context->crt_history_current = next;
+}
+
+/**
+ * \brief Halation passes: blur the afterglow result, horizontally then vertically
+ *
+ * At the emulated frame size, so cheap; done for every render while halation
+ * is on, so a changed setting shows even while paused.
+ */
+static void crt_glow_passes(context_t *context)
+{
+    GLuint program = context->crt_program_glow;
+    GLint viewport[4];
+    int pass;
+
+    /* restored afterwards: on macOS the window viewport is only set by the system */
+    glGetIntegerv(GL_VIEWPORT, viewport);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, context->crt_fbo);
+    glViewport(0, 0, context->crt_history_width, context->crt_history_height);
+    glDisable(GL_BLEND);
+    glUseProgram(program);
+    glUniform2f(glGetUniformLocation(program, "frame"),
+                (float)context->crt_history_width, (float)context->crt_history_height);
+    glBindVertexArray(context->vao);
+
+    for (pass = 0; pass < 2; pass++) {
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                               context->crt_glow_texture[pass], 0);
+        crt_bind_texture(program, "src", 0,
+                         pass == 0 ? context->crt_history_texture[context->crt_history_current]
+                                   : context->crt_glow_texture[0]);
+        glUniform2f(glGetUniformLocation(program, "dir"), pass == 0 ? 1.0f : 0.0f, pass == 0 ? 0.0f : 1.0f);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        crt_unbind_textures();
+    }
+
+    glUseProgram(0);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+}
+
+/** \brief Screen pass: draw the afterglow result with the CRT look (viewport already set) */
+static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float scale_x, float scale_y)
+{
+    GLuint program = context->crt_program_screen;
+    video_render_config_t *config = canvas->videoconfig;
+    float view_w = (float)context->gl_backing_layer_width;
+    float view_h = (float)context->gl_backing_layer_height;
+    float pic_w = view_w * scale_x;
+    float pic_h = view_h * scale_y;
+    float left = (view_w - pic_w) * 0.5f;
+    float top = (view_h - pic_h) * 0.5f;
+    float sharpness = pic_w / (float)context->crt_history_width * 0.5f;
+    float beam_dark;
+    float beam_bright;
+    crt_shader_mask_t mask;
+    float tint[3];
+    /* a monochrome tube has one beam and one phosphor: no mask, no misconvergence */
+    int mono = crt_shader_monitor_tint(config->crt_shader_monitor, tint);
+
+    glUseProgram(program);
+    crt_bind_texture(program, "history", 0, context->crt_history_texture[context->crt_history_current]);
+    crt_bind_texture(program, "glow", 1, context->crt_glow_texture[1]);
+    glUniform4f(glGetUniformLocation(program, "rect"), left, top, left + pic_w, top + pic_h);
+    glUniform4f(glGetUniformLocation(program, "bg"),
+                context->native_view_bg_r, context->native_view_bg_g, context->native_view_bg_b, 1.0f);
+    glUniform2f(glGetUniformLocation(program, "frame"),
+                (float)context->crt_history_width, (float)context->crt_history_height);
+    glUniform2f(glGetUniformLocation(program, "flip"),
+                config->flipx ? 1.0f : 0.0f, config->flipy ? 1.0f : 0.0f);
+    glUniform1f(glGetUniformLocation(program, "view_height"), view_h);
+    glUniform1f(glGetUniformLocation(program, "gamma"), 2.2f);
+    glUniform1f(glGetUniformLocation(program, "curvature"),
+                config->crt_shader_curved ? (float)config->crt_shader_curvature * (0.12f / 100.0f) : 0.0f);
+    glUniform1f(glGetUniformLocation(program, "corner"), (float)config->crt_shader_corner * (0.12f / 100.0f));
+    glUniform1f(glGetUniformLocation(program, "scanlines"), (float)config->crt_shader_scanlines / 100.0f);
+    glUniform1f(glGetUniformLocation(program, "sharpness"), sharpness > 1.0f ? sharpness : 1.0f);
+    crt_shader_beam_sigmas(config->crt_shader_beam_width, config->crt_shader_beam_grow,
+                           &beam_dark, &beam_bright);
+    glUniform1f(glGetUniformLocation(program, "beam_dark"), beam_dark);
+    glUniform1f(glGetUniformLocation(program, "beam_bright"), beam_bright);
+    crt_shader_mask_params(mono ? 0 : config->crt_shader_mask_type, config->crt_shader_mask,
+                           config->crt_shader_mask_size, config->crt_shader_bloom, pic_h, &mask);
+    glUniform1f(glGetUniformLocation(program, "mask_type"), mask.type);
+    glUniform1f(glGetUniformLocation(program, "mask_size"), mask.size);
+    glUniform1f(glGetUniformLocation(program, "mask_dark"), mask.dark);
+    glUniform1f(glGetUniformLocation(program, "mask_light"), mask.light);
+    glUniform1f(glGetUniformLocation(program, "mask_spill"), mask.spill);
+    glUniform1f(glGetUniformLocation(program, "halation"), (float)config->crt_shader_halation * (0.5f / 100.0f));
+    glUniform1f(glGetUniformLocation(program, "vignette"), (float)config->crt_shader_vignette / 100.0f);
+    glUniform1f(glGetUniformLocation(program, "convergence"),
+                mono ? 0.0f : (float)config->crt_shader_convergence / 100.0f);
+    glUniform3f(glGetUniformLocation(program, "tint"), tint[0], tint[1], tint[2]);
+
+    glDisable(GL_BLEND);
+    glBindVertexArray(context->vao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    crt_unbind_textures();
+    glUseProgram(0);
+}
+
 static void legacy_render(video_canvas_t *canvas, float scale_x, float scale_y)
 {
     /* Used when OpenGL 3.2+ is NOT available */
@@ -815,6 +1372,8 @@ static void render(void *job_data, void *pool_data)
     int vsync = 1;
     float scale_x = 1.0f;
     float scale_y = 1.0f;
+    bool new_frame = false;
+    bool gpu_shader;
     double present_at_ms = 0.0;
     bool showing_repeat = false;
     double completed_ms = 0.0;
@@ -900,6 +1459,7 @@ static void render(void *job_data, void *pool_data)
         /* Upload the frame(s) to the GPU and then return it */
         update_frame_textures(context, backbuffer);
         render_queue_return_to_pool(context->render_queue, backbuffer);
+        new_frame = true;
     }
 
     /*
@@ -951,6 +1511,18 @@ static void render(void *job_data, void *pool_data)
 
     CANVAS_UNLOCK();
 
+    /* GPU CRT shader: the afterglow pass once per new emulated frame */
+    gpu_shader = canvas->videoconfig->filter == VIDEO_FILTER_GPU
+                 && !canvas->videoconfig->rotate
+                 && crt_create(context)
+                 && crt_prepare_history(context);
+    if (gpu_shader && new_frame) {
+        crt_afterglow_pass(canvas, context);
+    }
+    if (gpu_shader && canvas->videoconfig->crt_shader_halation > 0) {
+        crt_glow_passes(context);
+    }
+
     vice_opengl_renderer_set_viewport(context);
 
     /* Enable or disable vsync as needed */
@@ -969,7 +1541,9 @@ draw_frame:
     glClear(GL_COLOR_BUFFER_BIT);
 
     /* Invoke the appropriate renderer */
-    if (context->gl_context_is_legacy) {
+    if (gpu_shader) {
+        crt_screen_pass(canvas, context, scale_x, scale_y);
+    } else if (context->gl_context_is_legacy) {
         legacy_render(canvas, scale_x, scale_y);
     } else {
         modern_render(canvas, scale_x, scale_y);

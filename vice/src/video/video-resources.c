@@ -90,8 +90,12 @@ static int set_double_size_enabled(int double_size, void *canvas)
     int old_scaley;
     video_chip_cap_t *video_chip_cap = cv->videoconfig->cap;
     int val = double_size ? 1 : 0;
+    /* the GPU filter needs one texture row per raster line: single size while
+       it is selected, but the setting itself is kept for the other filters */
+    int effective = val && cv->videoconfig->filter != VIDEO_FILTER_GPU;
+    int old_effective = cv->videoconfig->rendermode == video_chip_cap->double_mode.rmode;
 
-    if (val) {
+    if (effective) {
         cap_render = &video_chip_cap->double_mode;
     } else {
         cap_render = &video_chip_cap->single_mode;
@@ -128,7 +132,7 @@ static int set_double_size_enabled(int double_size, void *canvas)
                 canvas->videoconfig->scaley, canvas->videoconfig->rendermode));
 
     cv->videoconfig->color_tables.updated = 0;
-    if ((cv->videoconfig->double_size_enabled != val
+    if ((old_effective != effective
          || old_scalex != cv->videoconfig->scalex
          || old_scaley != cv->videoconfig->scaley)
         && cv->viewport->update_canvas > 0) {
@@ -179,8 +183,8 @@ static resource_int_t resources_chip_scan[] =
 
 /** \brief  Setter for integer resource "${CHIP}Filter"
  *
- * Sets the "render mode" to `VIDEO_FILTER_NONE`, `VIDEO_FILTER_CRT` or
- * `VIDEO_FILTER_SCALE2X`.
+ * Sets the "render mode" to `VIDEO_FILTER_NONE`, `VIDEO_FILTER_CRT`,
+ * `VIDEO_FILTER_SCALE2X` or `VIDEO_FILTER_GPU`.
  *
  * \param[in]   filter  filter to use
  * \param[in]   canvas  video canvas
@@ -201,6 +205,7 @@ static int set_chip_rendermode(int filter, void *canvas)
         case VIDEO_FILTER_NONE:
         case VIDEO_FILTER_CRT:
         case VIDEO_FILTER_SCALE2X:
+        case VIDEO_FILTER_GPU:
             break;
         default:
             return -1;
@@ -227,10 +232,19 @@ static int set_chip_rendermode(int filter, void *canvas)
                 err = 1;
             }
             break;
+        case VIDEO_FILTER_GPU:
+            break;
     }
 
     if (err) {
         cv->videoconfig->filter = old;
+    }
+
+    /* entering or leaving the GPU filter: it forces single size while it is
+       selected, the DoubleSize setting itself is kept */
+    if ((old == VIDEO_FILTER_GPU) != (cv->videoconfig->filter == VIDEO_FILTER_GPU)
+        && cv->videoconfig->cap != NULL && cv->videoconfig->cap->dsize_allowed) {
+        set_double_size_enabled(cv->videoconfig->double_size_enabled, cv);
     }
 
     lib_free(dsize);
@@ -504,6 +518,163 @@ static int set_crt_beam_decay(int val, void *canvas)
     return 0;
 }
 
+/* GPU CRT shader (filter VIDEO_FILTER_GPU): curved screen on/off */
+static int set_crt_shader_curved(int val, void *canvas)
+{
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_curved = val ? 1 : 0;
+    return 0;
+}
+
+/* GPU CRT shader: screen curvature (%) */
+static int set_crt_shader_curvature(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_curvature = val;
+    return 0;
+}
+
+/* GPU CRT shader: rounded corner size (%) */
+static int set_crt_shader_corner(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_corner = val;
+    return 0;
+}
+
+/* GPU CRT shader: scanline strength (%) */
+static int set_crt_shader_scanlines(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_scanlines = val;
+    return 0;
+}
+
+/* GPU CRT shader: scanline beam thickness (%) */
+static int set_crt_shader_beam_width(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_beam_width = val;
+    return 0;
+}
+
+/* GPU CRT shader: how much bright scanlines widen (%) */
+static int set_crt_shader_beam_grow(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_beam_grow = val;
+    return 0;
+}
+
+/* GPU CRT shader: phosphor mask type (0 = off, 1 = grille, 2 = slot, 3 = dots) */
+static int set_crt_shader_mask_type(int val, void *canvas)
+{
+    if (val < 0 || val > 3) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_mask_type = val;
+    return 0;
+}
+
+/* GPU CRT shader: phosphor mask strength (%) */
+static int set_crt_shader_mask(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_mask = val;
+    return 0;
+}
+
+/* GPU CRT shader: phosphor triad size in pixels (0 = auto) */
+static int set_crt_shader_mask_size(int val, void *canvas)
+{
+    if (val != 0 && val != 2 && val != 3 && val != 4 && val != 6) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_mask_size = val;
+    return 0;
+}
+
+/* GPU CRT shader: share of the light clipped by the mask spread out (%) */
+static int set_crt_shader_bloom(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_bloom = val;
+    return 0;
+}
+
+/* GPU CRT shader: halation, light scattered by the glass (%) */
+static int set_crt_shader_halation(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_halation = val;
+    return 0;
+}
+
+/* GPU CRT shader: vignette, darker edges and corners (%) */
+static int set_crt_shader_vignette(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_vignette = val;
+    return 0;
+}
+
+/* GPU CRT shader: per-colour afterglow, blue fades first (%) */
+static int set_crt_shader_afterglow_colour(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_afterglow_colour = val;
+    return 0;
+}
+
+/* GPU CRT shader: red/blue beam misconvergence (%) */
+static int set_crt_shader_convergence(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_convergence = val;
+    return 0;
+}
+
+/* GPU CRT shader: monitor type (0 = colour, 1 = black & white, 2 = green, 3 = amber) */
+static int set_crt_shader_monitor(int val, void *canvas)
+{
+    if (val < 0 || val > 3) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_monitor = val;
+    return 0;
+}
+
+/* GPU CRT shader: phosphor afterglow fade time constant (ms, 0 = off) */
+static int set_crt_shader_afterglow(int val, void *canvas)
+{
+    if (val < 0 || val > 100) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->crt_shader_afterglow = val;
+    return 0;
+}
+
 static const char * const vname_chip_gloptions_int[] = {
     "AspectMode",
     "GLFilter",
@@ -514,6 +685,22 @@ static const char * const vname_chip_gloptions_int[] = {
     "CRTBeamSim",
     "CRTBeamPersistence",
     "CRTBeamDecay",
+    "CRTShaderCurvature",
+    "CRTShaderCorner",
+    "CRTShaderScanlines",
+    "CRTShaderAfterglow",
+    "CRTShaderCurved",
+    "CRTShaderBeamWidth",
+    "CRTShaderBeamGrow",
+    "CRTShaderMaskType",
+    "CRTShaderMask",
+    "CRTShaderMaskSize",
+    "CRTShaderBloom",
+    "CRTShaderHalation",
+    "CRTShaderVignette",
+    "CRTShaderAfterglowColour",
+    "CRTShaderConvergence",
+    "CRTShaderMonitor",
     NULL };
 
 /** \brief  Resource registration template for "${CHIP}AspectMode"
@@ -529,6 +716,22 @@ static resource_int_t resources_chip_gloptions_int[] =
     { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_beam_sim, NULL },
     { NULL, 50                    , RES_EVENT_NO, NULL, NULL, set_crt_beam_persistence, NULL },
     { NULL, 25                    , RES_EVENT_NO, NULL, NULL, set_crt_beam_decay, NULL },
+    { NULL, 30                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_curvature, NULL },
+    { NULL, 30                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_corner, NULL },
+    { NULL, 60                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_scanlines, NULL },
+    { NULL, 15                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_afterglow, NULL },
+    { NULL, 1                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_curved, NULL },
+    { NULL, 40                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_beam_width, NULL },
+    { NULL, 80                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_beam_grow, NULL },
+    { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_mask_type, NULL },
+    { NULL, 50                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_mask, NULL },
+    { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_mask_size, NULL },
+    { NULL, 70                    , RES_EVENT_NO, NULL, NULL, set_crt_shader_bloom, NULL },
+    { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_halation, NULL },
+    { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_vignette, NULL },
+    { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_afterglow_colour, NULL },
+    { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_convergence, NULL },
+    { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_monitor, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -1150,6 +1353,22 @@ int video_resources_chip_init(const char *chipname,
         resources_chip_gloptions_int[6].value_ptr = &((*canvas)->videoconfig->crt_beam_sim);
         resources_chip_gloptions_int[7].value_ptr = &((*canvas)->videoconfig->crt_beam_persistence);
         resources_chip_gloptions_int[8].value_ptr = &((*canvas)->videoconfig->crt_beam_decay);
+        resources_chip_gloptions_int[9].value_ptr = &((*canvas)->videoconfig->crt_shader_curvature);
+        resources_chip_gloptions_int[10].value_ptr = &((*canvas)->videoconfig->crt_shader_corner);
+        resources_chip_gloptions_int[11].value_ptr = &((*canvas)->videoconfig->crt_shader_scanlines);
+        resources_chip_gloptions_int[12].value_ptr = &((*canvas)->videoconfig->crt_shader_afterglow);
+        resources_chip_gloptions_int[13].value_ptr = &((*canvas)->videoconfig->crt_shader_curved);
+        resources_chip_gloptions_int[14].value_ptr = &((*canvas)->videoconfig->crt_shader_beam_width);
+        resources_chip_gloptions_int[15].value_ptr = &((*canvas)->videoconfig->crt_shader_beam_grow);
+        resources_chip_gloptions_int[16].value_ptr = &((*canvas)->videoconfig->crt_shader_mask_type);
+        resources_chip_gloptions_int[17].value_ptr = &((*canvas)->videoconfig->crt_shader_mask);
+        resources_chip_gloptions_int[18].value_ptr = &((*canvas)->videoconfig->crt_shader_mask_size);
+        resources_chip_gloptions_int[19].value_ptr = &((*canvas)->videoconfig->crt_shader_bloom);
+        resources_chip_gloptions_int[20].value_ptr = &((*canvas)->videoconfig->crt_shader_halation);
+        resources_chip_gloptions_int[21].value_ptr = &((*canvas)->videoconfig->crt_shader_vignette);
+        resources_chip_gloptions_int[22].value_ptr = &((*canvas)->videoconfig->crt_shader_afterglow_colour);
+        resources_chip_gloptions_int[23].value_ptr = &((*canvas)->videoconfig->crt_shader_convergence);
+        resources_chip_gloptions_int[24].value_ptr = &((*canvas)->videoconfig->crt_shader_monitor);
 
         res = resources_register_int(resources_chip_gloptions_int);
         i = 0;

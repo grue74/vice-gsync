@@ -802,6 +802,11 @@ static const ui_menu_item_t settings_menu_tail[] = {
         .action   = ACTION_SETTINGS_DIALOG,
         .unlocked = true
     },
+    {   .label    = "GPU CRT shader controls...",
+        .type     = UI_MENU_TYPE_ITEM_ACTION,
+        .action   = ACTION_SETTINGS_CRT_SHADER,
+        .unlocked = true
+    },
     {   .label    = "Load settings",
         .type     = UI_MENU_TYPE_ITEM_ACTION,
         .action   = ACTION_SETTINGS_LOAD

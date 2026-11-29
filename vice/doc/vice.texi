@@ -13036,7 +13036,7 @@ machine is set up with. Used by the software SID engines
 @vindex SidEngine
 @item SidEngine
 Integer specifying what SID engine will be used.
-(0: FastSID, 1: ReSID, 2: Catweasel MKIII, 3: HardSID, 4: ParSID Port 1, 5: ParSID Port 2, 6: ParSID Port 3, 7: USBSID-Pico, 8: ReSIDfp)
+(0: FastSID, 1: ReSID, 2: Catweasel MKIII, 3: HardSID, 4: ParSID Port 1, 5: ParSID Port 2, 6: ParSID Port 3, 7: USBSID-Pico, 8: ReSIDfp, 9: HardSID USB)
 
 @vindex SidResidSampling
 @item SidResidSampling
@@ -13131,6 +13131,94 @@ SID writes to USBSID-Pico (must be a number divisable by 8), this allows for som
 tuning on slower systems.
 In most cases the default value of 8192 bytes is the right setting for best audio quality.
 (@code{SidUSBSIDBufferSize=512-16384}).
+
+@vindex SidHardSIDUSBDevice
+@item SidHardSIDUSBDevice
+String specifying the USB location of the HardSID USB unit (4U, UPlay or Uno)
+the HardSID USB engine plays on, as listed in the settings (for example
+@code{0-1.2}), or @code{auto} for the first unit found (the default).
+The HardSID USB engine drives the unit directly over USB, with no vendor
+driver: IOKit on macOS; libusb on Linux, where the udev rule
+@file{70-hardsid.rules} lets a normal user open it; libusb on Windows, where
+the WinUSB driver has to be bound to the unit with Zadig in place of the
+vendor's driver (x64, x64sc, xscpu64, x128 and vsid only).
+
+@vindex SidHardSIDUSBPrefer6581
+@vindex SidHardSIDUSBPrefer8580
+@item SidHardSIDUSBPrefer6581
+@itemx SidHardSIDUSBPrefer8580
+String listing, in order of preference, the sockets of the HardSID USB unit a
+6581 (or an 8580) SID whose socket is auto plays on, for example @code{2 3}.
+Auto takes the first free socket of the list, then the lowest free socket
+holding the SID's model, then one holding the other model. Empty (the
+default): the lowest free socket holding the model. Sockets are 1-4, each at
+most once, separated by spaces or commas; anything else is refused and the
+setting keeps its value.
+
+@vindex SidHardSIDUSBTiming
+@item SidHardSIDUSBTiming
+Integer specifying how the HardSID USB engine times the writes
+(@code{0}: cycle exact, every write at its emulated cycle, a fixed latency
+behind the emulation (default); @code{1}: low latency, each burst of writes as
+soon as it is complete).
+
+@vindex SidHardSIDUSBLatency
+@item SidHardSIDUSBLatency
+Integer specifying how far behind the emulation the HardSID USB unit plays in
+cycle exact timing, in milliseconds (@code{10}-@code{200}, default @code{40}).
+The unit can ride out a host stall about this long.
+
+@vindex SidHardSIDUSBPitch
+@item SidHardSIDUSBPitch
+Integer specifying the pitch of the HardSID USB unit (@code{0}: corrected to
+the machine's clock (default); @code{1}: raw). The unit clocks its chips at
+1 MHz, so the frequency registers as written would play PAL music 25.7 cents
+sharp and NTSC music 38.9 cents flat; corrected, they are rescaled. The tempo
+is right either way.
+
+@vindex SidHardSIDUSBClockPPM
+@item SidHardSIDUSBClockPPM
+Integer specifying the HardSID USB unit's clock against 1 MHz, in ppm
+(@code{-2000}-@code{2000}, default @code{0}). The clock is measured and
+followed while the unit plays.
+
+@vindex SidHardSIDUSBSocketChip1
+@vindex SidHardSIDUSBSocketChip2
+@vindex SidHardSIDUSBSocketChip3
+@vindex SidHardSIDUSBSocketChip4
+@item SidHardSIDUSBSocketChip1
+@itemx SidHardSIDUSBSocketChip2
+@itemx SidHardSIDUSBSocketChip3
+@itemx SidHardSIDUSBSocketChip4
+Integer specifying the chip in a socket of the HardSID USB unit
+(@code{0}: none, @code{1}: 6581 (default), @code{2}: 8580). A socket with no
+chip is never written to.
+
+@vindex SidHardSIDUSBSocket1
+@vindex SidHardSIDUSBSocket2
+@vindex SidHardSIDUSBSocket3
+@vindex SidHardSIDUSBSocket4
+@vindex SidHardSIDUSBSocket5
+@vindex SidHardSIDUSBSocket6
+@vindex SidHardSIDUSBSocket7
+@vindex SidHardSIDUSBSocket8
+@vindex SidHardSIDUSBSocket9
+@vindex SidHardSIDUSBSocket10
+@item SidHardSIDUSBSocket1
+@itemx SidHardSIDUSBSocket2
+@itemx SidHardSIDUSBSocket3
+@itemx SidHardSIDUSBSocket4
+@itemx SidHardSIDUSBSocket5
+@itemx SidHardSIDUSBSocket6
+@itemx SidHardSIDUSBSocket7
+@itemx SidHardSIDUSBSocket8
+@itemx SidHardSIDUSBSocket9
+@itemx SidHardSIDUSBSocket10
+Integer specifying the socket of the HardSID USB unit the first to tenth SID
+plays on (@code{-1}: off, @code{0}: auto (default), @code{1}-@code{4}: a
+socket). Auto takes the lowest free socket holding the SID's model
+(@code{SidModel}, @code{Sid2Model} and up), else the lowest free socket
+holding the other model.
 
 @end table
 
@@ -13316,6 +13404,8 @@ ParSID Port 1: 1024/parsid/parsid1/par1/lpt1,
 ParSID Port 2: 1280/parsid2/par2/lpt2,
 ParSID Port 3: 1536/parsid3/par3/lpt3,
 USBSID-Pico: 1792/usbsid/usbs/us,
+HardSID USB 6581: 2304/hardsidusb/hsusb/hsusb6581,
+HardSID USB 8580: 2305/hsusb8580,
 ReSIDfp 6581: 2048/residfp/residfpold/residfp6581,
 ReSIDfp 8580: 2049/residfpnew/residfp8580,
 ReSIDfp 8580 + digiboost: 2050/residfpdigital/residfpd/residfpnewd/residfp8580d)
@@ -13324,7 +13414,7 @@ ReSIDfp 8580 + digiboost: 2050/residfpdigital/residfpd/residfpnewd/residfp8580d)
 @item -sidengine <engine>
 Specify engine for the emulated SID chip
 (@code{SidEngine}).
-(FastSID: 0, ReSID: 1, DTVSID: 2, HardSID: 3, ParSID Port 1: 4, ParSID Port 2: 5, ParSID Port 3: 6, USBSID-Pico: 7, ReSIDfp: 8)
+(FastSID: 0, ReSID: 1, DTVSID: 2, HardSID: 3, ParSID Port 1: 4, ParSID Port 2: 5, ParSID Port 3: 6, USBSID-Pico: 7, ReSIDfp: 8, HardSID USB: 9)
 
 @findex -sidmodel
 @item -sidmodel <model>
@@ -13450,6 +13540,72 @@ Specifies the size in bytes to use as ringbuffer to store temporary data when se
  SID writes to USBSID-Pico, this allows for some audio quality tuning on slower systems.
  In most cases the default value of 8192 bytes is the right setting for best audio quality.
   (@code{SidUSBSIDBufferSize=512-16384}).
+
+@findex -hsusbdevice
+@item -hsusbdevice <location>
+Set the USB location of the HardSID USB unit, or @code{auto} for the first
+unit found (@code{SidHardSIDUSBDevice}).
+
+@findex -hsusbprefer6581
+@findex -hsusbprefer8580
+@item -hsusbprefer6581 <sockets>
+@itemx -hsusbprefer8580 <sockets>
+Set the sockets a 6581 (or an 8580) SID on auto tries first, in order, for
+example @code{"2 3"} (@code{SidHardSIDUSBPrefer6581}, @code{SidHardSIDUSBPrefer8580}).
+
+@findex -hsusbtiming
+@item -hsusbtiming <mode>
+Set the HardSID USB timing (0: cycle exact, 1: low latency)
+(@code{SidHardSIDUSBTiming}).
+
+@findex -hsusblatency
+@item -hsusblatency <ms>
+Set how far behind the emulation the HardSID USB unit plays in cycle exact
+timing, 10-200 ms (@code{SidHardSIDUSBLatency}).
+
+@findex -hsusbpitch
+@item -hsusbpitch <mode>
+Set the HardSID USB pitch (0: corrected to the machine's clock, 1: raw)
+(@code{SidHardSIDUSBPitch}).
+
+@findex -hsusbppm
+@item -hsusbppm <ppm>
+Set the HardSID USB unit's clock against 1 MHz, -2000 to 2000 ppm
+(@code{SidHardSIDUSBClockPPM}).
+
+@findex -hsusbchip1
+@findex -hsusbchip2
+@findex -hsusbchip3
+@findex -hsusbchip4
+@item -hsusbchip1 <chip>
+@itemx -hsusbchip2 <chip>
+@itemx -hsusbchip3 <chip>
+@itemx -hsusbchip4 <chip>
+Set the chip in a socket of the HardSID USB unit (0: none, 1: 6581,
+2: 8580) (@code{SidHardSIDUSBSocketChip1}-@code{SidHardSIDUSBSocketChip4}).
+
+@findex -hsusbsid1
+@findex -hsusbsid2
+@findex -hsusbsid3
+@findex -hsusbsid4
+@findex -hsusbsid5
+@findex -hsusbsid6
+@findex -hsusbsid7
+@findex -hsusbsid8
+@findex -hsusbsid9
+@findex -hsusbsid10
+@item -hsusbsid1 <socket>
+@itemx -hsusbsid2 <socket>
+@itemx -hsusbsid3 <socket>
+@itemx -hsusbsid4 <socket>
+@itemx -hsusbsid5 <socket>
+@itemx -hsusbsid6 <socket>
+@itemx -hsusbsid7 <socket>
+@itemx -hsusbsid8 <socket>
+@itemx -hsusbsid9 <socket>
+@itemx -hsusbsid10 <socket>
+Set the HardSID USB socket the first to tenth SID plays on (-1: off,
+0: auto, 1-4: a socket) (@code{SidHardSIDUSBSocket1}-@code{SidHardSIDUSBSocket10}).
 
 @end table
 
@@ -38081,6 +38237,11 @@ Created the new VICE logo and volunteered to create new icons.
 @item
 @b{LouD}
 Added USBSID-Pico hardware SID support.
+
+@item
+@b{Max A. Vilkki a.k.a. codise}
+Added HardSID USB support (HardSID 4U, UPlay and Uno over USB, with no vendor
+driver), ported from flipSID with the help of Claude Opus 5.5 (Anthropic).
 
 @end itemize
 

@@ -83,11 +83,13 @@
 #include "settings_controlport.h"
 #include "settings_cpm.h"
 #include "settings_crt.h"
+#include "settings_crtshader.h"
 #include "settings_default_cart.h"
 #include "settings_digimax.h"
 #include "settings_dqbb.h"
 #include "settings_drive.h"
 #include "settings_ds12c887.h"
+#include "settings_ultimateuci.h"
 #include "settings_easyflash.h"
 #include "settings_environment.h"
 #ifdef HAVE_RAWNET
@@ -153,6 +155,7 @@
 #include "settings_snapshot.h"
 #include "settings_sound.h"
 #include "settings_soundchip.h"
+#include "settings_hardsidusb.h"
 #include "settings_speed.h"
 #include "settings_supersnapshotv5.h"
 #include "settings_tapeport.h"
@@ -429,6 +432,9 @@ static ui_settings_tree_node_t c64_cartridges[] = {
     { CARTRIDGE_NAME_DS12C887RTC,
       "ds12c887-rtc",
       settings_ds12c887_widget_create, NULL },
+    { CARTRIDGE_NAME_ULTIMATE_UCI,
+      "ultimate-uci",
+      settings_ultimateuci_widget_create, NULL },
      UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -560,6 +566,9 @@ static ui_settings_tree_node_t scpu64_cartridges[] = {
     { CARTRIDGE_NAME_DS12C887RTC,
       "ds12c887-rtc",
       settings_ds12c887_widget_create, NULL },
+    { CARTRIDGE_NAME_ULTIMATE_UCI,
+      "ultimate-uci",
+      settings_ultimateuci_widget_create, NULL },
 
     UI_SETTINGS_TERMINATOR
 };
@@ -704,6 +713,9 @@ static ui_settings_tree_node_t c128_cartridges[] = {
     { CARTRIDGE_NAME_DS12C887RTC,
       "ds12c887-rtc",
        settings_ds12c887_widget_create, NULL },
+    { CARTRIDGE_NAME_ULTIMATE_UCI,
+      "ultimate-uci",
+      settings_ultimateuci_widget_create, NULL },
 
     UI_SETTINGS_TERMINATOR
 };
@@ -874,6 +886,9 @@ static ui_settings_tree_node_t pet_io_extensions[] = {
 static ui_settings_tree_node_t main_nodes_vsid[] = {
     { "Sound driver", "sound-driver", settings_sound_widget_create, NULL },
     { "SID",        "sid",      settings_soundchip_widget_create,   NULL },
+#ifdef HAVE_HARDSIDUSB
+    { "HardSID USB", "hardsid-usb", settings_hardsidusb_widget_create, NULL },
+#endif
     /* XXX: basically a selection between 'PAL'/'NTSC' (50/60Hz) */
     { "Model",      "model",    settings_model_widget_create,       NULL },
     { "Monitor",    "monitor",  settings_monitor_widget_create,     NULL },
@@ -961,6 +976,9 @@ static ui_settings_tree_node_t display_nodes_c64[] = {
     { "CRT",
       "crt",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -975,6 +993,11 @@ static ui_settings_tree_node_t audio_nodes_c64[] = {
     { "SID",
       "sid",
       settings_soundchip_widget_create, NULL },
+#ifdef HAVE_HARDSIDUSB
+    { "HardSID USB",
+      "hardsid-usb",
+      settings_hardsidusb_widget_create, NULL },
+#endif
     { "Sampler",
       "sampler",
       settings_sampler_widget_create, NULL },
@@ -1093,6 +1116,9 @@ static ui_settings_tree_node_t display_nodes_c64dtv[] = {
     { "CRT",
       "CRT",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -1219,6 +1245,9 @@ static ui_settings_tree_node_t display_nodes_c128[] = {
     { "CRT",
       "crt",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -1233,6 +1262,11 @@ static ui_settings_tree_node_t audio_nodes_c128[] = {
     { "SID",
       "sid",
       settings_soundchip_widget_create, NULL },
+#ifdef HAVE_HARDSIDUSB
+    { "HardSID USB",
+      "hardsid-usb",
+      settings_hardsidusb_widget_create, NULL },
+#endif
     { "Sampler",
       "sampler",
       settings_sampler_widget_create, NULL },
@@ -1356,6 +1390,9 @@ static ui_settings_tree_node_t display_nodes_scpu64[] = {
     { "CRT",
       "CRT",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -1370,6 +1407,11 @@ static ui_settings_tree_node_t audio_nodes_scpu64[] = {
     { "SID",
       "sid",
       settings_soundchip_widget_create, NULL },
+#ifdef HAVE_HARDSIDUSB
+    { "HardSID USB",
+      "hardsid-usb",
+      settings_hardsidusb_widget_create, NULL },
+#endif
     { "Sampler",
       "sampler",
       settings_sampler_widget_create, NULL },
@@ -1492,6 +1534,9 @@ static ui_settings_tree_node_t display_nodes_vic20[] = {
     { "CRT",
       "CRT",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -1621,6 +1666,9 @@ static ui_settings_tree_node_t display_nodes_plus4[] = {
     { "CRT",
       "CRT",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -1746,6 +1794,9 @@ static ui_settings_tree_node_t display_nodes_pet[] = {
     { "CRT",
       "CRT",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -1871,6 +1922,9 @@ static ui_settings_tree_node_t display_nodes_cbm5x0[] = {
     { "CRT",
       "CRT",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */
@@ -1994,6 +2048,9 @@ static ui_settings_tree_node_t display_nodes_cbm6x0[]= {
     { "CRT",
       "CRT",
       settings_crt_widget_create, NULL },
+    { "GPU CRT shader",
+      "crt-shader",
+      settings_crtshader_widget_create, NULL },
     UI_SETTINGS_TERMINATOR
 };
 /* }}} */

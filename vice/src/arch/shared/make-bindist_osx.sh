@@ -539,6 +539,21 @@ if grep -q "^#define HAVE_EXTERNAL_LAME " "src/config.h"; then
   copy_thing_libs $DEPS_PREFIX/lib/libmp3lame.dylib
 fi
 
+# sdl2-compat (Homebrew's "sdl2") is SDL2 on top of SDL3, which it loads at
+# runtime from beside itself (@loader_path/libSDL3.dylib): bundle it too.
+if [ -e "$APP_LIB/libSDL2-2.0.0.dylib" ] \
+    && strings "$APP_LIB/libSDL2-2.0.0.dylib" | grep -q 'libSDL3.dylib'; then
+  if [ ! -e "$DEPS_PREFIX/lib/libSDL3.0.dylib" ]; then
+    >&2 echo "ERROR: libSDL2 is sdl2-compat, but $DEPS_PREFIX/lib/libSDL3.0.dylib isn't there"
+    exit 1
+  fi
+  echo "libSDL2 is sdl2-compat: bundling libSDL3"
+  cp "$DEPS_PREFIX/lib/libSDL3.0.dylib" "$APP_LIB/"
+  chmod 644 "$APP_LIB/libSDL3.0.dylib"
+  copy_thing_libs "$DEPS_PREFIX/lib/libSDL3.0.dylib"
+  ln -sf libSDL3.0.dylib "$APP_LIB/libSDL3.dylib"
+fi
+
 if [ "$UI_TYPE" = "GTK3" ]; then
   # GDK-Pixbuf loaders.cache
   # Discover loader .so files from the bundle and feed them to the query tool:

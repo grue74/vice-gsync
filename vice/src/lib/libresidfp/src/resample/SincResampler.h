@@ -74,7 +74,13 @@ private:
 
     const int cyclesPerSample;
 
+    /// Fractional part of the step that cyclesPerSample truncates (1/2^32 units)
+    const uint32_t cyclesPerSampleFrac;
+
     int sampleOffset = 0;
+
+    /// Accumulated step fraction, adds one unit to sampleOffset on overflow
+    uint32_t sampleOffsetFrac = 0;
 
     int32_t outputValue = 0;
 

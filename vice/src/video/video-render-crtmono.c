@@ -66,6 +66,11 @@ void video_render_crt_mono_main(video_render_config_t *config,
     scale2x = (config->filter == VIDEO_FILTER_SCALE2X);
     crtemulation = (config->filter == VIDEO_FILTER_CRT);
 
+    /* GPU filter: plain pixels without VICE's scanlines, the GPU draws them */
+    if (config->filter == VIDEO_FILTER_GPU) {
+        doublescan = 0;
+    }
+
     if ((rendermode == VIDEO_RENDER_CRT_MONO_1X1
          || rendermode == VIDEO_RENDER_CRT_MONO_1X2
          || rendermode == VIDEO_RENDER_CRT_MONO_2X2

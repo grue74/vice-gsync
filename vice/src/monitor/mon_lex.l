@@ -189,6 +189,7 @@ HDIGIT  [0-9a-f]
         help|"?"        { BEGIN(ROL);           return CMD_HELP; }
         hunt|h          { BEGIN(INITIAL);       return CMD_HUNT; }
         i               { BEGIN(INITIAL);       return CMD_TEXT_DISPLAY; }
+        textmode        { BEGIN(ROL);           return CMD_TEXT_MODE; }
         ii              { BEGIN(INITIAL);       return CMD_SCREENCODE_DISPLAY; }
         ignore          { BEGIN(INITIAL);       return CMD_IGNORE; }
         io              { BEGIN(INITIAL);       return CMD_IO; }

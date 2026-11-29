@@ -41,6 +41,7 @@
 #endif
 
 #include "archdep.h"
+#include "hardsidusb.h"
 #include "cmdline.h"
 #include "debug.h"
 #include "fixpoint.h"
@@ -1069,6 +1070,15 @@ bool sound_not_sensible_speed_to_play(void)
     return speed_percent < 50;
 }
 
+/* Samples per emulated second the SID engine makes: the device rate only at
+   100 % speed (sid_init() scales it by the speed). */
+static double engine_sample_rate = 0.0;
+
+double sound_get_emulated_sample_rate(void)
+{
+    return engine_sample_rate > 0.0 ? engine_sample_rate : (double)sample_rate;
+}
+
 /* initialize SID engine */
 static int sid_init(void)
 {
@@ -1092,6 +1102,11 @@ static int sid_init(void)
 
     /* Sample based sound engines rely on clkstep for timing */
     snddata.clkstep = SOUNDCLK_CONSTANT(speed_factor / 100 * cycles_per_sec) / sample_rate;
+
+    /* cycle based engines (reSID, reSIDfp) get the integer rate "speed",
+       sample based ones step by clkstep */
+    engine_sample_rate = cycle_based ? (double)speed
+                                     : (double)sample_rate * 100.0 / speed_factor;
 
     snddata.origclkstep = snddata.clkstep;
     snddata.clkfactor = SOUNDCLK_CONSTANT(1.0);
@@ -1731,17 +1746,19 @@ bool sound_flush(void)
                 goto done;
             }
 
+            mainlock_yield_end();
+
+            /* The recording device is written with the mainlock held: the UI
+               thread can stop a recording (and free its buffers) while this
+               thread yields, so it must not happen in the middle of a write. */
             if (snddata.recdev) {
                 if (record_write(snddata.buffer, nr * snddata.sound_output_channels)) {
                     sound_error("write to sound device failed.");
-
-                    mainlock_yield_end();
                     goto done;
                 }
             }
 
             /* Successful write to audio device, exit loop. */
-            mainlock_yield_end();
             break;
         }
 
@@ -1781,6 +1798,11 @@ done:
 /* suspend sid (eg. before pause) */
 void sound_suspend(void)
 {
+#ifdef HAVE_HARDSIDUSB
+    /* pause, menus, the monitor, warp: a HardSID USB unit is silenced at
+       once, whatever the sound device */
+    hardsidusb_suspend();
+#endif
     if (!snddata.playdev) {
         return;
     }
@@ -1811,6 +1833,9 @@ void sound_suspend(void)
 /* resume sid */
 void sound_resume(void)
 {
+#ifdef HAVE_HARDSIDUSB
+    hardsidusb_resume();
+#endif
     if (!snddata.playdev) {
         return;
     }

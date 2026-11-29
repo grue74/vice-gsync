@@ -30,6 +30,7 @@
 #include <stdlib.h>
 #include <math.h>
 
+#include "hardsidusb.h"
 #include "lib.h"
 #include "menu_common.h"
 #include "resources.h"
@@ -37,6 +38,7 @@
 #include "sidcart.h"
 #include "types.h"
 #include "uiactions.h"
+#include "uiapi.h"
 #include "uimenu.h"
 
 #include "menu_sid.h"
@@ -402,6 +404,168 @@ static const ui_menu_entry_t us_buffsize_menu[] = {
 
 
 #endif /* HAVE_USBSID */
+
+#ifdef HAVE_HARDSIDUSB
+UI_MENU_DEFINE_STRING(SidHardSIDUSBDevice)
+UI_MENU_DEFINE_STRING(SidHardSIDUSBPrefer6581)
+UI_MENU_DEFINE_STRING(SidHardSIDUSBPrefer8580)
+UI_MENU_DEFINE_RADIO(SidHardSIDUSBTiming)
+UI_MENU_DEFINE_INT(SidHardSIDUSBLatency)
+UI_MENU_DEFINE_RADIO(SidHardSIDUSBPitch)
+UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocketChip1)
+UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocketChip2)
+UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocketChip3)
+UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocketChip4)
+UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocket1)
+UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocket2)
+UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocket3)
+UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocket4)
+
+/** \brief  Show what the HardSID USB unit is doing */
+static UI_MENU_CALLBACK(hsusb_status_callback)
+{
+    if (activated) {
+        char text[256];
+        hardsidusb_status_text(text, sizeof text);
+        ui_message("%s", text);
+    }
+    return NULL;
+}
+
+static const ui_menu_entry_t hsusb_timing_menu[] = {
+    {   .string   = "Cycle exact",
+        .type     = MENU_ENTRY_RESOURCE_RADIO,
+        .callback = radio_SidHardSIDUSBTiming_callback,
+        .data     = (ui_callback_data_t)HARDSIDUSB_TIMING_CYCLE_EXACT
+    },
+    {   .string   = "Low latency",
+        .type     = MENU_ENTRY_RESOURCE_RADIO,
+        .callback = radio_SidHardSIDUSBTiming_callback,
+        .data     = (ui_callback_data_t)HARDSIDUSB_TIMING_LOW_LATENCY
+    },
+    SDL_MENU_LIST_END
+};
+
+static const ui_menu_entry_t hsusb_pitch_menu[] = {
+    {   .string   = "Corrected to the machine's clock",
+        .type     = MENU_ENTRY_RESOURCE_RADIO,
+        .callback = radio_SidHardSIDUSBPitch_callback,
+        .data     = (ui_callback_data_t)HARDSIDUSB_PITCH_CORRECTED
+    },
+    {   .string   = "Raw (as written)",
+        .type     = MENU_ENTRY_RESOURCE_RADIO,
+        .callback = radio_SidHardSIDUSBPitch_callback,
+        .data     = (ui_callback_data_t)HARDSIDUSB_PITCH_RAW
+    },
+    SDL_MENU_LIST_END
+};
+
+#define HSUSB_CHIP_MENU(n)                                                  \
+    static const ui_menu_entry_t hsusb_chip##n##_menu[] = {                 \
+        {   .string   = "6581",                                             \
+            .type     = MENU_ENTRY_RESOURCE_RADIO,                          \
+            .callback = radio_SidHardSIDUSBSocketChip##n##_callback,        \
+            .data     = (ui_callback_data_t)HARDSIDUSB_CHIP_6581            \
+        },                                                                  \
+        {   .string   = "8580",                                             \
+            .type     = MENU_ENTRY_RESOURCE_RADIO,                          \
+            .callback = radio_SidHardSIDUSBSocketChip##n##_callback,        \
+            .data     = (ui_callback_data_t)HARDSIDUSB_CHIP_8580            \
+        },                                                                  \
+        {   .string   = "None",                                             \
+            .type     = MENU_ENTRY_RESOURCE_RADIO,                          \
+            .callback = radio_SidHardSIDUSBSocketChip##n##_callback,        \
+            .data     = (ui_callback_data_t)HARDSIDUSB_CHIP_NONE            \
+        },                                                                  \
+        SDL_MENU_LIST_END                                                   \
+    };
+
+HSUSB_CHIP_MENU(1)
+HSUSB_CHIP_MENU(2)
+HSUSB_CHIP_MENU(3)
+HSUSB_CHIP_MENU(4)
+
+#define HSUSB_SOCKET_ENTRY(n, name, value)                                  \
+        {   .string   = name,                                               \
+            .type     = MENU_ENTRY_RESOURCE_RADIO,                          \
+            .callback = radio_SidHardSIDUSBSocket##n##_callback,            \
+            .data     = (ui_callback_data_t)(value)                         \
+        },
+
+#define HSUSB_SOCKET_MENU(n)                                                \
+    static const ui_menu_entry_t hsusb_socket##n##_menu[] = {               \
+        HSUSB_SOCKET_ENTRY(n, "Auto (by model)", HARDSIDUSB_SOCKET_AUTO)    \
+        HSUSB_SOCKET_ENTRY(n, "Socket 1", 1)                                \
+        HSUSB_SOCKET_ENTRY(n, "Socket 2", 2)                                \
+        HSUSB_SOCKET_ENTRY(n, "Socket 3", 3)                                \
+        HSUSB_SOCKET_ENTRY(n, "Socket 4", 4)                                \
+        HSUSB_SOCKET_ENTRY(n, "Off", HARDSIDUSB_SOCKET_OFF)                 \
+        SDL_MENU_LIST_END                                                   \
+    };
+
+HSUSB_SOCKET_MENU(1)
+HSUSB_SOCKET_MENU(2)
+HSUSB_SOCKET_MENU(3)
+HSUSB_SOCKET_MENU(4)
+
+#define HSUSB_SUBMENU(title, menu)                                          \
+    {   .string   = title,                                                  \
+        .type     = MENU_ENTRY_SUBMENU,                                     \
+        .callback = submenu_radio_callback,                                 \
+        .data     = (ui_callback_data_t)menu                                \
+    },
+
+/** \brief  The HardSID USB settings, a submenu of the C64 and C128 SID menus */
+static const ui_menu_entry_t hsusb_menu[] = {
+    {   .string   = "Status",
+        .type     = MENU_ENTRY_DIALOG,
+        .callback = hsusb_status_callback
+    },
+    {   .string   = "USB location (\"auto\": the first unit)",
+        .type     = MENU_ENTRY_RESOURCE_STRING,
+        .callback = string_SidHardSIDUSBDevice_callback,
+        .data     = (ui_callback_data_t)"Set the USB location of the unit"
+    },
+    HSUSB_SUBMENU("Timing", hsusb_timing_menu)
+    {   .string   = "Latency (ms, cycle exact timing)",
+        .type     = MENU_ENTRY_RESOURCE_INT,
+        .callback = int_SidHardSIDUSBLatency_callback,
+        .data     = (ui_callback_data_t)"Set the latency (10-200 ms)"
+    },
+    HSUSB_SUBMENU("Pitch", hsusb_pitch_menu)
+    SDL_MENU_ITEM_SEPARATOR,
+    SDL_MENU_ITEM_TITLE("Chips in the sockets"),
+    HSUSB_SUBMENU("Socket 1", hsusb_chip1_menu)
+    HSUSB_SUBMENU("Socket 2", hsusb_chip2_menu)
+    HSUSB_SUBMENU("Socket 3", hsusb_chip3_menu)
+    HSUSB_SUBMENU("Socket 4", hsusb_chip4_menu)
+    SDL_MENU_ITEM_SEPARATOR,
+    SDL_MENU_ITEM_TITLE("Where each SID plays"),
+    {   .string   = "Auto: a 6581 tries sockets (\"2 3\")",
+        .type     = MENU_ENTRY_RESOURCE_STRING,
+        .callback = string_SidHardSIDUSBPrefer6581_callback,
+        .data     = (ui_callback_data_t)"Sockets a 6581 on auto tries first, in order"
+    },
+    {   .string   = "Auto: an 8580 tries sockets (\"4\")",
+        .type     = MENU_ENTRY_RESOURCE_STRING,
+        .callback = string_SidHardSIDUSBPrefer8580_callback,
+        .data     = (ui_callback_data_t)"Sockets an 8580 on auto tries first, in order"
+    },
+    HSUSB_SUBMENU("SID 1", hsusb_socket1_menu)
+    HSUSB_SUBMENU("SID 2", hsusb_socket2_menu)
+    HSUSB_SUBMENU("SID 3", hsusb_socket3_menu)
+    HSUSB_SUBMENU("SID 4", hsusb_socket4_menu)
+    SDL_MENU_LIST_END
+};
+
+# define VICE_SDL_HARDSIDUSB_OPTIONS                                        \
+    {   .string   = "HardSID USB settings",                                 \
+        .type     = MENU_ENTRY_SUBMENU,                                     \
+        .callback = submenu_callback,                                       \
+        .data     = (ui_callback_data_t)hsusb_menu                          \
+    },
+#endif /* HAVE_HARDSIDUSB */
+
 
 
 #if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP)
@@ -1037,6 +1201,9 @@ ui_menu_entry_t sid_c64_menu[] = {
 #ifdef HAVE_USBSID
     VICE_SDL_USBSID_OPTIONS
 #endif
+#ifdef HAVE_HARDSIDUSB
+    VICE_SDL_HARDSIDUSB_OPTIONS
+#endif
     SDL_MENU_LIST_END
 };
 
@@ -1155,6 +1322,9 @@ ui_menu_entry_t sid_c128_menu[] = {
 #endif
 #ifdef HAVE_USBSID
     VICE_SDL_USBSID_OPTIONS
+#endif
+#ifdef HAVE_HARDSIDUSB
+    VICE_SDL_HARDSIDUSB_OPTIONS
 #endif
     SDL_MENU_LIST_END
 };

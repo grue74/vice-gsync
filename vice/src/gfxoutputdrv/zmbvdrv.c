@@ -46,6 +46,7 @@
 #include "screenshot.h"
 #include "uiapi.h"
 #include "util.h"
+#include "sound.h"
 #include "soundmovie.h"
 #include "zmbvdrv.h"
 
@@ -484,6 +485,11 @@ static int zmbvdrv_init_file(void)
         return 0;
     }
 
+    /* the AVI was started before the sound device reported its rate:
+       the header (written at stop) must carry the real rate, or the audio
+       plays at the wrong speed (44.1 kHz sound in a 48 kHz header: 8.8 %) */
+    zmbv_avi_set_audiorate(zavi, audio_freq);
+
     if (zmbvdrv_open_audio(audio_freq, audio_channels) < 0) {
         ui_error("zmbvdrv: Cannot open audio stream");
         screenshot_stop_recording();
@@ -597,6 +603,12 @@ static int zmbvdrv_record(screenshot_t *screenshot)
 
     if (audio_init_done && video_init_done && !file_init_done) {
         zmbvdrv_init_file();
+    }
+
+    if (file_init_done && (int)(sound_get_emulated_sample_rate() + 0.5) != audio_freq) {
+        ui_error("Video recording stopped: the emulation speed changed.\n\n"
+                 "The sound rate of a recording can not change during the recording.");
+        return -1;
     }
 
     clk_last_video_frame = clk_this_video_frame;

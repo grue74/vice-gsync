@@ -44,6 +44,7 @@
 #include "uihotkeys.h"
 #include "uisettings.h"
 #include "util.h"
+#include "crtshaderwindow.h"
 
 #include "actions-settings.h"
 
@@ -285,12 +286,27 @@ static void settings_save_to_action(ui_action_map_t *self)
 }
 
 
+/** \brief  Open the GPU CRT shader controls window (or bring it to the front)
+ *
+ * \param[in]   self    action map
+ */
+static void settings_crt_shader_action(ui_action_map_t *self)
+{
+    crt_shader_window_show();
+}
+
+
 /** \brief  List of actions for settings management */
 static const ui_action_map_t settings_actions[] = {
     {
         .action  = ACTION_SETTINGS_DEFAULT,
         .handler = settings_default_action,
         .dialog  = true
+    },
+    {
+        .action   = ACTION_SETTINGS_CRT_SHADER,
+        .handler  = settings_crt_shader_action,
+        .uithread = true
     },
     {
         .action  = ACTION_SETTINGS_DIALOG,

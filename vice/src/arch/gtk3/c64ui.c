@@ -32,10 +32,12 @@
 
 #include "debug_gtk3.h"
 #include "c64model.h"
+#include "c64turbo.h"
 #include "crtcontrolwidget.h"
 #include "machinemodelwidget.h"
 #include "sampler.h"
 #include "ui.h"
+#include "uistatusbar.h"
 #include "uimachinewindow.h"
 #include "vicii.h"
 #include "videomodelwidget.h"
@@ -114,6 +116,10 @@ static GtkWidget *create_crt_widget(int target_window)
  */
 int c64ui_init_early(void)
 {
+    /* CPU turbo checkbox and LED in the status bar (before
+       vicii_init() creates the window) */
+    ui_statusbar_set_cputurbo_state_func(c64turbo_get_state);
+
     ui_machine_window_init();
     ui_set_identify_canvas_func(identify_canvas);
     ui_set_create_controls_widget_func(create_crt_widget);

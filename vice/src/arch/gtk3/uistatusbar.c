@@ -446,6 +446,12 @@ typedef struct ui_statusbar_s {
     /** \brief  JiffyDOS LED widget (SCPU64) */
     GtkWidget *supercpu_jiffy_led;
 
+    /** \brief  CPU turbo LED widget (x64, x64sc): CPU runs faster now */
+    GtkWidget *cputurbo_led;
+
+    /** \brief  CPU turbo on/off checkbox (x64, x64sc) */
+    GtkWidget *cputurbo_check;
+
     /** \brief  Widget displaying CPU speed and FPS
      *
      * Also used to set refresh rate, CPU speed, pause, warp and adv-frame
@@ -1265,6 +1271,8 @@ static void destroy_statusbar_cb(GtkWidget *sb, gpointer index)
     bar->diagnosticpin_led = NULL;
     bar->supercpu_turbo_led = NULL;
     bar->supercpu_jiffy_led = NULL;
+    bar->cputurbo_led = NULL;
+    bar->cputurbo_check = NULL;
     bar->speed = NULL;
     bar->msg = NULL;
     bar->record = NULL;
@@ -2488,6 +2496,179 @@ void ui_statusbar_shutdown(void)
 }
 
 
+/*
+ * CPU turbo (x64, x64sc): "Turbo" checkbox and "turbo:" LED
+ */
+
+/** \brief  Get the CPU turbo state, set by the C64 UI code (NULL: no turbo) */
+static void (*cputurbo_state_func)(int *engaged, int *mhz) = NULL;
+
+/** \brief  Turbo mode the checkbox switches back on (a TurboMode value) */
+static int cputurbo_on_mode = 1;    /* manual */
+
+/** \brief  Set the function that reports the CPU turbo state
+ *
+ * Called by the x64 and x64sc UI init; the status bar shows the turbo
+ * checkbox and LED only when this was set.
+ *
+ * \param[in]   func    function returning "turbo switched on" and the
+ *                      current CPU speed in MHz
+ */
+void ui_statusbar_set_cputurbo_state_func(void (*func)(int *engaged, int *mhz))
+{
+    cputurbo_state_func = func;
+}
+
+/** \brief  Handler for the 'toggled' event of the CPU turbo checkbox
+ *
+ * Off sets TurboMode to off, on brings back the mode used before (or
+ * "manual", which runs at the TurboSpeed setting).
+ *
+ * \param[in]   widget  checkbox
+ * \param[in]   data    unused
+ */
+static void on_cputurbo_toggled(GtkWidget *widget, gpointer data)
+{
+    gboolean on = gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(widget));
+    int mode = 0;
+
+    if (resources_get_int("TurboMode", &mode) < 0) {
+        return;
+    }
+    if (on && mode == 0) {
+        resources_set_int("TurboMode", cputurbo_on_mode);
+    } else if (!on && mode != 0) {
+        cputurbo_on_mode = mode;
+        resources_set_int("TurboMode", 0);
+    }
+}
+
+/** \brief  Create the CPU turbo checkbox
+ *
+ * \return  GtkCheckButton
+ */
+static GtkWidget *cputurbo_check_create(void)
+{
+    GtkWidget *check = gtk_check_button_new_with_label("Turbo");
+    int mode = 0;
+
+    resources_get_int("TurboMode", &mode);
+    if (mode != 0) {
+        cputurbo_on_mode = mode;
+    }
+    gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(check), mode != 0);
+    gtk_widget_set_can_focus(check, FALSE);
+    gtk_widget_set_halign(check, GTK_ALIGN_START);
+    gtk_widget_set_valign(check, GTK_ALIGN_START);
+    gtk_widget_set_hexpand(check, FALSE);
+    gtk_widget_set_vexpand(check, FALSE);
+    gtk_widget_set_tooltip_text(check,
+            "CPU turbo (Ultimate 64 style) on/off."
+            " Speed and mode: Settings, Machine, CPU turbo.");
+    gtk_widget_show_all(check);
+    g_signal_connect(check, "toggled", G_CALLBACK(on_cputurbo_toggled), NULL);
+    return check;
+}
+
+/** \brief  Callback for a click on the CPU turbo LED
+ *
+ * Opens the settings dialog at the CPU turbo page, like the drive
+ * indicators' "Configure drives" item.
+ *
+ * \param[in]   led     turbo LED (unused)
+ */
+static void cputurbo_led_clicked(GtkWidget *led)
+{
+    ui_settings_dialog_show("machine/cpu-turbo");
+}
+
+/** \brief  Create the CPU turbo LED (an indicator; a click opens the settings)
+ *
+ * \return  LED widget
+ */
+static GtkWidget *cputurbo_led_create(void)
+{
+    /* the same green as warp: both mean "faster than a real C64" */
+    GtkWidget *led = statusbar_led_widget_create("turbo:", "#00ff00", "#000");
+
+    statusbar_led_widget_set_toggleable(led, FALSE);
+    statusbar_led_widget_set_click_callback(led, cputurbo_led_clicked);
+    gtk_widget_set_tooltip_text(led, "CPU turbo off");
+    gtk_widget_show_all(led);
+    return led;
+}
+
+/** \brief  Update the CPU turbo checkbox and LED
+ *
+ * Called with the other status bar LEDs. The LED is lit while the CPU runs
+ * faster than 1 MHz; its tooltip gives the speed, or why it is at 1 MHz.
+ *
+ * \param[in]   bar     status bar index
+ */
+void cputurbo_widgets_update(int bar)
+{
+    GtkWidget *led;
+    GtkWidget *check;
+    static int last_engaged = -1;
+    static int last_mhz = -1;
+    static int last_mode = -1;
+    int engaged = 0;
+    int mhz = 1;
+    int mode = 0;
+
+    if (cputurbo_state_func == NULL || bar < 0 || bar >= MAX_STATUS_BARS) {
+        return;
+    }
+    led = allocated_bars[bar].cputurbo_led;
+    check = allocated_bars[bar].cputurbo_check;
+    if (led == NULL && check == NULL) {
+        return;
+    }
+    cputurbo_state_func(&engaged, &mhz);
+    resources_get_int("TurboMode", &mode);
+
+    if (check != NULL) {
+        gboolean on = mode != 0;
+
+        if (gtk_toggle_button_get_active(GTK_TOGGLE_BUTTON(check)) != on) {
+            /* changed in the settings dialog, by a snapshot or the monitor */
+            g_signal_handlers_block_by_func(check, G_CALLBACK(on_cputurbo_toggled), NULL);
+            gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(check), on);
+            g_signal_handlers_unblock_by_func(check, G_CALLBACK(on_cputurbo_toggled), NULL);
+        }
+        if (on) {
+            cputurbo_on_mode = mode;
+        }
+    }
+
+    if (led != NULL) {
+        statusbar_led_widget_set_active(led, mhz > 1);
+        if (engaged != last_engaged || mhz != last_mhz || mode != last_mode) {
+            char text[160];
+
+            if (mode == 0) {
+                g_snprintf(text, sizeof text, "CPU turbo off");
+            } else if (mhz > 1) {
+                g_snprintf(text, sizeof text, "CPU turbo: %d MHz", mhz);
+            } else if (!engaged) {
+                g_snprintf(text, sizeof text,
+                           "CPU turbo: 1 MHz until a program switches it on"
+                           " ($D030 bit 0)");
+            } else {
+                g_snprintf(text, sizeof text,
+                           "CPU turbo: 1 MHz now (IEC bus transfer, or the"
+                           " speed is set to 1 MHz)");
+            }
+            g_strlcat(text, "\nClick for the CPU turbo settings", sizeof text);
+            gtk_widget_set_tooltip_text(led, text);
+            last_engaged = engaged;
+            last_mhz = mhz;
+            last_mode = mode;
+        }
+    }
+}
+
+
 /** \brief  Create a new status bar.
  *
  *  This function should be called once as part of creating a new
@@ -2511,6 +2692,7 @@ GtkWidget *ui_statusbar_create(int window_identity)
     GtkWidget *diagpin_led   = NULL;
     GtkWidget *turbo_led     = NULL;
     GtkWidget *jiffy_led     = NULL;
+    GtkWidget *cputurbo_led  = NULL;
 
     /* top row widgets/wrappers */
     GtkWidget *speed;
@@ -2656,6 +2838,13 @@ GtkWidget *ui_statusbar_create(int window_identity)
     allocated_bars[i].supercpu_turbo_led = turbo_led;
     allocated_bars[i].supercpu_jiffy_led = jiffy_led;
 
+    if (cputurbo_state_func != NULL) {
+        /* x64/x64sc CPU turbo: lit while the CPU runs faster than 1 MHz */
+        cputurbo_led = cputurbo_led_create();
+        statusbar_append_led(i, cputurbo_led, FALSE);
+    }
+    allocated_bars[i].cputurbo_led = cputurbo_led;
+
     /*
      * Add widgets to the widgets row
      */
@@ -2704,6 +2893,13 @@ GtkWidget *ui_statusbar_create(int window_identity)
         gtk_grid_attach(GTK_GRID(checkboxes), crt, 0, 0, 1, 1);
         gtk_grid_attach(GTK_GRID(checkboxes), mixer, 0, 1, 1, 1);
 
+        if (cputurbo_state_func != NULL) {
+            /* x64/x64sc CPU turbo on/off, next to "CRT" */
+            allocated_bars[i].cputurbo_check = cputurbo_check_create();
+            gtk_widget_set_margin_start(allocated_bars[i].cputurbo_check, 8);
+            gtk_grid_attach(GTK_GRID(checkboxes),
+                            allocated_bars[i].cputurbo_check, 1, 0, 1, 1);
+        }
     }
 
     /* Tape widget(s) and joysticks (neither for VSID) */

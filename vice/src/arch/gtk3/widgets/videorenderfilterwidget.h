@@ -32,6 +32,7 @@
 #include <gtk/gtk.h>
 
 GtkWidget *video_render_filter_widget_create(const char *chip);
+GtkWidget *video_crt_shader_controls_create(const char *chip);
 void video_render_filter_widget_add_callback(
         GtkWidget *widget,
         void (*callback)(GtkWidget *, int));

@@ -40,5 +40,11 @@ void mon_memory_fill(MON_ADDR start_addr, MON_ADDR end_addr, unsigned char *data
 void mon_memory_hunt(MON_ADDR start_addr, MON_ADDR end_addr, unsigned char *data);
 void mon_memory_display(int radix_type, MON_ADDR start_addr, MON_ADDR end_addr, mon_display_format_t format);
 void mon_memory_display_data(MON_ADDR start_addr, MON_ADDR end_addr, unsigned int x, unsigned int y);
+void mon_memory_strip_dump_text(char *line);
+void mon_memory_text_column(const char *arg);
+
+/** \brief  MonitorTextColumn values: how the text column of `m` shows bytes */
+#define MON_TEXT_COLUMN_PETSCII     0
+#define MON_TEXT_COLUMN_SCREENCODE  1
 
 #endif

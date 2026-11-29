@@ -262,6 +262,75 @@ typedef struct vice_directx_renderer_context_s {
     /** \brief subframes per frame last logged */
     int crt_logged_subframes;
 
+    /*
+     * GPU CRT shader (<CHIP>Filter = VIDEO_FILTER_GPU). The emulated frame
+     * (VICE's PAL colour, 1x1) goes into a texture at its own size. An
+     * afterglow pass mixes it with the decayed previous result (linear
+     * light, once per emulated frame), then the screen pass draws it with
+     * curvature, rounded corners and scanlines into the back buffer, or into
+     * crt_source_texture when the beam simulation is on as well.
+     */
+
+    /** \brief emulated frame at its own size: [0] = latest field, [1] = the one before */
+    ID3D11Texture2D *shader_frame_texture[2];
+
+    /** \brief shader views of shader_frame_texture */
+    ID3D11ShaderResourceView *shader_frame_srv[2];
+
+    /** \brief size of shader_frame_texture in pixels */
+    unsigned int shader_frame_width[2];
+
+    /** \brief size of shader_frame_texture in pixels */
+    unsigned int shader_frame_height[2];
+
+    /** \brief afterglow results, linear light, used in turn */
+    ID3D11Texture2D *shader_history_texture[2];
+
+    /** \brief shader views of shader_history_texture */
+    ID3D11ShaderResourceView *shader_history_srv[2];
+
+    /** \brief render target views of shader_history_texture */
+    ID3D11RenderTargetView *shader_history_rtv[2];
+
+    /** \brief size of shader_history_texture in pixels */
+    unsigned int shader_history_width;
+
+    /** \brief size of shader_history_texture in pixels */
+    unsigned int shader_history_height;
+
+    /** \brief shader_history_texture holding the latest result */
+    int shader_history_current;
+
+    /** \brief shader_history_texture is cleared and holds a result */
+    bool shader_history_valid;
+
+    /** \brief fullscreen triangle vertex shader */
+    ID3D11VertexShader *shader_vertex_shader;
+
+    /** \brief afterglow pass */
+    ID3D11PixelShader *shader_afterglow_ps;
+
+    /** \brief screen pass: curvature, corners, scanlines */
+    ID3D11PixelShader *shader_screen_ps;
+
+    /** \brief halation blur passes: horizontal, vertical */
+    ID3D11PixelShader *shader_glow_h_ps;
+    ID3D11PixelShader *shader_glow_v_ps;
+
+    /** \brief halation: [0] blurred horizontally, [1] in both directions */
+    ID3D11Texture2D *shader_glow_texture[2];
+    ID3D11ShaderResourceView *shader_glow_srv[2];
+    ID3D11RenderTargetView *shader_glow_rtv[2];
+
+    /** \brief parameters of both passes */
+    ID3D11Buffer *shader_constants;
+
+    /** \brief crt_source_texture as a render target (screen pass with beam simulation) */
+    ID3D11RenderTargetView *shader_crt_source_rtv;
+
+    /** \brief shaders could not be created, don't try again */
+    bool shader_failed;
+
 } vice_directx_renderer_context_t;
 
 double vice_directx_now_ms(void);

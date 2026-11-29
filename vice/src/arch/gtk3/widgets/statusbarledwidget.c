@@ -240,11 +240,17 @@ static gboolean on_button_press_event(GtkWidget *self,
         gboolean active;
         void (*callback)(GtkWidget *, gboolean);
 
+        void (*click)(GtkWidget *);
+
         toggleable = statusbar_led_widget_get_toggleable(self);
         active = statusbar_led_widget_get_active(self);
         callback = get_data(self, "ToggleCallback");
+        click = get_data(self, "ClickCallback");
 
-        if (toggleable) {
+        if (click != NULL) {
+            /* clickable indicator: the LED state is not changed */
+            click(self);
+        } else if (toggleable) {
             active = !active;
             statusbar_led_widget_set_active(self, active);
             if (callback != NULL) {
@@ -276,7 +282,8 @@ static gboolean on_crossing_event(GtkWidget *self,
     GdkWindow *window;
     GdkCursor *cursor = NULL;   /* NULL reverts cursor back to default shape */
 
-    if (get_data(self, "IsToggleable") && event->type == GDK_ENTER_NOTIFY) {
+    if ((get_data(self, "IsToggleable") || get_data(self, "ClickCallback") != NULL)
+            && event->type == GDK_ENTER_NOTIFY) {
         GdkDisplay *display;
 
         display = gtk_widget_get_display(self);
@@ -477,4 +484,20 @@ void statusbar_led_widget_set_toggle_callback(GtkWidget *widget,
                                               void (*cb)(GtkWidget *, gboolean))
 {
     set_data(widget, "ToggleCallback", (gpointer)cb);
+}
+
+
+/** \brief  Set callback for a click on an indicator LED
+ *
+ * Makes the LED clickable (hand pointer) without making it a toggle: a
+ * left click calls \a cb and leaves the LED state alone. Used for LEDs
+ * that show emulator state, where a click opens their settings.
+ *
+ * \param[in]   widget  status bar LED widget
+ * \param[in]   cb      function to call on a left click (NULL: none)
+ */
+void statusbar_led_widget_set_click_callback(GtkWidget *widget,
+                                             void (*cb)(GtkWidget *))
+{
+    set_data(widget, "ClickCallback", (gpointer)cb);
 }

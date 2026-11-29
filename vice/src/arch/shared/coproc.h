@@ -41,4 +41,8 @@ typedef pid_t vice_pid_t;
 int fork_coproc(int *fd_wr, int *fd_rd, char *cmd, vice_pid_t *childpid);
 void kill_coproc(vice_pid_t pid);
 
+/* Wait up to timeout_ms (-1: forever) for the child to exit by itself.
+   Returns 0 when it has exited (the pid is then no longer valid), -1 on timeout. */
+int wait_coproc(vice_pid_t pid, int timeout_ms);
+
 #endif

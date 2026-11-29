@@ -71,4 +71,7 @@ void diagnosticpin_led_set_visible(int bar, gboolean active);
 void supercpu_turbo_led_set_active(int bar, gboolean active);
 void supercpu_jiffy_led_set_active(int bar, gboolean active);
 
+void ui_statusbar_set_cputurbo_state_func(void (*func)(int *engaged, int *mhz));
+void cputurbo_widgets_update(int bar);
+
 #endif

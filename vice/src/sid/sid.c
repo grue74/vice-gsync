@@ -35,9 +35,11 @@
 #include <string.h>
 
 #include "alarm.h"
+#include "archdep.h"
 #include "catweaselmkiii.h"
 #include "fastsid.h"
 #include "hardsid.h"
+#include "hardsidusb.h"
 #include "usbsid.h"
 #include "joyport.h"
 #include "lib.h"
@@ -596,6 +598,11 @@ void sid_reset(void)
 
     memset(siddata, 0, sizeof(siddata));
 
+#ifdef HAVE_HARDSIDUSB
+    /* once per machine reset, also when the sound device failed to open */
+    hardsidusb_reset();
+#endif
+
 /* FIXME: we should really use an alarm to update the POT values every 512
           cycles. unfortunately the current mouse code will not work with
           this approach
@@ -702,9 +709,18 @@ int sid_sound_machine_init_vbr(sound_t *psid, int speed, int cycles_per_sec, int
 
 int sid_sound_machine_init(sound_t *psid, int speed, int cycles_per_sec)
 {
-    #ifdef HAVE_USBSID
-    usbsid_open();
-    #endif
+#ifdef HAVE_USBSID
+    if (sid_engine_type == SID_ENGINE_USBSID) {
+        usbsid_open();
+    }
+#endif
+#ifdef HAVE_HARDSIDUSB
+    if (sid_engine_type == SID_ENGINE_HARDSIDUSB) {
+        /* the SID count, the models or the clock may have changed */
+        hardsidusb_set_machine_parameter(cycles_per_sec);
+        hardsidusb_sound_changed();
+    }
+#endif
     return sid_engine.init(psid, speed, cycles_per_sec, 1000);
 }
 
@@ -760,7 +776,16 @@ void sid_sound_machine_close(sound_t *psid)
     }
 #endif
 #ifdef HAVE_USBSID
-    usbsid_close();
+    if (sid_engine_type == SID_ENGINE_USBSID) {
+        usbsid_close();
+    }
+#endif
+#ifdef HAVE_HARDSIDUSB
+    /* The unit stays open while the sound system is set up again; only the
+       final close at exit silences and closes it. */
+    if (sid_engine_type == SID_ENGINE_HARDSIDUSB && archdep_is_exiting()) {
+        hardsidusb_shutdown();
+    }
 #endif
 }
 
@@ -777,9 +802,11 @@ void sid_sound_machine_store(sound_t *psid, uint16_t addr, uint8_t byte)
 void sid_sound_machine_reset(sound_t *psid, CLOCK cpu_clk)
 {
     sid_engine.reset(psid, cpu_clk);
-    #ifdef HAVE_USBSID
-    usbsid_reset(true); /* This is called when the STOP button is pressed */
-    #endif
+#ifdef HAVE_USBSID
+    if (sid_engine_type == SID_ENGINE_USBSID) {
+        usbsid_reset(true); /* This is called when the STOP button is pressed */
+    }
+#endif
 }
 
 #ifdef SOUND_SYSTEM_FLOAT
@@ -1266,6 +1293,10 @@ int sid_sound_machine_cycle_based(void)
         case SID_ENGINE_USBSID:
             return 0;
 #endif
+#ifdef HAVE_HARDSIDUSB
+        case SID_ENGINE_HARDSIDUSB:
+            return 0;
+#endif
     }
 
     return 0;
@@ -1338,6 +1369,13 @@ static void set_sound_func(void)
             sid_dump_func = NULL; /* TODO: usbsid dump */
         }
 #endif
+#ifdef HAVE_HARDSIDUSB
+        if (sid_engine_type == SID_ENGINE_HARDSIDUSB) {
+            sid_read_func = hardsidusb_read;
+            sid_store_func = hardsidusb_store;
+            sid_dump_func = NULL;
+        }
+#endif
     }
 }
 
@@ -1401,6 +1439,21 @@ int sid_engine_set(int engine)
         usbsid_close();
     }
 #endif
+#ifdef HAVE_HARDSIDUSB
+    /* The open only starts the library's service thread: the unit is found
+       and opened in the background, so a missing unit never fails the
+       SidEngine setting (and nothing is logged before the log exists). */
+    if (engine == SID_ENGINE_HARDSIDUSB
+        && sid_engine_type != SID_ENGINE_HARDSIDUSB) {
+        if (hardsidusb_open() < 0) {
+            return -1;
+        }
+    }
+    if (engine != SID_ENGINE_HARDSIDUSB
+        && sid_engine_type == SID_ENGINE_HARDSIDUSB) {
+        hardsidusb_close();
+    }
+#endif
     sid_engine_type = engine;
 
     set_sound_func();
@@ -1440,6 +1493,9 @@ void sid_set_machine_parameter(long clock_rate)
 #ifdef HAVE_USBSID
     usbsid_set_machine_parameter(clock_rate);
 #endif
+#ifdef HAVE_HARDSIDUSB
+    hardsidusb_set_machine_parameter(clock_rate);
+#endif
 }
 
 
@@ -1477,6 +1533,8 @@ int sid_engine_get_max_sids(int engine)
 #endif
         case SID_ENGINE_USBSID:
             return SID_ENGINE_USBSID_NUM_SIDS;
+        case SID_ENGINE_HARDSIDUSB:
+            return SID_ENGINE_HARDSIDUSB_NUM_SIDS;
         default:
             /* unknow engine */
             return -1;
@@ -1577,7 +1635,15 @@ void fakesid_reset(struct sound_s *psid, CLOCK cpu_clk) {
 
 int fakesid_calculate_samples(struct sound_s *psid, short *pbuf, int nr,
                             int interleave, CLOCK *delta_t) {
-    memset(pbuf, 0, 2 * nr);
+    int i;
+
+    /* Silence this SID's samples only: with stereo output the buffer holds
+       both channels interleaved (SID 2 starts at pbuf + 1), so a plain
+       memset of nr samples would clear half of each channel and leave the
+       rest of the buffer's old contents to be played as clicks. */
+    for (i = 0; i < nr; i++) {
+        pbuf[i * interleave] = 0;
+    }
     return nr;
 }
 char *fakesid_dump_state(struct sound_s *psid) {

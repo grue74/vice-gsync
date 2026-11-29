@@ -615,6 +615,8 @@ void statusbar_speed_widget_update(GtkWidget *widget,
 #else
     /* warp */
     warp_led_set_active(window_identity, vsync_metric_warp_enabled);
+    /* x64/x64sc CPU turbo */
+    cputurbo_widgets_update(window_identity);
     state->last_warp = vsync_metric_warp_enabled;
     /* pause */
     pause_led_set_active(window_identity, is_paused);

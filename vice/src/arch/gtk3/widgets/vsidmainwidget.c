@@ -70,6 +70,9 @@ static GtkWidget *control_widget;
 /** \brief  Mixer controls grid */
 static GtkWidget *mixer_widget;
 
+/** \brief  Scrolled window around the SID panel */
+static GtkWidget *mixer_scroll;
+
 /** \brief  STIL view grid */
 static GtkWidget *stil_widget;
 
@@ -322,6 +325,67 @@ static void on_drag_data_received(
 
 }
 
+/** \brief  Make the VSID window fit the work area of its monitor
+ *
+ * The window opens at its natural size (VSID doesn't restore a saved size),
+ * which with the SID panel can be taller than a laptop screen. The panel is in
+ * a scrolled window, so the window can be made lower; the panel then scrolls.
+ * Runs once, from the main loop after the window was mapped and placed.
+ */
+static gboolean fit_window_to_screen(gpointer data)
+{
+    GtkWidget *toplevel = gtk_widget_get_toplevel(GTK_WIDGET(data));
+    GdkWindow *gdkwin;
+    GdkMonitor *monitor;
+    GdkRectangle work;
+    GdkRectangle frame;
+    int width;
+    int height;
+    int border;
+    int max_height;
+
+    if (!GTK_IS_WINDOW(toplevel)) {
+        return G_SOURCE_REMOVE;
+    }
+    gdkwin = gtk_widget_get_window(toplevel);
+    if (gdkwin == NULL) {
+        return G_SOURCE_REMOVE;
+    }
+    monitor = gdk_display_get_monitor_at_window(gdk_window_get_display(gdkwin), gdkwin);
+    if (monitor == NULL) {
+        return G_SOURCE_REMOVE;
+    }
+    gdk_monitor_get_workarea(monitor, &work);
+    gdk_window_get_frame_extents(gdkwin, &frame);
+    gtk_window_get_size(GTK_WINDOW(toplevel), &width, &height);
+
+    /* title bar and borders: frame height minus client height */
+    border = frame.height - height;
+    if (border < 0) {
+        border = 0;
+    }
+    max_height = work.height - border;
+    if (height > max_height && max_height > 200) {
+        gtk_window_resize(GTK_WINDOW(toplevel), width, max_height);
+    }
+    /* keep the title bar and the bottom on the screen */
+    if (frame.y < work.y || frame.y + MIN(frame.height, work.height) > work.y + work.height) {
+        gtk_window_move(GTK_WINDOW(toplevel), frame.x, work.y);
+    }
+    return G_SOURCE_REMOVE;
+}
+
+/** \brief  Main widget mapped: fit the window to the screen once */
+static void on_main_widget_map(GtkWidget *widget, gpointer data)
+{
+    static gboolean fitted = FALSE;
+
+    if (!fitted) {
+        fitted = TRUE;
+        g_idle_add(fit_window_to_screen, widget);
+    }
+}
+
 /** \brief Called each frame for UI updates
  */
 void vsid_main_widget_update(void)
@@ -357,10 +421,21 @@ GtkWidget *vsid_main_widget_create(void)
     control_widget = vsid_control_widget_create();
     gtk_grid_attach(GTK_GRID(left_pane), control_widget, 0, 1, 1, 1);
 
+    /* the SID panel scrolls when the window is lower than the panel (laptop
+     * screens): it asks for its full height, and on_main_widget_map() makes
+     * the window fit the screen */
     vsid_mixer_widget_set_export_handler(vsid_export_dialog_show);
     mixer_widget = vsid_mixer_widget_create();
-    gtk_widget_set_valign(mixer_widget, GTK_ALIGN_END);
-    gtk_grid_attach(GTK_GRID(left_pane), mixer_widget, 0, 2, 1, 1);
+    mixer_scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(mixer_scroll),
+                                   GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_scrolled_window_set_propagate_natural_width(GTK_SCROLLED_WINDOW(mixer_scroll), TRUE);
+    gtk_scrolled_window_set_propagate_natural_height(GTK_SCROLLED_WINDOW(mixer_scroll), TRUE);
+    gtk_scrolled_window_set_min_content_height(GTK_SCROLLED_WINDOW(mixer_scroll), 120);
+    gtk_container_add(GTK_CONTAINER(mixer_scroll), mixer_widget);
+    gtk_widget_set_valign(mixer_scroll, GTK_ALIGN_END);
+    gtk_widget_set_vexpand(mixer_scroll, TRUE);
+    gtk_grid_attach(GTK_GRID(left_pane), mixer_scroll, 0, 2, 1, 1);
 
     gtk_widget_set_hexpand(left_pane, FALSE);
     gtk_grid_attach(GTK_GRID(grid), left_pane, 0, 0, 1, 2);
@@ -377,6 +452,7 @@ GtkWidget *vsid_main_widget_create(void)
 
 
     gtk_widget_set_vexpand(grid, TRUE);
+    g_signal_connect(grid, "map", G_CALLBACK(on_main_widget_map), NULL);
 
     /*
      * Set up drag-n-drop handlers
