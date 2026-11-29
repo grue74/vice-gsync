@@ -58,16 +58,26 @@ Audio (reSIDfp):
 - Fix: no `std::call_once`, which crashed MinGW PGO builds.
 
 Features:
-- Ultimate 64 style CPU turbo, 1-48 MHz, in x64sc and x64 (U64 registers).
-- Ultimate Command Interface (UCI) emulation: DOS, TCP/UDP network, control targets (netsid runs).
+- HardSID USB: HardSID 4U / UPlay / Uno played directly over USB, no vendor driver (by Max Vilkki).
+- Ultimate 64 style CPU turbo, 1-48 MHz, in x64sc and x64 (U64 registers); tick box and light on the status bar.
+- Ultimate Command Interface (UCI) emulation: DOS, TCP/UDP network, control targets (netsid runs); its own settings page.
 - Sound is kept in warp mode when recording, so netsid captures are complete.
 - VSID: a full SID panel with every filter slider.
 - VSID: export tunes to MP3, FLAC, Ogg Vorbis or WAV, with song lengths and fade-out.
+- Video recording: audio and video stay in sync; ffmpeg recording works on Windows.
+- WASAPI sound driver on Windows.
 - Status bar mixer: C1/C2 and the other filter sliders.
 - Larger settings dialog; pages that don't fit scroll.
+- Refresh rate shown with two decimals.
 - CMake / Visual Studio (MSVC + vcpkg) build.
 - Remote monitor works with telnet clients such as PuTTY.
-- HardSID USB: HardSID 4U / UPlay / Uno played directly over USB, no vendor driver (by Max Vilkki).
+- Windows release with MIDI, ethernet, FastSID, GIF screenshots, MP3 decoding, web links, HardSID USB and USBSID-Pico built in.
+
+Fixes:
+- Kernal traps work again: T64 files load and autostart, LOAD from disk with true drive emulation off works (broken upstream since 2026-11-21).
+- T64 with several files is attached, not autostarted; LOAD works at once.
+- Much faster GUI on Windows: the GUI fonts stay cached.
+- MIDI bytes sent at the real wire speed.
 
 ### GPU CRT shader
 
