@@ -83,7 +83,10 @@ configure option. CPU palette and video-filter rendering feed an RGBA8 nearest
 pipeline loaded from the installed `Metal/nearest.metal` resource. Aspect,
 mirroring, clockwise rotation and backing-pixel layout are per canvas. Metal
 scaling is nearest-neighbor; GL's bicubic and interlaced scaler paths are not
-Metal shader modes.
+Metal shader modes. The GPU CRT shader (section 13) exists only in the GL
+renderer, so a canvas whose `<CHIP>Filter` is the GPU CRT shader at startup
+uses OpenGL, paced and doubled like the fallback below; selecting it later
+takes effect at the next start.
 
 Metal initialization checks the device, command queue, bundled shader and
 pipelines. Any initialization failure selects the existing OpenGL backend and
