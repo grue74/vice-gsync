@@ -404,6 +404,19 @@ reSIDfp used one value for both capacitors.
   set to its default on loading, so a setting always sounds the same. Both places share
   one list, stored in `sidfilter-presets.txt` in the VICE configuration
   directory, one line per preset (`widgets/sidfilterpresets.c`).
+- **6581 chip profiles** (Settings > Audio > SID, "ReSIDfp 6581 profile"):
+  upstream's list of 58 composer names, each of which only set the filter
+  range, is replaced by four full profiles: **reSIDfp default**, **6581R3**
+  (fitted to F1 Simulator, Lightforce and Shades; snake resistor set by ear
+  to x0.50), **6581R4** (fitted to Hard Track, Dune's K Remix and BMX Kidz
+  #4) and **6581R4 Hard Track**. A profile sets every reSIDfp 6581 filter
+  value (curve, range, DAC kink, snake, op-amp gain, resonance Q and
+  strength, wave offset, combined waveforms, C1/C2, curve knots); values it
+  doesn't name go to their defaults. Not the 8580 or reSID values. The
+  sliders on the page follow the chosen profile. Why: the old list was too
+  long to be usable and ignored every newer tunable.
+- VSID: the SID panel scrolls, and the window is made lower and moved up when
+  it opens taller than the screen's work area (it didn't fit on a laptop).
 
 **Measured** (voice 3 white noise through the lowpass at resonance 15,
 recorded to wav, 2-pole fit of the spectrum; repeat runs agree within 0.2 %):
