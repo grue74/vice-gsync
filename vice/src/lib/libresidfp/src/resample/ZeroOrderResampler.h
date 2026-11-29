@@ -45,14 +45,21 @@ private:
     /// Number of cycles per sample
     const int cyclesPerSample;
 
+    /// Fractional part of the step that cyclesPerSample truncates (1/2^32 units)
+    const uint32_t cyclesPerSampleFrac;
+
     int sampleOffset = 0;
+
+    /// Accumulated step fraction, adds one unit to sampleOffset on overflow
+    uint32_t sampleOffsetFrac = 0;
 
     /// Calculated sample
     int32_t outputValue = 0;
 
 public:
     ZeroOrderResampler(double clockFrequency, double samplingFrequency) :
-        cyclesPerSample(static_cast<int>(clockFrequency / samplingFrequency * 1024.))
+        cyclesPerSample(static_cast<int>(clockFrequency / samplingFrequency * 1024.)),
+        cyclesPerSampleFrac(stepFraction(clockFrequency, samplingFrequency))
     {}
 
     bool input(int sample) override
@@ -64,6 +71,12 @@ public:
             outputValue = cachedSample + (sampleOffset * (sample - cachedSample) >> 10);
             ready = true;
             sampleOffset += cyclesPerSample;
+            sampleOffsetFrac += cyclesPerSampleFrac;
+            if (sampleOffsetFrac < cyclesPerSampleFrac)
+            {
+                // carry: the truncated parts add up to one more 1/1024 cycle
+                ++sampleOffset;
+            }
         }
 
         sampleOffset -= 1024;
@@ -78,6 +91,7 @@ public:
     void reset() override
     {
         sampleOffset = 0;
+        sampleOffsetFrac = 0;
         cachedSample = 0;
         outputValue = 0;
     }

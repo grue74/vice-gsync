@@ -124,6 +124,11 @@ error:
 #define AVIOUTw(_S_)  do { uint16_t w = HTOLE16(_S_); memcpy(&avi_header[header_pos], &w, 2); header_pos += 2; } while (0)
 #define AVIOUTd(_S_)  do { uint32_t d = HTOLE32(_S_); memcpy(&avi_header[header_pos], &d, 4); header_pos += 4; } while (0)
 
+void zmbv_avi_set_audiorate (zmbv_avi_t zavi, int audiorate) {
+  if (zavi != NULL && audiorate > 0) zavi->audiorate = (uint32_t)audiorate;
+}
+
+
 int zmbv_avi_stop (zmbv_avi_t zavi) {
   int res = -1;
   if (zavi != NULL) {

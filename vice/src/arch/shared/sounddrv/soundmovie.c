@@ -36,6 +36,7 @@
 #include "types.h"
 #include "archdep.h"
 #include "soundmovie.h"
+#include "vsync.h"
 
 static soundmovie_buffer_t *buffer = NULL;
 static soundmovie_funcs_t  *funcs = NULL;
@@ -75,6 +76,13 @@ static int soundmovie_write(int16_t *pbuf, size_t nr)
         return 0;
     }
     if ((buffer == NULL) || (buffer->size == 0)) {
+        return 0;
+    }
+
+    /* Video recording skips the frames while warp is on (screenshot.c), so
+       skip the sound too: otherwise every bit of warp (autostart, loading)
+       moves the audio ahead of the picture for the rest of the recording. */
+    if (vsync_get_warp_mode()) {
         return 0;
     }
 

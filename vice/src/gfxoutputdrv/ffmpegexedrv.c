@@ -31,36 +31,45 @@
     driver. Instead of linking in the libraries, this one calls the ffmpeg
     executable and pipes the data to it.
 
-    bugs/open ends:
-    - audio-only saving does not work correctly, apparently due to how the codecs
-      are being listed (and somehow the results come out wrong)
-    - there should probably be an endianess conversion for the audio stream
-    - there should probably be a check that makes sure "ffmpeg" exists and
-      can be executed
-    - the available codecs/containers should get queried from the ffmpeg binary
+    Video and audio go to ffmpeg's stdin as ONE stream: a live Matroska
+    stream (unknown sizes) with a raw RGB24 video track and a 16-bit PCM audio
+    track. Every block carries its exact time stamp: video frame n is at
+    n * cycles_per_frame / cycles_per_second, audio sample n at n / rate.
+
+    Earlier versions sent video and audio through two TCP sockets that ffmpeg
+    listened on, written one after the other by the emulation thread. That
+    deadlocked whenever ffmpeg waited for one input while VICE was blocked
+    writing the other one (ffmpeg probes and opens its inputs one by one, and
+    throttles an input that runs ahead). Small Windows socket buffers made it
+    happen at once there. The two streams were also kept in step by dropping
+    or doubling video frames, and the audio was primed with 4 seconds of
+    silence that ffmpeg cut off again with "-ss 4".
 
     * https://ffmpeg.org/ffmpeg.html
-    * https://ffmpeg.org/~michael/nut.txt
-    * https://github.com/lu-zero/nut/blob/master/src/
-    * https://gist.github.com/victusfate/b1fbc822957020bfc063
-
+    * https://www.matroska.org/technical/elements.html
  */
 
 /* #define DEBUG_FFMPEG */
-/* #define DEBUG_FFMPEG_FRAMES */
 
 #include "vice.h"
-
-#include <assert.h>
 
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <inttypes.h>
-#include <math.h>
+#include <errno.h>
+
+#ifdef WINDOWS_COMPILE
+#include <windows.h>
+#include <io.h>
+#else
+#include <unistd.h>
+#include <fcntl.h>
+#endif
 
 #include "archdep.h"
-#include "archdep_sleep.h"
+#include "archdep_file_exists.h"
+#include "archdep_program_path.h"
 #include "cmdline.h"
 #include "coproc.h"
 #include "ffmpegexedrv.h"
@@ -74,20 +83,11 @@
 #include "soundmovie.h"
 #include "uiapi.h"
 #include "util.h"
-#include "vicesocket.h"
-
-/* #define VICE_IS_SERVER */
 
 #ifdef DEBUG_FFMPEG
 #define DBG(x) log_printf  x
 #else
 #define DBG(x)
-#endif
-
-#ifdef DEBUG_FFMPEG_FRAMES
-#define DBGFRAMES(x) log_printf  x
-#else
-#define DBGFRAMES(x)
 #endif
 
 #define AV_CODEC_ID_NONE      0
@@ -104,15 +104,15 @@
 #define AV_CODEC_ID_THEORA          11
 #define AV_CODEC_ID_H265            12
 
-/* FIXME: check/fix make sure this returns valid ffmpeg vcodec/acodec strings */
-static char *av_codec_get_option(int id)
+/* ffmpeg codec names (each selects ffmpeg's default encoder for it) */
+static const char *av_codec_get_option(int id)
 {
     switch(id) {
         case AV_CODEC_ID_NONE: return "none";
         case AV_CODEC_ID_MP2: return "mp2";
         case AV_CODEC_ID_MP3: return "mp3";
         case AV_CODEC_ID_FLAC: return "flac";
-        case AV_CODEC_ID_PCM_S16LE: return "s16le";
+        case AV_CODEC_ID_PCM_S16LE: return "pcm_s16le";   /* "s16le" is a format, not a codec */
         case AV_CODEC_ID_AAC: return "aac";
         case AV_CODEC_ID_AC3: return "ac3";
         case AV_CODEC_ID_MPEG4: return "mpeg4";
@@ -120,7 +120,7 @@ static char *av_codec_get_option(int id)
         case AV_CODEC_ID_FFV1: return "ffv1";
         case AV_CODEC_ID_H264: return "h264";
         case AV_CODEC_ID_THEORA: return "theora";
-        case AV_CODEC_ID_H265: return "h265";
+        case AV_CODEC_ID_H265: return "hevc";             /* ffmpeg has no codec called "h265" */
         default: return "unknown";
     }
 }
@@ -180,13 +180,6 @@ static gfxoutputdrv_codec_t mp2_audio_codeclist[] = {
     { 0, NULL }
 };
 
-#if 0
-static gfxoutputdrv_codec_t none_codeclist[] = {
-    { AV_CODEC_ID_NONE, "" },
-    { 0, NULL }
-};
-#endif
-
 #define VIDEO_OPTIONS \
     (GFXOUTPUTDRV_HAS_AUDIO_CODECS | \
      GFXOUTPUTDRV_HAS_VIDEO_CODECS | \
@@ -207,76 +200,73 @@ static gfxoutputdrv_format_t output_formats_to_test[] =
     { "avi",        avi_audio_codeclist, avi_video_codeclist, VIDEO_OPTIONS },
     { "matroska",   mp4_audio_codeclist, mp4_video_codeclist, VIDEO_OPTIONS },
     { "wav",        avi_audio_codeclist, NULL,                AUDIO_OPTIONS },
-    { "mp3",        mp3_audio_codeclist, NULL,                AUDIO_OPTIONS }, /* formats expects png which fails in VICE */
+    { "mp3",        mp3_audio_codeclist, NULL,                AUDIO_OPTIONS },
     { "mp2",        mp2_audio_codeclist, NULL,                AUDIO_OPTIONS },
     { NULL, NULL, NULL, 0 }
 };
 
 /******************************************************************************/
 
-/* general */
-static int file_init_done;
-
-#define DUMMY_FRAMES_VIDEO  1
-#define DUMMY_FRAMES_AUDIO  ((int)round(fps * (double)AUDIO_SKIP_SECONDS))
-
-#define AUDIO_SKIP_SECONDS  4
-
-#define SOCKETS_RANGE_FIRST 53248
-#define SOCKETS_RANGE_LAST  57343
-static int current_video_port = SOCKETS_RANGE_FIRST;
-static int current_audio_port = SOCKETS_RANGE_FIRST + 1;
-
 /* input video stream */
 #define INPUT_VIDEO_BPP     3
 
-static double time_base;
-static double fps;                  /* frames per second */
-static uint64_t framecounter = 0;   /* number of processed video frames */
+/* time stamp unit of the Matroska stream: 10 us. The time stamps are
+   computed from frame and sample counts, so the rounding never adds up. */
+#define MKV_TICKS_PER_SECOND    100000
+#define MKV_TIMESTAMP_SCALE_NS  (1000000000 / MKV_TICKS_PER_SECOND)
+
+/* block time stamps are 16-bit offsets from the cluster's time stamp */
+#define MKV_CLUSTER_SPAN        30000
+
+#define MKV_TRACK_VIDEO     1
+#define MKV_TRACK_AUDIO     2
+
+/* how long to wait for ffmpeg to finish the file (ms) */
+#define FFMPEG_FINISH_WAIT_STOP     3000
+#define FFMPEG_FINISH_WAIT_EXIT     30000
+
+/* input audio buffer (soundmovie), in samples (all channels) */
+#define AUDIO_BUFFER_SAMPLES        0x400
+#define AUDIO_BUFFER_MAX_CHANNELS   2
 
 typedef struct {
     uint8_t *data;
     int linesize;
 } VIDEOFrame;
-static VIDEOFrame *video_st_frame;
 
-/* input audio stream */
-#define AUDIO_BUFFER_SAMPLES        0x400
-#define AUDIO_BUFFER_MAX_CHANNELS   2
-
-static soundmovie_buffer_t ffmpegexedrv_audio_in;
-static int audio_init_done;
-static int audio_is_open;
-static int audio_has_codec = -1;
-static uint64_t audio_input_counter = 0;    /* total samples played */
-static int audio_input_sample_rate = -1;    /* samples per second */
-static int audio_input_channels = -1;
-
-/* output video */
-static int video_init_done;
-static int video_is_open;
-static int video_has_codec = -1;
+static VIDEOFrame *video_st_frame = NULL;
 static int video_width = -1;
 static int video_height = -1;
+static int video_enabled = 0;           /* the format has video and a codec is set */
+static uint64_t video_frames_seen = 0;  /* frames offered by screenshot_record() */
+static uint64_t video_frames_written = 0;
+static long cycles_per_frame = 0;
+static long cycles_per_second = 0;
 
-/* ffmpeg interface */
-static int ffmpeg_stdin = 0;
-static int ffmpeg_stdout = 0;
-static vice_pid_t ffmpeg_pid = 0;
+static soundmovie_buffer_t ffmpegexedrv_audio_in;
+static int audio_enabled = 0;           /* the format has audio and a codec is set */
+static int audio_ready = 0;             /* sound device opened, rate known */
+static uint64_t audio_samples_written = 0;  /* sample frames (all channels) */
+static int audio_input_sample_rate = -1;
+static int audio_input_channels = -1;
 
-static vice_network_socket_t *ffmpeg_video_socket = NULL;
-static vice_network_socket_t *ffmpeg_audio_socket = NULL;
-#ifdef VICE_IS_SERVER
-static vice_network_socket_t *ffmpeg_video_listen_socket = NULL;
-static vice_network_socket_t *ffmpeg_audio_listen_socket = NULL;
-#endif
+/* ffmpeg process */
+static int ffmpeg_stdin = -1;           /* we write the Matroska stream here */
+static int ffmpeg_stdout = -1;          /* ffmpeg's messages (stdout + stderr) */
+static vice_pid_t ffmpeg_pid = VICE_PID_INVALID;
+static vice_pid_t ffmpeg_finishing_pid = VICE_PID_INVALID;  /* stopped, still writing its file */
+static int ffmpeg_running = 0;
+static int ffmpeg_failed = 0;           /* a write failed: stop the recording */
+static char ffmpeg_message[256];        /* last line ffmpeg printed */
+
+static int64_t mkv_cluster_ts = -1;     /* time stamp of the open cluster, -1: none */
+
 static char *outfilename = NULL;
 
 log_t ffmpeg_log = LOG_DEFAULT;
 
 /******************************************************************************/
 
-static int ffmpegexedrv_init_file(void);
 static void ffmpegexedrv_shutdown(void);
 
 /******************************************************************************/
@@ -426,656 +416,563 @@ static int ffmpegexedrv_cmdline_options_init(void)
     return cmdline_register_options(cmdline_options);
 }
 
-/*---------------------------------------------------------------------*/
+/******************************************************************************/
+/* the ffmpeg process */
 
-static void log_resource_values(const char *func)
+/* The ffmpeg command: ffmpeg(.exe) next to the VICE executable if there is
+   one (the Windows builds can ship it there), else "ffmpeg" from the PATH. */
+static char *ffmpeg_command_name(void)
 {
-    DBG(("%s FFMPEGFormat:%s", func, ffmpegexe_format));
-    DBG(("%s FFMPEGVideoCodec:%d:'%s'", func, video_codec, av_codec_get_option(video_codec)));
-    DBG(("%s FFMPEGVideoBitrate:%d", func, video_bitrate));
-    DBG(("%s FFMPEGAudioCodec:%d:'%s'", func, audio_codec, av_codec_get_option(audio_codec)));
-    DBG(("%s FFMPEGAudioBitrate:%d", func, audio_bitrate));
-    DBG(("%s FFMPEGVideoHalveFramerate:%d", func, video_halve_framerate));
+#ifdef WINDOWS_COMPILE
+    const char *prog = archdep_program_path();
+    const char *sep = prog != NULL ? strrchr(prog, '\\') : NULL;
+
+    if (sep != NULL) {
+        char *dir = lib_strdup(prog);
+        char *exe;
+
+        dir[sep - prog + 1] = '\0';
+        exe = util_concat(dir, "ffmpeg.exe", NULL);
+        lib_free(dir);
+        if (archdep_file_exists(exe)) {
+            char *quoted = util_concat("\"", exe, "\"", NULL);
+            lib_free(exe);
+            return quoted;
+        }
+        lib_free(exe);
+    }
+#endif
+    return lib_strdup("ffmpeg");
 }
 
-static void prepare_port_numbers(void)
+/* Quote a file name for the shell that runs the command. */
+static char *quote_filename(const char *name)
 {
-    current_video_port += 2;
-    current_audio_port += 2;
-    if (current_audio_port > SOCKETS_RANGE_LAST) {
-        current_video_port = SOCKETS_RANGE_FIRST;
-        current_audio_port = SOCKETS_RANGE_FIRST + 1;
+#ifdef WINDOWS_COMPILE
+    /* cmd.exe: Windows file names can not contain double quotes */
+    return util_concat("\"", name, "\"", NULL);
+#else
+    /* sh: single quotes, each ' becomes '\'' */
+    size_t len = strlen(name);
+    char *out = lib_malloc(len * 4 + 3);
+    char *p = out;
+    size_t i;
+
+    *p++ = '\'';
+    for (i = 0; i < len; i++) {
+        if (name[i] == '\'') {
+            memcpy(p, "'\\''", 4);
+            p += 4;
+        } else {
+            *p++ = name[i];
+        }
     }
-    log_message(ffmpeg_log, "prepare_port_numbers %d:%d", current_video_port, current_audio_port);
+    *p++ = '\'';
+    *p = '\0';
+    return out;
+#endif
 }
 
-static ssize_t write_video_frame(VIDEOFrame *pic)
+/* Read what ffmpeg printed so far (never blocks), log it line by line and
+   keep the first line for an error message. */
+static void drain_ffmpeg_output(int fd)
 {
-    ssize_t len = INPUT_VIDEO_BPP * video_height * video_width;
-    ssize_t res;
+    static char line[256];
+    static size_t line_len = 0;
+    char buf[512];
+    int n;
+    int i;
 
-    if ((video_has_codec > 0) && (video_codec != AV_CODEC_ID_NONE)) {
-        if (ffmpeg_video_socket == 0) {
-            log_error(ffmpeg_log, "FFMPEG: write_video_frame ffmpeg_video_socket is 0 (framecount:%"PRIu64")", framecounter);
-            return -1;
-        }
-        res = vice_network_send(ffmpeg_video_socket, pic->data, len, 0 /* flags */);
-        if (res < 0) {
-            return -1;
-        }
-        return len - res;
+    if (fd < 0) {
+        return;
     }
-    return 0;
-}
-
-static int write_initial_video_frames(void)
-{
-    int len;
-    int frm;
-    /* clear frame */
-    len = INPUT_VIDEO_BPP * video_height * video_width;
-    DBG(("video len:%d (%d)", len, len * DUMMY_FRAMES_VIDEO));
-    memset(video_st_frame->data, 0, len);
-    for (frm = 0; frm < DUMMY_FRAMES_VIDEO; frm++) {
-        if (write_video_frame(video_st_frame) < 0) {
-            return -1;
+    for (;;) {
+#ifdef WINDOWS_COMPILE
+        DWORD avail = 0;
+        HANDLE h = (HANDLE)_get_osfhandle(fd);
+        if (h == INVALID_HANDLE_VALUE || !PeekNamedPipe(h, NULL, 0, NULL, &avail, NULL) || avail == 0) {
+            break;
         }
-    }
-    return 0;
-}
-
-static int write_initial_audio_frames(void)
-{
-    ssize_t len;
-    int frm;
-    ssize_t res;
-
-    /* clear frame */
-    len = (sizeof(uint16_t) * audio_input_sample_rate) / fps;
-    if (video_halve_framerate) {
-        len /= 2;
-    }
-    DBG(("audio len:%zd (%zd)", len, len * DUMMY_FRAMES_AUDIO));
-    memset(ffmpegexedrv_audio_in.buffer, 0, len);
-    for (frm = 0; frm < DUMMY_FRAMES_AUDIO; frm++) {
-        res = vice_network_send(ffmpeg_audio_socket, ffmpegexedrv_audio_in.buffer, len, 0 /* flags */);
-        if (res != len) {
-            log_error(ffmpeg_log, "ffmpegexedrv: Error writing to AUDIO socket");
-            return -1;
+        n = read(fd, buf, avail < sizeof(buf) ? (unsigned int)avail : (unsigned int)sizeof(buf));
+#else
+        n = (int)read(fd, buf, sizeof(buf));
+#endif
+        if (n <= 0) {
+            break;
         }
-        if (audio_input_channels == 2) {
-            /* stereo - send twice the amount of data */
-            res = vice_network_send(ffmpeg_audio_socket, ffmpegexedrv_audio_in.buffer, len, 0 /* flags */);
-            if (res != len) {
-                log_error(ffmpeg_log, "ffmpegexedrv: Error writing to AUDIO socket");
-                return -1;
+        for (i = 0; i < n; i++) {
+            char c = buf[i];
+            if (c == '\n' || c == '\r') {
+                if (line_len > 0) {
+                    line[line_len] = '\0';
+                    log_message(ffmpeg_log, "ffmpeg: %s", line);
+                    if (ffmpeg_message[0] == '\0') {
+                        /* the first error names the cause, the rest follow from it */
+                        strcpy(ffmpeg_message, line);
+                    }
+                    line_len = 0;
+                }
+            } else if (line_len < sizeof(line) - 1) {
+                line[line_len++] = c;
             }
         }
     }
-    return 0;
 }
 
-#ifdef VICE_IS_SERVER
-/* Try to find two ports that we can use. This doesn't work as expected :/ */
-static void find_ports(void)
+static void close_fd(int *fd)
 {
-    int port;
-    for (port = 49152; port < 65535; port++) {
-        vice_network_socket_address_t *ad = NULL;
-        vice_network_socket_t *s = NULL;
-        ad = vice_network_address_generate("127.0.0.1", port);
-        if (!ad) {
-            log_error(ffmpeg_log, "Bad device name (port:%d).\n", port);
-        }
-        /* connect socket */
-        s = vice_network_server(ad);
-        if (!s) {
-            log_error(ffmpeg_log, "Bad port number (port:%d).\n", port);
-        } else {
-            /*log_error(ffmpeg_log, "Good port number (port:%d).\n", port);*/
-            vice_network_socket_close(s);
-        }
-        if (ad) {
-            vice_network_address_close(ad);
-        }
+    if (*fd >= 0) {
+        close(*fd);
+        *fd = -1;
     }
 }
-#endif
 
+/* Wait for an earlier ffmpeg that is still finishing its file. */
+static void wait_for_finishing_ffmpeg(int timeout_ms)
+{
+    if (ffmpeg_finishing_pid != VICE_PID_INVALID) {
+        if (wait_coproc(ffmpeg_finishing_pid, timeout_ms) < 0) {
+            log_warning(ffmpeg_log, "ffmpeg did not finish its file in time, stopping it.");
+            kill_coproc(ffmpeg_finishing_pid);
+        }
+        ffmpeg_finishing_pid = VICE_PID_INVALID;
+    }
+}
+
+/* Check that "ffmpeg -version" runs and prints its banner. */
 static int test_ffmpeg_executable(void)
 {
-#if 0
-    int ret;
-    char *argv[5];
-    /* `exec*()' does not want these to be constant...  */
-    argv[0] = lib_strdup("ffmpeg");
-    argv[1] = lib_strdup("-hide_banner");
-    argv[2] = lib_strdup("-loglevel");
-    argv[3] = lib_strdup("quiet");
-    argv[4] = NULL;
+    int fd_wr = -1;
+    int fd_rd = -1;
+    vice_pid_t pid = VICE_PID_INVALID;
+    char output[0x100];
+    size_t got = 0;
+    char *name = ffmpeg_command_name();
+    char *command = util_concat(name, " -hide_banner -version"
+#ifndef WINDOWS_COMPILE
+                                " 2>&1"
+#endif
+                                , NULL);
+    int res = -1;
 
-    ret = archdep_spawn("ffmpeg", argv, NULL, NULL);
-
-    lib_free(argv[0]);
-    lib_free(argv[1]);
-    lib_free(argv[2]);
-    lib_free(argv[3]);
-
-    /* NOTE: ffmpeg returns 1 (not 0) on success */
-    if (ret != 1) {
-        log_error(ffmpeg_log, "ffmpeg executable can not be started. (ret:%d)", ret);
+    lib_free(name);
+    if (fork_coproc(&fd_wr, &fd_rd, command, &pid) < 0) {
+        log_error(ffmpeg_log, "Cannot start '%s'.", command);
+        lib_free(command);
         return -1;
     }
-    return 0;
-#else
-    static int test_stdin = -1;
-    static int test_stdout = -1;
-    static vice_pid_t test_pid = VICE_PID_INVALID;
-    int res = -1;
-#ifndef WINDOWS_COMPILE
-    size_t n;
-    static char output[0x40];
-#endif
-    static char command[0x40] = {
-        "ffmpeg 2>&1"   /* redirect stderr to stdout. this better works on the big 3 */
-    };
-    /* kill old process in case it is still running for whatever reason */
-    if (test_pid != VICE_PID_INVALID) {
-        kill_coproc(test_pid);
-        test_pid = VICE_PID_INVALID;
-    }
-    if (test_stdin != -1) {
-        close(test_stdin);
-        test_stdin = -1;
-    }
-    if (test_stdout != -1) {
-        close(test_stdout);
-        test_stdout = -1;
-    }
-    DBG(("test_ffmpeg_executable: '%s'", command));
-    /*log_printf("fork command:%s", command);*/
-    if (fork_coproc(&test_stdin, &test_stdout, command, &test_pid) < 0) {
-        log_error(ffmpeg_log, "Cannot fork ffmpeg process '%s'.", command);
-        goto testend;
-    }
-    /*log_printf("test_ffmpeg_executable pid:%d stdin:%d stdout:%d", test_pid, test_stdin, test_stdout);*/
-#ifdef WINDOWS_COMPILE
-    if (test_pid == VICE_PID_INVALID) {
-        log_error(ffmpeg_log, "Cannot fork ffmpeg process '%s' (pid == NULL).", command);
-#else
-    if (test_pid <= 0) {
-        log_error(ffmpeg_log, "Cannot fork ffmpeg process '%s' (pid <= 0).", command);
-#endif
-        goto testend;
-    }
-
-    /* FIXME: stdout is 0 on error ? */
-    if (test_stdout) {
-#ifdef WINDOWS_COMPILE
-        /* FIXME: somehow reading the ffmpeg output does not work in Windows,
-           neither from stdout, nor when redirecting to a temp file. */
-        res = 0;
-#else
-        memset(output, 0, 0x40);
-        n = read(test_stdout, output, 0x3f);
-        /*log_printf("test_ffmpeg_executable got: '%s'", output);*/
-        output[6] = 0;
-        if ((n >= 6) && !strcmp("ffmpeg", output)) {
-            res = 0;
-            /*log_printf("test_ffmpeg_executable tested ok");*/
+    close_fd(&fd_wr);
+    /* the process exits right away: read until end of file */
+    while (got < sizeof(output) - 1) {
+        int n = (int)read(fd_rd, output + got, (unsigned int)(sizeof(output) - 1 - got));
+        if (n <= 0) {
+            break;
         }
-#endif
+        got += (size_t)n;
     }
-    if (res < 0) {
-        log_error(ffmpeg_log, "ffmpeg not found.\n");
+    output[got] = '\0';
+    close_fd(&fd_rd);
+    if (wait_coproc(pid, 5000) < 0) {
+        kill_coproc(pid);
     }
-testend:
-    /* kill new process */
-    if (test_pid != VICE_PID_INVALID) {
-        kill_coproc(test_pid);
-        test_pid = VICE_PID_INVALID;
+    if (strstr(output, "ffmpeg version") != NULL) {
+        res = 0;
+    } else {
+        char *nl = strchr(output, '\n');
+        if (nl != NULL) {
+            *nl = '\0';
+        }
+        log_error(ffmpeg_log, "'%s' did not run ffmpeg: '%s'", command, output);
     }
-    if (test_stdin != -1) {
-        close(test_stdin);
-        test_stdin = -1;
-    }
-    if (test_stdout != -1) {
-        close(test_stdout);
-        test_stdout = -1;
-    }
+    lib_free(command);
     return res;
-#endif
 }
+
+/* write all of buf to ffmpeg's stdin; blocks while the pipe is full */
+static int ffmpeg_write(const void *buf, size_t len)
+{
+    const uint8_t *p = buf;
+
+    if (ffmpeg_failed || ffmpeg_stdin < 0) {
+        return -1;
+    }
+    while (len > 0) {
+        int n = (int)write(ffmpeg_stdin, p, (unsigned int)(len > 0x40000 ? 0x40000 : len));
+        if (n < 0 && errno == EINTR) {
+            continue;
+        }
+        if (n <= 0) {
+            ffmpeg_failed = 1;
+            drain_ffmpeg_output(ffmpeg_stdout);
+            log_error(ffmpeg_log, "Writing to ffmpeg failed (ffmpeg stopped?)%s%s",
+                      ffmpeg_message[0] ? ": " : "", ffmpeg_message);
+            return -1;
+        }
+        p += n;
+        len -= (size_t)n;
+    }
+    return 0;
+}
+
+/******************************************************************************/
+/* the Matroska stream */
+
+typedef struct {
+    uint8_t data[512];
+    size_t len;
+} mkv_buf_t;
+
+static void mkv_bytes(mkv_buf_t *b, const void *data, size_t len)
+{
+    if (b->len + len <= sizeof(b->data)) {
+        memcpy(b->data + b->len, data, len);
+        b->len += len;
+    }
+}
+
+/* EBML variable length size */
+static void mkv_size(mkv_buf_t *b, uint64_t n)
+{
+    uint8_t out[8];
+    int len;
+    int i;
+
+    for (len = 1; len < 8; len++) {
+        if (n < ((uint64_t)1 << (7 * len)) - 1) {
+            break;
+        }
+    }
+    for (i = len - 1; i >= 0; i--) {
+        out[i] = (uint8_t)(n & 0xff);
+        n >>= 8;
+    }
+    out[0] |= (uint8_t)(0x80 >> (len - 1));
+    mkv_bytes(b, out, (size_t)len);
+}
+
+static void mkv_unknown_size(mkv_buf_t *b)
+{
+    static const uint8_t unknown[8] = { 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff };
+    mkv_bytes(b, unknown, sizeof(unknown));
+}
+
+/* element id (1-4 bytes, given with its length marker) */
+static void mkv_id(mkv_buf_t *b, uint32_t id)
+{
+    uint8_t out[4];
+    int len = id > 0xffffff ? 4 : id > 0xffff ? 3 : id > 0xff ? 2 : 1;
+    int i;
+
+    for (i = len - 1; i >= 0; i--) {
+        out[i] = (uint8_t)(id & 0xff);
+        id >>= 8;
+    }
+    mkv_bytes(b, out, (size_t)len);
+}
+
+static void mkv_element(mkv_buf_t *b, uint32_t id, const mkv_buf_t *payload)
+{
+    mkv_id(b, id);
+    mkv_size(b, payload->len);
+    mkv_bytes(b, payload->data, payload->len);
+}
+
+static void mkv_uint(mkv_buf_t *b, uint32_t id, uint64_t v)
+{
+    uint8_t out[8];
+    int len = 1;
+    int i;
+
+    while (len < 8 && (v >> (8 * len)) != 0) {
+        len++;
+    }
+    for (i = len - 1; i >= 0; i--) {
+        out[i] = (uint8_t)(v & 0xff);
+        v >>= 8;
+    }
+    mkv_id(b, id);
+    mkv_size(b, (uint64_t)len);
+    mkv_bytes(b, out, (size_t)len);
+}
+
+static void mkv_string(mkv_buf_t *b, uint32_t id, const char *s)
+{
+    mkv_id(b, id);
+    mkv_size(b, strlen(s));
+    mkv_bytes(b, s, strlen(s));
+}
+
+static void mkv_float(mkv_buf_t *b, uint32_t id, double v)
+{
+    uint8_t out[8];
+    uint64_t bits;
+    int i;
+
+    memcpy(&bits, &v, sizeof(bits));
+    for (i = 7; i >= 0; i--) {
+        out[i] = (uint8_t)(bits & 0xff);
+        bits >>= 8;
+    }
+    mkv_id(b, id);
+    mkv_size(b, 8);
+    mkv_bytes(b, out, 8);
+}
+
+/* EBML header, Segment (unknown size), Info and Tracks */
+static int mkv_write_header(void)
+{
+    mkv_buf_t out, el, sub, track;
+
+    memset(&out, 0, sizeof(out));
+
+    memset(&el, 0, sizeof(el));
+    mkv_uint(&el, 0x4286, 1);           /* EBMLVersion */
+    mkv_uint(&el, 0x42f7, 1);           /* EBMLReadVersion */
+    mkv_uint(&el, 0x42f2, 4);           /* EBMLMaxIDLength */
+    mkv_uint(&el, 0x42f3, 8);           /* EBMLMaxSizeLength */
+    mkv_string(&el, 0x4282, "matroska");/* DocType */
+    mkv_uint(&el, 0x4287, 4);           /* DocTypeVersion */
+    mkv_uint(&el, 0x4285, 2);           /* DocTypeReadVersion */
+    mkv_element(&out, 0x1a45dfa3, &el); /* EBML */
+
+    mkv_id(&out, 0x18538067);           /* Segment, size unknown (live) */
+    mkv_unknown_size(&out);
+
+    memset(&el, 0, sizeof(el));
+    mkv_uint(&el, 0x2ad7b1, MKV_TIMESTAMP_SCALE_NS);  /* TimestampScale */
+    mkv_string(&el, 0x4d80, "VICE");    /* MuxingApp */
+    mkv_string(&el, 0x5741, "VICE");    /* WritingApp */
+    mkv_element(&out, 0x1549a966, &el); /* Info */
+
+    memset(&el, 0, sizeof(el));
+    if (video_enabled) {
+        memset(&track, 0, sizeof(track));
+        mkv_uint(&track, 0xd7, MKV_TRACK_VIDEO);    /* TrackNumber */
+        mkv_uint(&track, 0x73c5, MKV_TRACK_VIDEO);  /* TrackUID */
+        mkv_uint(&track, 0x83, 1);                  /* TrackType: video */
+        mkv_uint(&track, 0x9c, 0);                  /* FlagLacing */
+        mkv_string(&track, 0x86, "V_UNCOMPRESSED"); /* CodecID */
+        memset(&sub, 0, sizeof(sub));
+        mkv_uint(&sub, 0xb0, (uint64_t)video_width);    /* PixelWidth */
+        mkv_uint(&sub, 0xba, (uint64_t)video_height);   /* PixelHeight */
+        mkv_id(&sub, 0x2eb524);                         /* ColourSpace: rgb24 */
+        mkv_size(&sub, 4);
+        mkv_bytes(&sub, "RGB\x18", 4);
+        mkv_element(&track, 0xe0, &sub);            /* Video */
+        mkv_element(&el, 0xae, &track);             /* TrackEntry */
+    }
+    if (audio_enabled) {
+        memset(&track, 0, sizeof(track));
+        mkv_uint(&track, 0xd7, MKV_TRACK_AUDIO);
+        mkv_uint(&track, 0x73c5, MKV_TRACK_AUDIO);
+        mkv_uint(&track, 0x83, 2);                  /* TrackType: audio */
+        mkv_uint(&track, 0x9c, 0);
+        mkv_string(&track, 0x86, "A_PCM/INT/LIT");
+        memset(&sub, 0, sizeof(sub));
+        mkv_float(&sub, 0xb5, (double)audio_input_sample_rate);     /* SamplingFrequency */
+        mkv_uint(&sub, 0x9f, (uint64_t)audio_input_channels);       /* Channels */
+        mkv_uint(&sub, 0x6264, 16);                                 /* BitDepth */
+        mkv_element(&track, 0xe1, &sub);            /* Audio */
+        mkv_element(&el, 0xae, &track);
+    }
+    mkv_element(&out, 0x1654ae6b, &el); /* Tracks */
+
+    return ffmpeg_write(out.data, out.len);
+}
+
+/* one SimpleBlock (a new Cluster first when the time stamp is out of range) */
+static int mkv_write_block(int track, int64_t ts, const void *data, size_t len)
+{
+    mkv_buf_t out;
+    int64_t rel;
+    uint8_t head[4];
+
+    memset(&out, 0, sizeof(out));
+    if (mkv_cluster_ts < 0 || ts - mkv_cluster_ts >= MKV_CLUSTER_SPAN || ts - mkv_cluster_ts <= -MKV_CLUSTER_SPAN) {
+        mkv_cluster_ts = ts;
+        mkv_id(&out, 0x1f43b675);       /* Cluster, size unknown */
+        mkv_unknown_size(&out);
+        mkv_uint(&out, 0xe7, (uint64_t)mkv_cluster_ts);     /* Timestamp */
+    }
+    rel = ts - mkv_cluster_ts;
+    head[0] = (uint8_t)(0x80 | track);  /* track number as EBML vint */
+    head[1] = (uint8_t)((rel >> 8) & 0xff);
+    head[2] = (uint8_t)(rel & 0xff);
+    head[3] = 0x80;                     /* keyframe */
+    mkv_id(&out, 0xa3);                 /* SimpleBlock */
+    mkv_size(&out, len + sizeof(head));
+    mkv_bytes(&out, head, sizeof(head));
+    if (ffmpeg_write(out.data, out.len) < 0) {
+        return -1;
+    }
+    return ffmpeg_write(data, len);
+}
+
+/******************************************************************************/
 
 static int start_ffmpeg_executable(void)
 {
-    char fpsstring[0x20];
-    char *dot;
-    static char command[0x400];
-    static char tempcommand[0x400];
-    int n;
-    int audio_connected = 0;
-    int video_connected = 0;
+    char *name;
+    char *quoted;
+    char *command;
+    char video_opts[0x100] = "";
+    char audio_opts[0x100] = "";
 
-    log_resource_values(__FUNCTION__);
+    wait_for_finishing_ffmpeg(FFMPEG_FINISH_WAIT_EXIT);
 
-    /* FPS of the input, including "half framerate" */
-    sprintf(fpsstring, "%f", fps);
-    dot = strchr(fpsstring,',');
-    if (dot) {
-        *dot = '.';
+    if (video_enabled) {
+        long den = cycles_per_frame * (video_halve_framerate ? 2 : 1);
+        /* exact frame rate as a fraction, e.g. 985248/19656 for a PAL C64 */
+        sprintf(video_opts, "-c:v %s -b:v %d -r %ld/%ld ",
+                av_codec_get_option(video_codec), video_bitrate,
+                cycles_per_second, den);
+    }
+    if (audio_enabled) {
+        sprintf(audio_opts, "-c:a %s -b:a %d ",
+                av_codec_get_option(audio_codec), audio_bitrate);
     }
 
-    strcpy(command,
-            "ffmpeg "
-            "-nostdin "
-            /* Caution: at least on windows we must avoid that the ffmpeg
-               executable produces output on stdout - if it does, the process
-               may block and wait for ffmpeg_stderr being read */
-            "-hide_banner "
-#ifdef DEBUG_FFMPEG
-            /* "-loglevel trace " */
-            "-loglevel verbose "
-            /* "-loglevel error " */
-#else
-            "-loglevel quiet "
+    name = ffmpeg_command_name();
+    quoted = quote_filename(outfilename);
+    command = lib_msprintf("%s -hide_banner -nostdin -nostats -loglevel error "
+                           "-f matroska -i pipe:0 "
+                           "-y -f %s %s%s%s"
+#ifndef WINDOWS_COMPILE
+                           " 2>&1"
 #endif
-    );
+                           , name, ffmpegexe_format, video_opts, audio_opts, quoted);
+    lib_free(name);
+    lib_free(quoted);
 
-    /* options to define the input video format */
-    if ((video_has_codec > 0) && (video_codec != AV_CODEC_ID_NONE)) {
-        sprintf(tempcommand,
-                "-f rawvideo "
-                "-pixel_format rgb24 "
-                "-framerate %s "              /* exact fps */
-                "-r %s "              /* exact fps */
-                "-s %dx%d "                         /* size */
-                /*"-readrate_initial_burst 0 "*/        /* no initial burst read */
-                /*"-readrate 1 "*/                      /* Read input at native frame rate */
-                "-thread_queue_size 512 "
-#ifdef VICE_IS_SERVER
-                "-i tcp://127.0.0.1:%d "
-#else
-                "-i tcp://127.0.0.1:%d?listen "
-#endif
-                , fpsstring, fpsstring
-                , video_width, video_height
-                , current_video_port
-        );
-        strcat(command, tempcommand);
-    }
-
-    /* options to define the input audio format */
-    if ((audio_has_codec > 0) && (audio_codec != AV_CODEC_ID_NONE)) {
-            sprintf(tempcommand,
-                    "-f s16le "                     /* input audio stream format */
-                    "-acodec pcm_s16le "            /* audio codec */
-                    "-ac %d "                       /* input audio channels */
-                    "-ar %d "                       /* input audio stream sample rate */
-                    "-ss %d "                       /* skip seconds at start */
-                    "-thread_queue_size 512 "
-#ifdef VICE_IS_SERVER
-                    "-i tcp://127.0.0.1:%d "
-#else
-                    "-i tcp://127.0.0.1:%d?listen "
-#endif
-                    , audio_input_channels
-                    , audio_input_sample_rate
-                    , AUDIO_SKIP_SECONDS
-                    , current_audio_port
-            );
-            strcat(command, tempcommand);
-    }
-
-    /* options for the output file */
-    sprintf(tempcommand,
-            "-y "           /* overwrite existing file */
-            "-f %s "        /* outfile format/container */
-            "-shortest "    /* Finish encoding when the shortest output stream ends. */
-            /*"-shortest_buf_duration 1 "*/ /* the maximum duration of buffered frames in seconds */
-            , ffmpegexe_format                      /* outfile format/container */
-    );
-    strcat(command, tempcommand);
-    /* options for the output file (video) */
-    if ((video_has_codec > 0) && (video_codec != AV_CODEC_ID_NONE)) {
-        sprintf(tempcommand,
-                "-framerate %s "              /* exact fps */
-                "-r %s "              /* exact fps */
-                "-vcodec %s "   /* outfile video codec */
-                "-b:v %d "      /* outfile video bitrate */
-                , fpsstring, fpsstring
-                , av_codec_get_option(video_codec)     /* outfile video codec */
-                , video_bitrate               /* outfile video bitrate */
-        );
-        strcat(command, tempcommand);
-    }
-    /* options for the output file (audio) */
-    if ((audio_has_codec > 0) && (audio_codec != AV_CODEC_ID_NONE)) {
-        sprintf(tempcommand,
-                "-acodec %s "   /* outfile audio codec */
-                "-b:a %d "      /* outfile audio bitrate */
-                , av_codec_get_option(audio_codec)     /* outfile audio codec */
-                , audio_bitrate               /* outfile audio bitrate */
-        );
-        strcat(command, tempcommand);
-    }
-
-    /* last not least the output file name */
-    strcat(command, outfilename ? outfilename : "outfile.avi");
-
-#ifndef VICE_IS_SERVER
-    /* kill old process in case it is still running for whatever reason */
-    if (ffmpeg_pid != 0) {
-        kill_coproc(ffmpeg_pid);
-        ffmpeg_pid = 0;
-    }
-
-    /*DBG(("forking ffmpeg: '%s'", command));*/
+    log_message(ffmpeg_log, "starting: %s", command);
+    ffmpeg_message[0] = '\0';
+    ffmpeg_failed = 0;
+    mkv_cluster_ts = -1;
     if (fork_coproc(&ffmpeg_stdin, &ffmpeg_stdout, command, &ffmpeg_pid) < 0) {
-        log_error(ffmpeg_log, "Cannot fork process '%s'.", command);
+        log_error(ffmpeg_log, "Cannot start '%s'.", command);
+        lib_free(command);
         return -1;
     }
+    lib_free(command);
+#ifndef WINDOWS_COMPILE
+    /* ffmpeg's messages are read without blocking */
+    fcntl(ffmpeg_stdout, F_SETFL, fcntl(ffmpeg_stdout, F_GETFL) | O_NONBLOCK);
 #endif
+    ffmpeg_running = 1;
 
-    if ((video_has_codec > 0) && (video_codec != AV_CODEC_ID_NONE)) {
-        vice_network_socket_address_t *ad = NULL;
-        ad = vice_network_address_generate("127.0.0.1", current_video_port);
-        if (!ad) {
-            log_error(ffmpeg_log, "Bad device name.\n");
-            return -1;
-        }
-        /* connect socket */
-        for (n = 0; n < 200; n++) {
-#ifdef VICE_IS_SERVER
-            ffmpeg_video_listen_socket = vice_network_server(ad);
-            if (!ffmpeg_video_listen_socket) {
-#else
-            ffmpeg_video_socket = vice_network_client(ad);
-            if (!ffmpeg_video_socket) {
-#endif
-                /*log_error(ffmpeg_log, "ffmpegexedrv: Error connecting AUDIO socket");*/
-                archdep_usleep(1000);
-            } else {
-                log_message(ffmpeg_log, "ffmpegexedrv: VIDEO connected");
-                video_connected = 1;
-                break;
-            }
-        }
-        if (!video_connected) {
-            log_error(ffmpeg_log, "ffmpegexedrv: Error connecting VIDEO socket");
-            return -1;
-        }
-    }
-
-#ifndef VICE_IS_SERVER
-    if (write_initial_video_frames() < 0) {
+    if (mkv_write_header() < 0) {
         return -1;
     }
-#endif
-
-    if ((audio_has_codec > 0) && (audio_codec != AV_CODEC_ID_NONE)) {
-        vice_network_socket_address_t *ad = NULL;
-        ad = vice_network_address_generate("127.0.0.1", current_audio_port);
-        if (!ad) {
-            log_error(ffmpeg_log, "Bad device name.\n");
-            return -1;
-        }
-        /* connect socket */
-        for (n = 0; n < 200; n++) {
-#ifdef VICE_IS_SERVER
-            ffmpeg_audio_listen_socket = vice_network_server(ad);
-            if (!ffmpeg_audio_listen_socket) {
-#else
-            ffmpeg_audio_socket = vice_network_client(ad);
-            if (!ffmpeg_audio_socket) {
-#endif
-                /*log_error(ffmpeg_log, "ffmpegexedrv: Error connecting AUDIO socket");*/
-                archdep_usleep(1000);
-            } else {
-                log_message(ffmpeg_log, "ffmpegexedrv: AUDIO connected");
-                audio_connected = 1;
-                break;
-            }
-        }
-        if (!audio_connected) {
-            log_error(ffmpeg_log, "ffmpegexedrv: Error connecting AUDIO socket");
-            return -1;
-        }
-    }
-
-#ifndef VICE_IS_SERVER
-    if (write_initial_audio_frames() < 0) {
-        return -1;
-    }
-#endif
-
-#ifdef VICE_IS_SERVER
-    /* kill old process in case it is still running for whatever reason */
-    if (ffmpeg_pid != 0) {
-        kill_coproc(ffmpeg_pid);
-        ffmpeg_pid = 0;
-    }
-    /*DBG(("forking ffmpeg: '%s'", command));*/
-    if (fork_coproc(&ffmpeg_stdin, &ffmpeg_stdout, command, &ffmpeg_pid) < 0) {
-        log_error(ffmpeg_log, "Cannot fork process '%s'.", command);
-        return -1;
-    }
-
-    do {
-        int audio_available = 0;
-        int video_available = 0;
-
-        /*archdep_sleep(1);*/
-        if (ffmpeg_audio_socket != NULL) {
-            audio_available = vice_network_select_poll_one(ffmpeg_audio_socket);
-            DBG(("ffmpeg_audio_socket available: %d", audio_available));
-        } else if (ffmpeg_audio_listen_socket != NULL) {
-            /* we have no connection yet, allow for connection */
-
-            if (vice_network_select_poll_one(ffmpeg_audio_listen_socket)) {
-                ffmpeg_audio_socket = vice_network_accept(ffmpeg_audio_listen_socket);
-                write_initial_audio_frames();
-            }
-            DBG(("ffmpeg_audio_socket connected: %p", ffmpeg_audio_socket));
-        }
-        if (ffmpeg_video_socket != NULL) {
-            video_available = vice_network_select_poll_one(ffmpeg_video_socket);
-            DBG(("ffmpeg_video_socket available: %d", video_available));
-        } else if (ffmpeg_video_listen_socket != NULL) {
-            /* we have no connection yet, allow for connection */
-
-            if (vice_network_select_poll_one(ffmpeg_video_listen_socket)) {
-                ffmpeg_video_socket = vice_network_accept(ffmpeg_video_listen_socket);
-                if (write_initial_video_frames() < 0) {
-                    return -1;
-                }
-            }
-            DBG(("ffmpeg_video_socket connected: %p", ffmpeg_video_socket));
-        }
-    } while ((ffmpeg_audio_socket == NULL) || (ffmpeg_video_socket == NULL));
-#endif
-
-    log_message(ffmpeg_log, "ffmpegexedrv: pipes are ready");
+    log_message(ffmpeg_log, "recording %dx%d video, %d Hz %d channel audio to '%s'",
+                video_enabled ? video_width : 0, video_enabled ? video_height : 0,
+                audio_enabled ? audio_input_sample_rate : 0,
+                audio_enabled ? audio_input_channels : 0, outfilename);
     return 0;
 }
 
-static void close_video_stream(void)
+/* Close ffmpeg's input: it then finishes the file and exits by itself. */
+static void stop_ffmpeg_executable(void)
 {
-    if (ffmpeg_video_socket != NULL) {
-        vice_network_socket_close(ffmpeg_video_socket);
-        ffmpeg_video_socket = NULL;
+    if (!ffmpeg_running) {
+        return;
     }
-}
-
-static void close_audio_stream(void)
-{
-    if (ffmpeg_audio_socket != NULL) {
-        vice_network_socket_close(ffmpeg_audio_socket);
-        ffmpeg_audio_socket = NULL;
+    ffmpeg_running = 0;
+    close_fd(&ffmpeg_stdin);
+    if (wait_coproc(ffmpeg_pid, FFMPEG_FINISH_WAIT_STOP) < 0) {
+        /* still writing: it gets more time before the next recording or exit */
+        ffmpeg_finishing_pid = ffmpeg_pid;
     }
-}
-
-static void close_stream(void)
-{
-    if (ffmpeg_video_socket != NULL) {
-        vice_network_socket_close(ffmpeg_video_socket);
-        ffmpeg_video_socket = NULL;
-    }
-    if (ffmpeg_audio_socket != NULL) {
-        vice_network_socket_close(ffmpeg_audio_socket);
-        ffmpeg_audio_socket = NULL;
-    }
-#ifdef VICE_IS_SERVER
-    if (ffmpeg_video_listen_socket != NULL) {
-        vice_network_socket_close(ffmpeg_video_listen_socket);
-        ffmpeg_video_listen_socket = NULL;
-    }
-    if (ffmpeg_audio_listen_socket != NULL) {
-        vice_network_socket_close(ffmpeg_audio_listen_socket);
-        ffmpeg_audio_listen_socket = NULL;
-    }
-#endif
-    if (ffmpeg_stdin != -1) {
-        close(ffmpeg_stdin);
-        ffmpeg_stdin = -1;
-    }
-    if (ffmpeg_stdout != -1) {
-        close(ffmpeg_stdout);
-        ffmpeg_stdout = -1;
-    }
-    /* do not kill ffmpeg here, it should die when the streams close. if it is
-       killed early the resulting file will be broken */
-#if 0
-    if (ffmpeg_pid != 0) {
-        kill_coproc(ffmpeg_pid);
-        ffmpeg_pid = 0;
-    }
-#endif
-
-    prepare_port_numbers();
+    ffmpeg_pid = VICE_PID_INVALID;
+    drain_ffmpeg_output(ffmpeg_stdout);
+    close_fd(&ffmpeg_stdout);
+    log_message(ffmpeg_log, "stopped: %" PRIu64 " video frames, %" PRIu64 " audio samples",
+                video_frames_written, audio_samples_written);
 }
 
 /*****************************************************************************
-   audio stream encoding
+   audio stream
  *****************************************************************************/
 
-/* called by ffmpegexedrv_init_video -> ffmpegexedrv_init_file */
-static int ffmpegexedrv_open_audio(void)
-{
-    size_t audio_inbuf_size;
-    DBG(("ffmpegexedrv_open_audio (%d,%d)", audio_input_channels, AUDIO_BUFFER_MAX_CHANNELS));
-    /*assert((audio_input_channels > 0));*/
-    /*if (audio_input_channels < 1) {
-        log_warning(ffmpeg_log, "ffmpegexedrv_open_audio audio_input_channels < 1 (%d,%d)", audio_input_channels, AUDIO_BUFFER_MAX_CHANNELS);
-    }*/
-
-    audio_is_open = 1;
-
-    /* FIXME: audio_input_channels NOT ready yet */
-    ffmpegexedrv_audio_in.size = AUDIO_BUFFER_SAMPLES;
-    ffmpegexedrv_audio_in.used = 0;
-    /* audio_inbuf_size = AUDIO_BUFFER_SAMPLES * sizeof(int16_t) * audio_input_channels; */
-    audio_inbuf_size = AUDIO_BUFFER_SAMPLES * sizeof(int16_t) * AUDIO_BUFFER_MAX_CHANNELS;
-
-    ffmpegexedrv_audio_in.buffer = lib_malloc(audio_inbuf_size);
-    if (ffmpegexedrv_audio_in.buffer == NULL) {
-        log_error(ffmpeg_log, "ffmpegexedrv: Error allocating audio buffer (%u bytes)", (unsigned)audio_inbuf_size);
-        return -1;
-    }
-    return 0;
-}
-
-static void ffmpegexedrv_close_audio(void)
-{
-    DBG(("ffmpegexedrv_close_audio"));
-
-    close_audio_stream();
-
-    audio_input_sample_rate = -1;
-    audio_is_open = 0;
-    audio_input_counter = 0;
-
-    if (ffmpegexedrv_audio_in.buffer) {
-        lib_free(ffmpegexedrv_audio_in.buffer);
-    }
-    ffmpegexedrv_audio_in.buffer = NULL;
-    ffmpegexedrv_audio_in.size = 0;
-}
-
 /* Soundmovie API soundmovie_funcs_t.init */
-/* called via ffmpegexedrv_soundmovie_funcs->init */
 static int ffmpegexe_soundmovie_init(int speed, int channels, soundmovie_buffer_t ** audio_in)
 {
     DBG(("ffmpegexe_soundmovie_init(speed: %d channels: %d)", speed, channels));
 
-    audio_init_done = 1;
+    if (channels < 1 || channels > AUDIO_BUFFER_MAX_CHANNELS) {
+        log_error(ffmpeg_log, "unsupported number of audio channels: %d", channels);
+        return -1;
+    }
 
+    if (ffmpeg_running && (speed != audio_input_sample_rate || channels != audio_input_channels)) {
+        /* the sound settings changed during the recording: the stream can't
+           change its audio format, so the recording ends here */
+        log_warning(ffmpeg_log, "sound settings changed (%d Hz %d ch), stopping the recording", speed, channels);
+        ffmpeg_failed = 1;
+        return -1;
+    }
+
+    ffmpegexedrv_audio_in.size = AUDIO_BUFFER_SAMPLES * channels;
+    ffmpegexedrv_audio_in.used = 0;
+    if (ffmpegexedrv_audio_in.buffer == NULL) {
+        ffmpegexedrv_audio_in.buffer = lib_malloc(AUDIO_BUFFER_SAMPLES * AUDIO_BUFFER_MAX_CHANNELS * sizeof(int16_t));
+    }
     *audio_in = &ffmpegexedrv_audio_in;
-    (*audio_in)->used = 0;
 
     audio_input_sample_rate = speed;
     audio_input_channels = channels;
+    audio_ready = 1;
 
-#if 0
-    if (video_init_done) {
-        ffmpegexedrv_init_file();
-    }
-#endif
-
-    return start_ffmpeg_executable();
-}
-
-/* Soundmovie API soundmovie_funcs_t.encode */
-/* called via ffmpegexedrv_soundmovie_funcs->encode */
-/* triggered by soundffmpegaudio->write */
-static int ffmpegexe_soundmovie_encode(soundmovie_buffer_t *audio_in)
-{
-    ssize_t res;
-#ifdef DEBUG_FFMPEG_FRAMES
-    double frametime = (double)framecounter / fps;
-    double audiotime = (double)audio_input_counter / (double)audio_input_sample_rate;
-    if (audio_in) {
-        DBGFRAMES(("ffmpegexe_soundmovie_encode(framecount:%lu, audiocount:%lu frametime:%f, audiotime:%f size:%d used:%d)",
-            framecounter, audio_input_counter, frametime, audiotime, audio_in->size, audio_in->used));
-    } else {
-        DBG(("ffmpegexe_soundmovie_encode (NULL)"));
-    }
-#endif
-
-    if (ffmpeg_audio_socket == 0) {
-        log_error(ffmpeg_log, "FFMPEG: ffmpegexe_soundmovie_encode ffmpeg_audio_socket is 0 (framecount:%"PRIu64")", audio_input_counter);
-        return 0;
-    }
-
-    if ((audio_has_codec > 0) && (audio_codec != AV_CODEC_ID_NONE)) {
-        /* FIXME: we might have an endianess problem here, we might have to swap lo/hi on BE machines */
-        if (audio_input_channels == 1) {
-            res = vice_network_send(ffmpeg_audio_socket, &audio_in->buffer[0], audio_in->used * 2, 0 /* flags */);
-            if (res != audio_in->used * 2) {
-                return -1;
-            }
-            audio_input_counter += audio_in->used;
-        } else if (audio_input_channels == 2) {
-            res = vice_network_send(ffmpeg_audio_socket, &audio_in->buffer[0], audio_in->used * 2, 0 /* flags */);
-            if (res != audio_in->used * 2) {
-                return -1;
-            }
-            audio_input_counter += audio_in->used / 2;
-        } else {
+    /* the audio format is known now: the stream can start */
+    if (!ffmpeg_running && !ffmpeg_failed) {
+        if (start_ffmpeg_executable() < 0) {
+            ffmpeg_failed = 1;
             return -1;
         }
     }
+    return 0;
+}
 
+/* Soundmovie API soundmovie_funcs_t.encode */
+static int ffmpegexe_soundmovie_encode(soundmovie_buffer_t *audio_in)
+{
+    int frames;
+    int64_t ts;
+    const void *data = audio_in->buffer;
+#ifdef WORDS_BIGENDIAN
+    static int16_t swapped[AUDIO_BUFFER_SAMPLES * AUDIO_BUFFER_MAX_CHANNELS];
+    int i;
+#endif
+
+    if (!ffmpeg_running || ffmpeg_failed || !audio_enabled || audio_in->used <= 0) {
+        audio_in->used = 0;
+        return 0;
+    }
+    frames = audio_in->used / audio_input_channels;
+#ifdef WORDS_BIGENDIAN
+    /* A_PCM/INT/LIT is little endian */
+    for (i = 0; i < audio_in->used; i++) {
+        uint16_t v = (uint16_t)audio_in->buffer[i];
+        swapped[i] = (int16_t)((v >> 8) | (v << 8));
+    }
+    data = swapped;
+#endif
+    ts = (int64_t)((audio_samples_written * MKV_TICKS_PER_SECOND + (uint64_t)audio_input_sample_rate / 2)
+                   / (uint64_t)audio_input_sample_rate);
+    if (mkv_write_block(MKV_TRACK_AUDIO, ts, data, (size_t)frames * audio_input_channels * sizeof(int16_t)) < 0) {
+        audio_in->used = 0;
+        return -1;
+    }
+    audio_samples_written += (uint64_t)frames;
     audio_in->used = 0;
     return 0;
 }
 
 /* Soundmovie API soundmovie_funcs_t.close */
-/* called via ffmpegexedrv_soundmovie_funcs->close */
 static void ffmpegexe_soundmovie_close(void)
 {
     DBG(("ffmpegexe_soundmovie_close"));
-    /* just stop the whole recording */
+    /* the sound device closed (e.g. sound settings changed): the audio
+       format may change, so the recording stops */
     screenshot_stop_recording();
 }
 
@@ -1086,7 +983,7 @@ static soundmovie_funcs_t ffmpegexedrv_soundmovie_funcs = {
 };
 
 /*****************************************************************************
-   video stream encoding
+   video stream
  *****************************************************************************/
 
 static int video_fill_rgb_image(screenshot_t *screenshot, VIDEOFrame *pic)
@@ -1119,22 +1016,12 @@ static int video_fill_rgb_image(screenshot_t *screenshot, VIDEOFrame *pic)
     return 0;
 }
 
-/* called by ffmpegexedrv_open_video() */
 static VIDEOFrame* video_alloc_picture(int bpp, int width, int height)
 {
     VIDEOFrame *picture;
 
     picture = lib_malloc(sizeof(VIDEOFrame));
-    if (!picture) {
-        return NULL;
-    }
-    picture->data = lib_malloc(bpp * width * height);
-    if (!picture->data) {
-        lib_free(picture);
-        log_debug(ffmpeg_log, "ffmpegexedrv: Could not allocate frame data");
-        return NULL;
-    }
-
+    picture->data = lib_malloc((size_t)(bpp * width * height));
     picture->linesize = width;
     return picture;
 }
@@ -1145,93 +1032,32 @@ static void video_free_picture(VIDEOFrame *picture)
     lib_free(picture);
 }
 
-/* called by ffmpegexedrv_init_file */
-static int ffmpegexedrv_open_video(void)
+/*****************************************************************************/
+
+/* Driver API gfxoutputdrv_t.close */
+static int ffmpegexedrv_close(screenshot_t *screenshot)
 {
-    DBG(("ffmpegexedrv_open_video w:%d h:%d", video_width, video_height));
+    DBG(("ffmpegexedrv_close"));
 
-    video_is_open = 1;
+    soundmovie_stop();
+    stop_ffmpeg_executable();
 
-    /* allocate the encoded raw picture */
-    video_st_frame = video_alloc_picture(INPUT_VIDEO_BPP, video_width, video_height);
-    if (!video_st_frame) {
-        log_debug(ffmpeg_log, "ffmpegexedrv: could not allocate picture");
-        return -1;
-    }
-
-    return 0;
-}
-
-/* called by ffmpegexedrv_close() */
-static void ffmpegexedrv_close_video(void)
-{
-    DBG(("ffmpegexedrv_close_video"));
-    close_video_stream();
-    video_is_open = 0;
-    if (video_st_frame) {
+    if (video_st_frame != NULL) {
         video_free_picture(video_st_frame);
         video_st_frame = NULL;
     }
-    framecounter = 0;
-}
-
-/* called by ffmpegexedrv_save */
-static void ffmpegexedrv_init_video(screenshot_t *screenshot)
-{
-    DBG(("ffmpegexedrv_init_video"));
-    video_init_done = 1;
-
-    /* resolution should be a multiple of 16 */
-    /* video_fill_rgb_image only implements cutting so */
-    /* adding black border was removed */
-    video_width = screenshot->width & ~0xf;
-    video_height = screenshot->height & ~0xf;
-    /* frames per second */
-    log_resource_values(__FUNCTION__);
-
-    DBG(("ffmpegexedrv_init_video w:%d h:%d (halve framerate:%d)",
-           video_width, video_height, video_halve_framerate));
-    time_base = machine_get_cycles_per_frame()
-                                    / (double)(video_halve_framerate ?
-                                        machine_get_cycles_per_second() / 2 :
-                                        machine_get_cycles_per_second());
-    fps = 1.0f / time_base;
-    DBG(("ffmpegexedrv_init_video fps: %f timebase: %f", fps, time_base));
-    framecounter = 0;
-
-    ffmpegexedrv_init_file();
-}
-
-
-/*****************************************************************************/
-
-/* called by ffmpegexedrv_init_video */
-static int ffmpegexedrv_init_file(void)
-{
-    DBG(("ffmpegexedrv_init_file"));
-#if 0
-    if (!video_init_done || !audio_init_done) {
-        return 0;
+    if (ffmpegexedrv_audio_in.buffer != NULL) {
+        lib_free(ffmpegexedrv_audio_in.buffer);
+        ffmpegexedrv_audio_in.buffer = NULL;
     }
-#endif
+    ffmpegexedrv_audio_in.size = 0;
+    ffmpegexedrv_audio_in.used = 0;
+    audio_ready = 0;
 
-    if (ffmpegexedrv_open_video() < 0) {
-        screenshot_stop_recording();
-        ui_error("ffmpegexedrv: Cannot open video stream");
-        return -1;
+    if (outfilename) {
+        lib_free(outfilename);
+        outfilename = NULL;
     }
-
-    if (ffmpegexedrv_open_audio() < 0) {
-        screenshot_stop_recording();
-        ui_error("ffmpegexedrv: Cannot open audio stream");
-        return -1;
-    }
-
-    log_debug(ffmpeg_log, "ffmpegexedrv: Initialized file successfully");
-
-    /*start_ffmpeg_executable();*/
-
-    file_init_done = 1;
 
     return 0;
 }
@@ -1244,127 +1070,105 @@ static int ffmpegexedrv_save(screenshot_t *screenshot, const char *filename)
 
     DBG(("ffmpegexedrv_save(%s)", filename));
 
-    audio_init_done = 0;
-    video_init_done = 0;
-    file_init_done = 0;
-
-    if (test_ffmpeg_executable() < 0) {
-        screenshot_stop_recording();
-        archdep_sleep(1);
-        if (test_ffmpeg_executable() < 0) {
-            archdep_sleep(1);
-            if (test_ffmpeg_executable() < 0) {
-                ui_error("ffmpeg executable could not be started.");
-                /* Do not return -1, since that would just pop up a second error message,
-                which will eventually appear behind the main window, and make the UI
-                seem to hang. We can do this, since there is no further error handling
-                depending on the return value. */
-                return 0;
-            }
-        }
-    }
-
-    log_resource_values(__FUNCTION__);
-
-    DBG(("FFMPEGFormat:%s (format_index:%d)", ffmpegexe_format, format_index));
-
     if (format_index < 0) {
         return -1;
     }
-
     format = &ffmpegexedrv_formatlist[format_index];
 
-    audio_has_codec = (format->audio_codecs != NULL);
-    /* the codec from resource */
-    DBG(("ffmpegexedrv_save(audio_has_codec: %d audio_codec:%d:%s)",
-            audio_has_codec, audio_codec, av_codec_get_option(audio_codec)));
+    wait_for_finishing_ffmpeg(FFMPEG_FINISH_WAIT_EXIT);
 
-    video_has_codec = (format->video_codecs != NULL);
-    /* the codec from resource */
-    DBG(("ffmpegexedrv_save(video_has_codec: %d video_codec:%d:%s)",
-            video_has_codec, video_codec, av_codec_get_option(video_codec)));
+    if (test_ffmpeg_executable() < 0) {
+        ui_error("The ffmpeg program could not be started.\n\n"
+                 "Install ffmpeg so that it is found in the PATH"
+#ifdef WINDOWS_COMPILE
+                 ", or put ffmpeg.exe next to the VICE program"
+#endif
+                 ".");
+        /* Do not return -1: that would pop up a second error message. The
+           recording is not started. */
+        screenshot_stop_recording();
+        return 0;
+    }
+
+    video_enabled = (format->video_codecs != NULL) && (video_codec != AV_CODEC_ID_NONE);
+    audio_enabled = (format->audio_codecs != NULL) && (audio_codec != AV_CODEC_ID_NONE);
+    if (!video_enabled && !audio_enabled) {
+        ui_error("Nothing to record: no video or audio codec selected.");
+        screenshot_stop_recording();
+        return 0;
+    }
 
     outfilename = lib_strdup(filename);
 
-    ffmpegexedrv_init_video(screenshot);
+    /* resolution should be a multiple of 16 (the image is cut to fit) */
+    video_width = screenshot->width & ~0xf;
+    video_height = screenshot->height & ~0xf;
+    cycles_per_frame = machine_get_cycles_per_frame();
+    cycles_per_second = machine_get_cycles_per_second();
+    video_st_frame = video_alloc_picture(INPUT_VIDEO_BPP, video_width, video_height);
+    video_frames_seen = 0;
+    video_frames_written = 0;
+    audio_samples_written = 0;
+    audio_ready = 0;
+    ffmpeg_failed = 0;
 
-    soundmovie_start(&ffmpegexedrv_soundmovie_funcs);
-
-    return 0;
-}
-
-/* Driver API gfxoutputdrv_t.close */
-static int ffmpegexedrv_close(screenshot_t *screenshot)
-{
-    DBG(("ffmpegexedrv_close"));
-
-    soundmovie_stop();
-
-    ffmpegexedrv_close_video();
-    ffmpegexedrv_close_audio();
-
-    /* free the streams */
-    close_stream();
-
-    log_debug(ffmpeg_log, "ffmpegexedrv: Closed successfully");
-
-    file_init_done = 0;
-
-    if (outfilename) {
-        lib_free(outfilename);
-        outfilename = NULL;
+    if (audio_enabled) {
+        /* ffmpeg starts once the sound device reports its rate
+           (ffmpegexe_soundmovie_init) */
+        soundmovie_start(&ffmpegexedrv_soundmovie_funcs);
+    } else if (start_ffmpeg_executable() < 0) {
+        ui_error("Could not start ffmpeg for the recording.");
+        screenshot_stop_recording();
+        return 0;
     }
 
     return 0;
 }
 
 /* Driver API gfxoutputdrv_t.record */
-/* triggered by screenshot_record, periodically called to output video data stream */
+/* triggered by screenshot_record, called once per emulated frame (not in warp) */
 static int ffmpegexedrv_record(screenshot_t *screenshot)
 {
-    double frametime = (double)framecounter / fps;
-    double audiotime = (double)audio_input_counter / (double)audio_input_sample_rate;
-    DBGFRAMES(("ffmpegexedrv_record(framecount:%lu, audiocount:%lu frametime:%f, audiotime:%f)",
-        framecounter, audio_input_counter, frametime, audiotime));
-    /* log_resource_values(__FUNCTION__); */
+    int64_t ts;
+    uint64_t frame;
 
-    framecounter++;
+    if (ffmpeg_failed) {
+        if (ffmpeg_message[0] != '\0') {
+            ui_error("Video recording stopped, ffmpeg reported:\n%s", ffmpeg_message);
+        } else {
+            ui_error("Video recording stopped: ffmpeg did not accept the data.");
+        }
+        return -1;
+    }
+    if (!ffmpeg_running) {
+        /* waiting for the sound device: frames before the start are not recorded */
+        return 0;
+    }
 
-    if (video_halve_framerate && (framecounter & 1)) {
+    drain_ffmpeg_output(ffmpeg_stdout);
+
+    if (!video_enabled) {
+        return 0;
+    }
+
+    video_frames_seen++;
+    if (video_halve_framerate && (video_frames_seen & 1) == 0) {
         /* drop every second frame */
         return 0;
     }
 
-    if (video_halve_framerate) {
-        frametime /= 2;
-    }
+    frame = video_frames_written * (video_halve_framerate ? 2 : 1);
+    ts = (int64_t)((frame * (uint64_t)cycles_per_frame * MKV_TICKS_PER_SECOND + (uint64_t)cycles_per_second / 2)
+                   / (uint64_t)cycles_per_second);
 
-    /* the video is ahead */
-    if (frametime > (audiotime + (time_base * 1.5f))) {
-        /* drop one frame */
-        framecounter--;
-        DBG(("video is ahead, dropping a frame (framecount:%lu, audiocount:%lu frametime:%f, audiotime:%f)",
-            framecounter, audio_input_counter, frametime, audiotime));
-        return 0;
-    }
-
-    /*DBGFRAMES(("ffmpegexedrv_record (%u)", framecounter));*/
     video_fill_rgb_image(screenshot, video_st_frame);
-
-    if (write_video_frame(video_st_frame) < 0) {
+    if (mkv_write_block(MKV_TRACK_VIDEO, ts, video_st_frame->data,
+                        (size_t)(video_width * video_height * INPUT_VIDEO_BPP)) < 0) {
+        ui_error("Video recording stopped: writing to ffmpeg failed.%s%s",
+                 ffmpeg_message[0] ? "\nffmpeg: " : "", ffmpeg_message);
         return -1;
     }
-
-    /* the video is late */
-    if (frametime < (audiotime - (time_base * 1.5f))) {
-        /* insert one frame */
-        framecounter++;
-        DBG(("video is late, inserting a frame (framecount:%lu, audiocount:%lu frametime:%f, audiotime:%f)",
-            framecounter, audio_input_counter, frametime, audiotime));
-        if (write_video_frame(video_st_frame) < 0) {
-            return -1;
-        }
-    }
+    video_frames_written++;
     return 0;
 }
 
@@ -1404,11 +1208,10 @@ static void ffmpegexedrv_shutdown(void)
 
     DBG(("ffmpegexedrv_shutdown"));
 
-    /* kill old process in case it is still running for whatever reason */
-    if (ffmpeg_pid != 0) {
-        kill_coproc(ffmpeg_pid);
-        ffmpeg_pid = 0;
-    }
+    /* let ffmpeg finish the file instead of killing it: a killed ffmpeg
+       leaves an unplayable file (no index) */
+    stop_ffmpeg_executable();
+    wait_for_finishing_ffmpeg(FFMPEG_FINISH_WAIT_EXIT);
 
     if (ffmpegexe_drv.formatlist != NULL) {
 
@@ -1427,11 +1230,6 @@ static void ffmpegexedrv_shutdown(void)
             ffmpegexe_drv.formatlist = NULL;
         }
     }
-/* ??? this is actually ffmpegexe_drv.formatlist
-    if (ffmpegexedrv_formatlist) {
-        lib_free(ffmpegexedrv_formatlist);
-    }
-*/
 
     if (ffmpegexe_format) {
         lib_free(ffmpegexe_format);

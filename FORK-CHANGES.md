@@ -676,3 +676,86 @@ open file count during 15 s of emulation):
 | Hotkeys page | 1.7 s | 0.08 s |
 | opening the dialog | 0.22 s | 0.12 s |
 | font files opened while emulating | ~22/s | 0 |
+
+## 15. Video recording: audio and video stay in sync, ffmpeg works on Windows
+
+Files: `src/lib/libresidfp/src/resample/{Resampler.h,SincResampler.*,ZeroOrderResampler.h}`,
+`src/gfxoutputdrv/ffmpegexedrv.c`, `src/gfxoutputdrv/zmbvdrv.c`,
+`src/lib/libzmbv/zmbv_avi.{c,h}`, `src/arch/shared/sounddrv/soundmovie.c`,
+`src/arch/shared/coproc.{c,h}`
+
+**Why:** in long recordings the sound slowly ran behind the picture, and the
+ffmpeg recording did not work on Windows at all. Measured with a test program
+that flashes the screen white and starts a beep in the same frame, once a
+second, comparing the flash and the beep in the recorded file:
+
+| Recording (x64sc)                          | before                 | after              |
+|--------------------------------------------|------------------------|--------------------|
+| ZMBV AVI, PAL, 48 kHz, 3 min               | +13 ms per minute      | 0.00 ms per minute |
+| ZMBV AVI, NTSC, 44.1 kHz                   | audio 8.8 % too fast   | -0.08 ms per minute |
+| ffmpeg mp4, PAL, 48 kHz, 3 min (Windows)   | hangs, no file         | +0.01 ms per minute |
+| ffmpeg mp4, NTSC, 44.1 kHz                 | -                      | -0.14 ms per minute |
+| ffmpeg mp4 with 20 s of warp in the middle | -                      | in sync (offset stays 2-4 ms) |
+| ffmpeg mp4, Linux                          | -                      | +0.09 ms per minute |
+
+(The remaining constant 2-3 ms is the beep's own attack.)
+
+Causes and fixes:
+
+1. **reSIDfp's resampler made slightly too many samples.** It steps through
+   the SID clock in 1/1024 cycle units, and the step (clock / sample rate)
+   was truncated to a whole number of those. The two-pass sinc resampler
+   truncates twice: PAL at 48 kHz gave 48010.45 samples per emulated second
+   (+0.022 %), NTSC at 44.1 kHz +0.040 %, PAL at 96 kHz +0.048 %. In normal
+   playback that is invisible (VICE paces itself to the sound card, so the
+   emulation ran 0.02 % slow), but a recording says 48000 Hz and holds 48010
+   samples a second: 0.8 to 1.7 s of drift per hour. Now the part of the step
+   that the integer drops is carried in a 32-bit fraction, so the average step
+   is exact. The FIR phase and the snapshot format are unchanged (a restored
+   snapshot starts the fraction at 0). Emulation with sound now runs at
+   exactly 100 %.
+2. **ZMBV wrote the wrong sample rate.** The AVI is opened before the sound
+   device reports its rate, so the header got the default 48000 Hz (or the
+   previous recording's rate): with 44.1 kHz sound the audio played 8.8 % too
+   fast. `zmbv_avi_set_audiorate()` sets the real rate before the header is
+   written at stop.
+3. **Warp.** Video recording skips the frames while warp is on
+   (`screenshot.c`), but since the netsid and VSID export work the recording
+   device also got the sound in warp: every warp (autostart, fast loading)
+   moved the audio ahead for the rest of the recording. The video recording
+   device (`soundmovie`) now drops the sound in warp too. VSID's file export
+   uses its own devices and still gets it.
+4. **ffmpeg on Windows deadlocked.** The driver sent video and audio to ffmpeg
+   through two TCP sockets, written one after the other by the emulation
+   thread. ffmpeg opens its inputs one by one, reads ~5 s of each to probe it,
+   and pauses an input that runs ahead of the other. The 4 s of silence VICE
+   primed the audio with were not enough, so ffmpeg waited for audio while
+   VICE was blocked writing video. On Linux the large socket buffers usually
+   hid it; on Windows it hung at the first frame. It also kept the streams in
+   step by dropping or doubling video frames.
+   Now VICE writes **one live Matroska stream to ffmpeg's stdin**: a raw RGB24
+   video track and a 16-bit PCM track, each block with its exact time stamp
+   (video frame n at n × cycles per frame / cycles per second, audio sample n
+   at n / rate, 10 µs units). ffmpeg reads only that pipe, so nothing can
+   deadlock, no frames are dropped or doubled, and the output frame rate is
+   the exact fraction (`-r 985248/19656` for PAL).
+   Also fixed:
+   - `fork_coproc()` on Windows: the child really inherits the pipe handles
+     now (only those, via a handle list). Before, it got none, so nothing
+     written to a "|command" pipe arrived; this also affects the printer and
+     RS232 "|command" outputs.
+   - The command runs as `cmd.exe /S /C "..."`, so quoted paths work. The
+     output file name is quoted, so names with spaces work.
+   - `ffmpeg.exe` next to the VICE program is used first, then the one in
+     the `PATH`.
+   - The check that ffmpeg exists works on Windows (it always passed
+     before). A missing ffmpeg gives one clear error message instead of a
+     hang.
+   - ffmpeg's error messages go to the VICE log, and the first one is shown
+     when ffmpeg stops the recording (for example, a codec the container
+     does not support).
+   - VICE waits for ffmpeg to finish the file (when the recording stops,
+     before the next one, at exit) instead of killing it, which left an
+     unplayable file.
+   - Codec names: `pcm_s16le` (was the format name `s16le`) and `hevc` (was
+     `h265`, which ffmpeg does not know).

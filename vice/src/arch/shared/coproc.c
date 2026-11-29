@@ -94,6 +94,7 @@
 #include <signal.h>
 
 #include "archdep.h"
+#include "archdep_usleep.h"
 #include "log.h"
 
 #include "coproc.h"
@@ -185,6 +186,25 @@ void kill_coproc(vice_pid_t pid)
     }
 }
 
+int wait_coproc(vice_pid_t pid, int timeout_ms)
+{
+    int waited = 0;
+
+    if (pid <= 0) {
+        return 0;
+    }
+    /* SIGCHLD is ignored, so exited children are reaped automatically:
+       the pid is gone (ESRCH) once the child has exited. */
+    while (kill(pid, 0) == 0 || errno != ESRCH) {
+        if (timeout_ms >= 0 && waited >= timeout_ms) {
+            return -1;
+        }
+        archdep_usleep(10000);
+        waited += 10;
+    }
+    return 0;
+}
+
 #elif defined(WINDOWS_COMPILE)
 
 #include "archdep.h"
@@ -200,9 +220,13 @@ void kill_coproc(vice_pid_t pid)
 
 /* https://docs.microsoft.com/en-us/windows/win32/procthread/creating-a-child-process-with-redirected-input-and-output */
 
-/* https://marc.info/?l=apreq-dev&m=104840521714506 mentions some hackery we might need too */
+/* Size of the pipe to the child's stdin: room for a few raw video frames, so
+   a child that reads in bursts (ffmpeg) does not stall the emulation. */
+#define COPROC_STDIN_PIPE_SIZE  (4 * 1024 * 1024)
 
-/* Create a child process that uses the previously created pipes for STDIN and STDOUT. */
+/* Create a child process that uses the given pipe ends as its stdin and
+   stdout/stderr. Only these two handles are inherited (handle list), so the
+   child does not keep VICE's other inheritable handles (sockets, files) open. */
 static int CreateChildProcess(
     TCHAR *szCmdline,
     HANDLE hChildStd_IN_Rd,
@@ -210,50 +234,67 @@ static int CreateChildProcess(
     HANDLE *pid)
 {
     PROCESS_INFORMATION piProcInfo;
-    STARTUPINFO siStartInfo;
+    STARTUPINFOEX siStartInfo;
+    HANDLE inherit[2];
+    SIZE_T attr_size = 0;
+    LPPROC_THREAD_ATTRIBUTE_LIST attr = NULL;
     BOOL bSuccess = FALSE;
 
-    /* Set up members of the PROCESS_INFORMATION structure. */
-    ZeroMemory( &piProcInfo, sizeof(PROCESS_INFORMATION) );
+    ZeroMemory(&piProcInfo, sizeof(PROCESS_INFORMATION));
+    ZeroMemory(&siStartInfo, sizeof(siStartInfo));
+    siStartInfo.StartupInfo.cb = sizeof(siStartInfo);
+    siStartInfo.StartupInfo.hStdError = hChildStd_OUT_Wr;
+    siStartInfo.StartupInfo.hStdOutput = hChildStd_OUT_Wr;
+    siStartInfo.StartupInfo.hStdInput = hChildStd_IN_Rd;
+    siStartInfo.StartupInfo.dwFlags |= STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
+    siStartInfo.StartupInfo.wShowWindow = SW_HIDE;
 
-    /* Set up members of the STARTUPINFO structure. */
-    /* This structure specifies the STDIN and STDOUT handles for redirection. */
-    ZeroMemory( &siStartInfo, sizeof(STARTUPINFO) );
-    siStartInfo.cb = sizeof(STARTUPINFO);
-    siStartInfo.hStdError = hChildStd_OUT_Wr;
-    siStartInfo.hStdOutput = hChildStd_OUT_Wr;
-    siStartInfo.hStdInput = hChildStd_IN_Rd;
-    siStartInfo.dwFlags |= STARTF_USESTDHANDLES | STARTF_USESHOWWINDOW;
-    siStartInfo.wShowWindow = SW_HIDE;
+    inherit[0] = hChildStd_IN_Rd;
+    inherit[1] = hChildStd_OUT_Wr;
+    InitializeProcThreadAttributeList(NULL, 1, 0, &attr_size);
+    attr = lib_malloc(attr_size);
+    if (!InitializeProcThreadAttributeList(attr, 1, 0, &attr_size)) {
+        lib_free(attr);
+        return -1;
+    }
+    if (!UpdateProcThreadAttribute(attr, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+                                   inherit, sizeof(inherit), NULL, NULL)) {
+        DeleteProcThreadAttributeList(attr);
+        lib_free(attr);
+        return -1;
+    }
+    siStartInfo.lpAttributeList = attr;
 
-    /* Create the child process.  */
+    /* Create the child process. The pipe handles must be inherited: without
+       that the child got invalid std handles, and nothing written to the
+       pipe ever reached it. */
     bSuccess = CreateProcess(NULL,
         szCmdline,     /* command line */
         NULL,          /* process security attributes */
         NULL,          /* primary thread security attributes */
-        FALSE,         /* handles are inherited */
-        0,             /* creation flags */
+        TRUE,          /* handles are inherited (only those in the list) */
+        EXTENDED_STARTUPINFO_PRESENT | CREATE_NO_WINDOW,
         NULL,          /* use parent's environment */
         NULL,          /* use parent's current directory */
-        &siStartInfo,  /* STARTUPINFO pointer */
-        &piProcInfo);  /* receives PROCESS_INFORMATION */
+        &siStartInfo.StartupInfo,
+        &piProcInfo);
 
-    /* If an error occurs, exit */
+    DeleteProcThreadAttributeList(attr);
+    lib_free(attr);
+
+    /* The child has its own copies now (or failed): close ours, or the
+       pipes never report the end of the child. */
+    CloseHandle(hChildStd_OUT_Wr);
+    CloseHandle(hChildStd_IN_Rd);
+
     if (!bSuccess) {
         return -1;
-    } else {
-        /* Close handles to the child process and its primary thread.
-            Some applications might keep these handles to monitor the status
-            of the child process, for example. */
-        *pid = piProcInfo.hProcess;
-        CloseHandle(piProcInfo.hProcess);
-        CloseHandle(piProcInfo.hThread);
-
-        /* Close handles to the stdin and stdout pipes no longer needed by the child process.
-            If they are not explicitly closed, there is no way to recognize that the child process has ended. */
-        CloseHandle(hChildStd_OUT_Wr);
-        CloseHandle(hChildStd_IN_Rd);
     }
+
+    /* Keep the process handle: it is the "pid" for wait_coproc() and
+       kill_coproc(), which close it. */
+    *pid = piProcInfo.hProcess;
+    CloseHandle(piProcInfo.hThread);
     return 0;
 }
 
@@ -266,39 +307,58 @@ int fork_coproc(int *fd_wr, int *fd_rd, char *cmd, vice_pid_t *pid)
     SECURITY_ATTRIBUTES saAttr;
     char *cmdline;
 
+    *fd_wr = *fd_rd = -1;
+    *pid = VICE_PID_INVALID;
+
     /* Set the bInheritHandle flag so pipe handles are inherited.  */
     saAttr.nLength = sizeof(SECURITY_ATTRIBUTES);
     saAttr.bInheritHandle = TRUE;
     saAttr.lpSecurityDescriptor = NULL;
 
     /* Create a pipe for the child process's STDOUT. */
-     if (!CreatePipe(&hChildStd_OUT_Rd, &hChildStd_OUT_Wr, &saAttr, 0)) {
+    if (!CreatePipe(&hChildStd_OUT_Rd, &hChildStd_OUT_Wr, &saAttr, 0)) {
         return -1;
     }
 
     /* Ensure the read handle to the pipe for STDOUT is not inherited. */
     if (!SetHandleInformation(hChildStd_OUT_Rd, HANDLE_FLAG_INHERIT, 0)) {
+        CloseHandle(hChildStd_OUT_Rd);
+        CloseHandle(hChildStd_OUT_Wr);
         return -1;
     }
 
     /* Create a pipe for the child process's STDIN. */
-    if (!CreatePipe(&hChildStd_IN_Rd, &hChildStd_IN_Wr, &saAttr, 0)) {
+    if (!CreatePipe(&hChildStd_IN_Rd, &hChildStd_IN_Wr, &saAttr, COPROC_STDIN_PIPE_SIZE)) {
+        CloseHandle(hChildStd_OUT_Rd);
+        CloseHandle(hChildStd_OUT_Wr);
         return -1;
     }
 
     /* Ensure the write handle to the pipe for STDIN is not inherited. */
     if (!SetHandleInformation(hChildStd_IN_Wr, HANDLE_FLAG_INHERIT, 0)) {
+        CloseHandle(hChildStd_OUT_Rd);
+        CloseHandle(hChildStd_OUT_Wr);
+        CloseHandle(hChildStd_IN_Rd);
+        CloseHandle(hChildStd_IN_Wr);
         return -1;
     }
 
-    /* use a subshell to execute the given cmdline */
-    cmdline = lib_malloc(strlen(cmd) + 20);
-    strcpy(cmdline, "cmd.exe /C ");
+    /* Use a subshell to execute the given cmdline. "/S" with the quotes
+       around the command makes cmd.exe run it exactly as given, also when
+       it contains quoted paths (otherwise cmd.exe may strip some quotes). */
+    cmdline = lib_malloc(strlen(cmd) + 32);
+    strcpy(cmdline, "cmd.exe /S /C \"");
     strcat(cmdline, cmd);
+    strcat(cmdline, "\"");
 
-    /* Create the child process. */
+    log_verbose(LOG_DEFAULT, "Coproc: starting process '%s'", cmd);
+
+    /* Create the child process. This closes the child's pipe ends. */
     if (CreateChildProcess(cmdline, hChildStd_IN_Rd, hChildStd_OUT_Wr, pid) < 0) {
+        log_error(LOG_DEFAULT, "Coproc: CreateProcess failed (error %lu).", (unsigned long)GetLastError());
         lib_free(cmdline);
+        CloseHandle(hChildStd_IN_Wr);
+        CloseHandle(hChildStd_OUT_Rd);
         return -1;
     }
 
@@ -313,14 +373,28 @@ int fork_coproc(int *fd_wr, int *fd_rd, char *cmd, vice_pid_t *pid)
 
 void kill_coproc(vice_pid_t pid)
 {
+    if (pid == VICE_PID_INVALID) {
+        return;
+    }
     log_message(LOG_DEFAULT, "terminating child process id: %p", pid);
-    if (TerminateProcess(pid, 0) != 0) {
-        if (GetLastError() == ERROR_INVALID_HANDLE) {
-            log_debug(LOG_DEFAULT, "child process id %p does not exist anymore.", pid);
-        } else {
+    if (WaitForSingleObject(pid, 0) != WAIT_OBJECT_0) {
+        if (TerminateProcess(pid, 0) == 0) {
             log_error(LOG_DEFAULT, "terminating child process id %p failed.", pid);
         }
     }
+    CloseHandle(pid);
+}
+
+int wait_coproc(vice_pid_t pid, int timeout_ms)
+{
+    if (pid == VICE_PID_INVALID) {
+        return 0;
+    }
+    if (WaitForSingleObject(pid, timeout_ms < 0 ? INFINITE : (DWORD)timeout_ms) != WAIT_OBJECT_0) {
+        return -1;
+    }
+    CloseHandle(pid);
+    return 0;
 }
 
 #else
@@ -335,6 +409,11 @@ int fork_coproc(int *fd_wr, int *fd_rd, char *cmd, vice_pid_t *pid)
 void kill_coproc(vice_pid_t pid)
 {
     log_error(LOG_DEFAULT, "FIXME: kill_coproc() not implemented for this system.");
+}
+
+int wait_coproc(vice_pid_t pid, int timeout_ms)
+{
+    return 0;
 }
 
 #endif

@@ -484,6 +484,11 @@ static int zmbvdrv_init_file(void)
         return 0;
     }
 
+    /* the AVI was started before the sound device reported its rate:
+       the header (written at stop) must carry the real rate, or the audio
+       plays at the wrong speed (44.1 kHz sound in a 48 kHz header: 8.8 %) */
+    zmbv_avi_set_audiorate(zavi, audio_freq);
+
     if (zmbvdrv_open_audio(audio_freq, audio_channels) < 0) {
         ui_error("zmbvdrv: Cannot open audio stream");
         screenshot_stop_recording();
