@@ -295,6 +295,20 @@ GtkWidget *settings_hardsidusb_widget_create(GtkWidget *parent)
                     1, row, 3, 1);
     row++;
 
+    gtk_grid_attach(GTK_GRID(grid), label_new("Clock correction (ppm)"), 0, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid),
+                    vice_gtk3_resource_spin_int_new("SidHardSIDUSBClockPPM", -2000, 2000, 1),
+                    1, row, 1, 1);
+    row++;
+    label = label_new("<small>The unit's SIDs run from its own 1 MHz crystal, which is a little "
+                      "off on every unit: how much, in parts per million (+100 = 1.0001 MHz). "
+                      "VICE uses it to time the writes and to correct the pitch to the "
+                      "emulated machine's clock. 0 is fine for most units; 100 ppm is about "
+                      "0.2 cents of pitch. A change restarts the playback.</small>");
+    gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
+    gtk_label_set_max_width_chars(GTK_LABEL(label), 60);
+    gtk_grid_attach(GTK_GRID(grid), label, 0, row++, 4, 1);
+
     label = label_new("<b>Sockets</b>");
     gtk_widget_set_margin_top(label, 8);
     gtk_grid_attach(GTK_GRID(grid), label, 0, row++, 4, 1);

@@ -904,7 +904,7 @@ upstream patch write-ups and build scripts:
   or raw, and the unit's clock error in ppm.
 - The unit is silenced on pause, in menus, the monitor and warp, and the
   status bar says when it can't be played. Snapshots keep the SID registers.
-- **GTK3:** a HardSID USB settings page of its own (in the audio settings, next to SID) with the
+- **GTK3:** a HardSID USB settings page of its own (in the audio settings, next to SID; the clock correction in ppm added by this fork) with the
   unit's status. **SDL:** the same settings in the SID menu.
 - Its own library, `libhardsidusb`: libusb on Windows and Linux (on Windows
   with the WinUSB driver, bound once with [Zadig](https://zadig.akeo.ie)),
