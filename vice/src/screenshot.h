@@ -106,6 +106,12 @@ typedef struct screenshot_s {
     unsigned int normal_width;
     unsigned int normal_height;
 
+    /* GPU shader video frame: an RGB24 picture (width x height) to use
+       instead of the draw buffer, and its emulated frame number + 1
+       (0 = not a shader stream frame) */
+    const uint8_t *rgb24;
+    uint64_t frame_tag;
+
     /* Line data convert function.  */
     void (*convert_line)(struct screenshot_s *screenshot, uint8_t *data,
                          unsigned int line, unsigned int mode);
@@ -174,6 +180,19 @@ void screenshot_set_shader_capture(screenshot_shader_capture_t func);
 int screenshot_save_shader(const char *drvname, const char *filename,
                            struct video_canvas_s *canvas);
 void screenshot_ui_shader_screenshot(void);
+
+/* Emulated frames counted by screenshot_record(): the number of the frame
+   being emulated now (renderers tag their frames with it). */
+uint64_t screenshot_frame_counter(void);
+
+/* GPU shader video: while a recording with RecordShaderVideo runs, the
+   renderer draws every new frame once more at SCREENSHOT_SHADER_WIDTH x
+   SCREENSHOT_SHADER_HEIGHT into a buffer from the stream (render thread);
+   screenshot_record() hands them to the video driver in order. */
+int screenshot_shader_stream_active(void);
+uint8_t *screenshot_shader_stream_slot(void);
+void screenshot_shader_stream_commit(uint8_t *slot, uint64_t frame);
+void screenshot_shader_stream_cancel(uint8_t *slot);
 void screenshot_ui_csdb_screenshot(void);
 
 #ifdef FEATURE_CPUMEMHISTORY

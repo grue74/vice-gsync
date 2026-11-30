@@ -220,6 +220,9 @@ typedef struct vice_opengl_renderer_context_s {
     unsigned int capture_texture_width;
     unsigned int capture_texture_height;
 
+    /** \brief emulated frame number of the frame on the GPU (shader videos) */
+    uint64_t current_frame_tag;
+
 #ifndef MACOS_COMPILE
     /** \brief frame pacing with VSync on (see opengl_pacing.c) */
     opengl_pacing_t pacing;

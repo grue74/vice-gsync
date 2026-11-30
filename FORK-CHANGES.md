@@ -1035,7 +1035,7 @@ Also checked there: switching the Editing setting off and on while
 connected, and save/load on device 0 and a screenshot into MonitorFilePath (45 checks).
 Not yet tried in PuTTY itself.
 
-## 19. Screenshots: CSDb screenshot, GPU CRT shader screenshot
+## 19. Screenshots and video: CSDb screenshot, GPU CRT shader screenshot and video
 
 Files: `src/screenshot.c`, `src/screenshot.h`, `src/raster/raster.c`,
 `src/vicii/vicii.c`, `src/viciisc/vicii.c`, `src/monitor/monitor.c`,
@@ -1075,9 +1075,25 @@ GPU CRT shader screenshot (DirectX on Windows, OpenGL on Linux/macOS):
 - "Auto" mask size gives a 3 pixel R/G/B triad in the capture (auto would
   pick the 2 pixel magenta/green mask at 1080 lines); a set size is kept.
 - Needs render filter "GPU CRT shader"; else VICE says so.
-- Next: video recording of the shader picture (keeps the 2x pixel doubling:
-  measured, a 3 pixel RGB mask keeps only 25 % of its colour in plain 4:2:0
-  H.264 at 1440x1080, 99 % after doubling).
+
+GPU CRT shader video (ffmpeg driver):
+- "Record the GPU CRT shader picture (1440x1080)" on the video page of the
+  recording dialog, resource `RecordShaderVideo` (`-recordshadervideo`).
+  With render filter "GPU CRT shader" the video shows the shader picture.
+- While recording, the render thread draws every new emulated frame once more
+  at 1440x1080 into a ring of 8 buffers, tagged with its emulated frame number
+  (`screenshot_frame_counter()`, set on the frame when the emulator hands it
+  to the renderer). `screenshot_record()` gives the finished frames to the
+  driver in order. The emulator never waits for the GPU.
+- The driver times a shader frame from its frame number, counted from the
+  frame where ffmpeg started (with the sound), not from when it arrived; so
+  frames that come a frame or two late keep their place next to the sound. A
+  frame the renderer didn't capture (no free buffer) leaves a gap, counted in
+  the log.
+- H.264 keeps the 2x pixel doubling (2880x2160): measured, a 3 pixel RGB mask
+  keeps only 25 % of its colour in plain 4:2:0 at 1440x1080, 99 % doubled.
+  The bit rate is at least 30 Mbit/s for shader videos (the default 800 kbit/s
+  is for the plain picture).
 
 Tested: headless x64sc (PAL and NTSC) and x64: the CSDb screenshot is the
 same picture as a normal screenshot with normal borders, also with Full and
@@ -1089,3 +1105,9 @@ around the tube, picture centred, R/G/B mask stripes 1 pixel each, no stripes
 with the mask off, refused without the shader. The DirectX path builds but is
 not tried on screen yet (the Windows session was locked:
 `crtshottest.py <GUI x64sc.exe>` checks it).
+
+Shader video: tested with the OpenGL renderer in WSLg and a flash + beep
+program (`vice/out/fitwork/avsync/flashbeep.asm`, `analyze.py`): 2000 frames
+(40 s), none missing, 2880x2160 at 50.125 fps; sound 1.7 ms before the
+picture, drift 0.3 ms/min. A plain recording gives the same (-1.7 ms), so
+the old path is unchanged. DirectX builds, not seen yet.

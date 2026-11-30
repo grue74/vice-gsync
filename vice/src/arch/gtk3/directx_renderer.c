@@ -43,6 +43,7 @@
 #include "log.h"
 #include "palette.h"
 #include "render_queue.h"
+#include "screenshot.h"
 #include "resources.h"
 #include "ui.h"
 #include "uistatusbar.h"
@@ -302,6 +303,7 @@ static void vice_directx_refresh_rect(video_canvas_t *canvas,
     backbuffer->pixel_aspect_ratio = context->pixel_aspect_ratio_next;
     backbuffer->interlaced = canvas->videoconfig->interlaced;
     backbuffer->interlace_field = canvas->videoconfig->interlace_field;
+    backbuffer->frame_tag = screenshot_frame_counter();
 
     CANVAS_UNLOCK();
 

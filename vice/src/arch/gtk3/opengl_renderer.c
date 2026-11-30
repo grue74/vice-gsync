@@ -46,6 +46,7 @@
 #include "monitor.h"
 #include "palette.h"
 #include "render_queue.h"
+#include "screenshot.h"
 #include "resources.h"
 #include "sysfile.h"
 #include "ui.h"
@@ -392,6 +393,7 @@ static void vice_opengl_refresh_rect(video_canvas_t *canvas,
     backbuffer->pixel_aspect_ratio = context->pixel_aspect_ratio_next;
     backbuffer->interlaced = canvas->videoconfig->interlaced;
     backbuffer->interlace_field = canvas->videoconfig->interlace_field;
+    backbuffer->frame_tag = screenshot_frame_counter();
 
     CANVAS_UNLOCK();
 
@@ -1226,6 +1228,28 @@ static bool crt_capture(video_canvas_t *canvas, context_t *context, float aspect
     return ok;
 }
 
+/** \brief Shader video: capture this new frame into the stream (render thread) */
+static void crt_stream_capture(video_canvas_t *canvas, context_t *context, float scale_x, float scale_y)
+{
+    float aspect = ((float)context->gl_backing_layer_width * scale_x)
+                   / ((float)context->gl_backing_layer_height * scale_y);
+    uint8_t *slot;
+
+    if (!screenshot_shader_stream_active()) {
+        return;
+    }
+    slot = screenshot_shader_stream_slot();
+    if (slot == NULL) {
+        return;
+    }
+    if (crt_capture(canvas, context, aspect > 0.0f ? aspect : 4.0f / 3.0f,
+                    SCREENSHOT_SHADER_WIDTH, SCREENSHOT_SHADER_HEIGHT, slot)) {
+        screenshot_shader_stream_commit(slot, context->current_frame_tag);
+    } else {
+        screenshot_shader_stream_cancel(slot);
+    }
+}
+
 /**
  * \brief Do a shader capture if one was asked for (render thread)
  *
@@ -1525,6 +1549,7 @@ static void render(void *job_data, void *pool_data)
 #endif
 
     if (backbuffer) {
+        context->current_frame_tag = backbuffer->frame_tag;
         /* Upload the frame(s) to the GPU and then return it */
         update_frame_textures(context, backbuffer);
         render_queue_return_to_pool(context->render_queue, backbuffer);
@@ -1617,6 +1642,9 @@ draw_frame:
 #endif
         {
             crt_capture_if_requested(canvas, context, scale_x, scale_y, true);
+            if (new_frame) {
+                crt_stream_capture(canvas, context, scale_x, scale_y);
+            }
         }
     } else if (context->gl_context_is_legacy) {
         legacy_render(canvas, scale_x, scale_y);

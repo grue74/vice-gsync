@@ -42,6 +42,7 @@
 #endif
 
 #include <stdbool.h>
+#include <stdint.h>
 
 typedef struct {
     bool interlaced;
@@ -52,6 +53,7 @@ typedef struct {
     unsigned int height;
     float pixel_aspect_ratio;
     double completed_time_ms;   /**< when the emulator finished the frame (renderer clock, used for frame pacing) */
+    uint64_t frame_tag;         /**< emulated frame number (screenshot_frame_counter()), for shader videos */
 } backbuffer_t;
 
 void *render_queue_create(void);

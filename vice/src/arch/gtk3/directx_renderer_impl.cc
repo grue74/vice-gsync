@@ -50,6 +50,10 @@ extern "C"
 #include "resources.h"
 #include "videoarch.h"
 #include "vsync.h"
+
+extern "C" {
+#include "screenshot.h"
+}
 }
 
 #ifndef CREATE_WAITABLE_TIMER_HIGH_RESOLUTION
@@ -1377,6 +1381,27 @@ static bool shader_capture(vice_directx_renderer_context_t *context, video_canva
     return true;
 }
 
+/** \brief Shader video: capture this new frame into the stream (render thread) */
+static void shader_stream_capture(vice_directx_renderer_context_t *context, video_canvas_t *canvas,
+                                  int flipidx, bool interlaced)
+{
+    uint8_t *slot;
+
+    if (!screenshot_shader_stream_active()) {
+        return;
+    }
+    slot = screenshot_shader_stream_slot();
+    if (slot == NULL) {
+        return;
+    }
+    if (shader_capture(context, canvas, flipidx, interlaced,
+                       SCREENSHOT_SHADER_WIDTH, SCREENSHOT_SHADER_HEIGHT, slot)) {
+        screenshot_shader_stream_commit(slot, context->current_frame_tag);
+    } else {
+        screenshot_shader_stream_cancel(slot);
+    }
+}
+
 /**
  * \brief Do a shader capture if one was asked for (render thread)
  *
@@ -2303,6 +2328,7 @@ void vice_directx_impl_async_render(void *job_data, void *pool_data)
         context->pacing_next_ms = 0.0;
     }
     if (backbuffer) {
+        context->current_frame_tag = backbuffer->frame_tag;
         build_render_bitmap(context, backbuffer, gpu_shader);
         render_queue_return_to_pool(context->render_queue, backbuffer);
         new_frame = true;
@@ -2356,6 +2382,9 @@ draw_frame:
                                                        : context->crt_backbuffer_rtv);
         if (!showing_repeat) {
             shader_capture_if_requested(context, canvas, flipidx, interlaced, true);
+            if (new_frame) {
+                shader_stream_capture(context, canvas, flipidx, interlaced);
+            }
         }
         result = S_OK;
         goto frame_drawn;

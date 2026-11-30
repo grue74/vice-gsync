@@ -38,6 +38,7 @@
 #include <glib.h>
 #include <pthread.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -351,6 +352,9 @@ typedef struct vice_directx_renderer_context_s {
     ID3D11Texture2D *capture_staging;
     unsigned int capture_texture_width;
     unsigned int capture_texture_height;
+
+    /** \brief emulated frame number of the frame on the GPU (shader videos) */
+    uint64_t current_frame_tag;
 
 } vice_directx_renderer_context_t;
 
