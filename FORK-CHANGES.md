@@ -970,8 +970,10 @@ the unit after that (Zadig can put the vendor driver back).
 
 **Old hardsid.dll driver removed (Windows, 2026-11-30):** VICE's old
 "HardSID" engine on Windows only loaded the vendor's `hardsid.dll`; with WinUSB
-bound for "HardSID USB" that DLL can't reach the unit, so the driver
-(`hardsid-win32-drv.c`, `hs-win32-dll.c`, `hs-win32.h`) is gone and configure
+bound for "HardSID USB" that DLL can't reach the unit. The older HardSID
+cards it was made for are ISA and PCI cards, and PCs have not had ISA or PCI
+slots for years; their driver didn't work on 64-bit Windows anyway. So the
+driver (`hardsid-win32-drv.c`, `hs-win32-dll.c`, `hs-win32.h`) is gone and configure
 no longer defines `HAVE_HARDSID` on Windows. The "HardSID" engine is no longer
 listed there; a saved `SidEngine` of it falls back to the default engine. The
 Linux "HardSID" engine (old ISA/PCI cards through the kernel driver) stays.
