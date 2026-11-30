@@ -962,7 +962,7 @@ before the merge. Not tested with a unit yet.
 
 Files: `src/monitor/mon_memory.c`, `src/monitor/mon_memory.h`,
 `src/monitor/monitor_network.c`, `src/monitor/monitor_network.h`, `src/monitor/mon_util.c`,
-`src/monitor/mon_file.c`,
+`src/monitor/mon_file.c`, `src/monitor/mon_memmap.c`, `src/monitor/montypes.h`,
 `src/monitor/monitor.c`, `src/monitor/mon_lex.l`, `src/monitor/mon_parse.y`,
 `src/monitor/mon_command.c`, `src/arch/gtk3/uimon.c`,
 `src/arch/gtk3/widgets/settings_monitor.c`,
@@ -1009,7 +1009,8 @@ the cursor up to a line, type over the bytes and press Return.
   (`-monscreeneditor` / `+monscreeneditor`). Changing it switches a connected
   telnet client right away (WONT ECHO / WILL ECHO).
 - Setting "Files on device 0" on Settings > Monitor: folder for monitor files
-  on device 0 (`s`, `l`, `bs`, `bl`, `v` with device 0), resource
+  on device 0 (`s`, `l`, `bs`, `bl`, `v` with device 0), screenshots
+  (`scrsh`) and `memmapsave` (shared helper `mon_file_path()`), resource
   `MonitorFilePath` (`-monfilepath <path>`). Empty (default) = VICE's current
   directory as before (monitor command `cd`); full paths are used as given.
 - Text column of memory dumps: PETSCII (as before) or screen codes, resource
@@ -1031,5 +1032,5 @@ must give the same screen (`vice/out/fitwork/montest/telnettest.py`), covering
 line and screen editing, 80-column and wrapped lines, scrolling, a split
 escape sequence, a paste, resizes, and a client that refuses character mode.
 Also checked there: switching the Editing setting off and on while
-connected, and save/load on device 0 into MonitorFilePath (44 checks).
+connected, and save/load on device 0 and a screenshot into MonitorFilePath (45 checks).
 Not yet tried in PuTTY itself.

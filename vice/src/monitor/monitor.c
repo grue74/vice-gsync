@@ -1230,9 +1230,29 @@ void mon_backtrace(void)
     }
 }
 
+/** \brief  Where a monitor file on the host goes: a relative name is put in
+ *          the folder set on Settings > Monitor (MonitorFilePath), if set
+ *
+ * Used for device 0 (load, save, ...), screenshots and memmapsave.
+ *
+ * \return  new string, free with lib_free()
+ */
+char *mon_file_path(const char *filename)
+{
+    const char *folder = NULL;
+
+    if (resources_get_string("MonitorFilePath", &folder) == 0
+            && folder != NULL && *folder != '\0'
+            && archdep_path_is_relative(filename)) {
+        return util_join_paths(folder, filename, NULL);
+    }
+    return lib_strdup(filename);
+}
+
 void mon_screenshot_save(const char *filename, int format)
 {
     const char *drvname;
+    char *path;
 
     switch (format) {
         case 1:
@@ -1251,9 +1271,11 @@ void mon_screenshot_save(const char *filename, int format)
             drvname = "BMP";
             break;
     }
-    if (screenshot_save(drvname, filename, machine_video_canvas_get(0))) {
+    path = mon_file_path(filename);
+    if (screenshot_save(drvname, path, machine_video_canvas_get(0))) {
         mon_out("Failed.\n");
     }
+    lib_free(path);
 }
 
 

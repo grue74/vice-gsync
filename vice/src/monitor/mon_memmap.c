@@ -402,6 +402,7 @@ void mon_memmap_save(const char *filename, int format)
     int i;
     uint8_t mon_memmap_palette[256 * 3];
     uint8_t *memmap_bitmap = NULL;
+    char *path;
 
     switch (format) {
         case 1:
@@ -436,9 +437,11 @@ void mon_memmap_save(const char *filename, int format)
         memmap_bitmap[i] = (mon_memmap[i] & 0xffu) | ((mon_memmap[i] & MEMMAP_I_O_R) >> 2);
     }
 
-    if (memmap_screenshot_save(drvname, filename, mon_memmap_picx, mon_memmap_picy, memmap_bitmap, mon_memmap_palette)) {
+    path = mon_file_path(filename);
+    if (memmap_screenshot_save(drvname, path, mon_memmap_picx, mon_memmap_picy, memmap_bitmap, mon_memmap_palette)) {
         mon_out("Failed.\n");
     }
+    lib_free(path);
 
     lib_free(memmap_bitmap);
 }

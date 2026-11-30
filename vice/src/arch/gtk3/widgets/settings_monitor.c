@@ -353,7 +353,8 @@ GtkWidget *settings_monitor_widget_create(GtkWidget *parent)
     gtk_widget_set_margin_top(path_chooser, 8);
     gtk_widget_set_tooltip_text(path_chooser,
             "Folder for files the monitor loads and saves on device 0"
-            " (s, l, bs, bl, v with device 0). Empty: VICE's current"
+            " (s, l, bs, bl, v with device 0), and for screenshots (scrsh)"
+            " and memmapsave. Empty: VICE's current"
             " directory (monitor command cd). Full paths are used as given.");
 
     /* Monitor colors */
