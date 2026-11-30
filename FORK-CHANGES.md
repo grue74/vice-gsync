@@ -956,7 +956,8 @@ the unit after that (Zadig can put the vendor driver back).
 
 Tested: the merged tree builds (MinGW64, the release options), x64sc lists the
 engine and its options, and the CPU/Lorenz tests give the same results as
-before the merge. Not tested with a unit yet.
+before the merge. Tested on real hardware on Windows by a user (reported
+2026-11-30): HardSID USB works.
 
 ## 18. Monitor: screen editor, C64 font, PETSCII or screen code text
 
