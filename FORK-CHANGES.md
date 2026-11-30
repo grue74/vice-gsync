@@ -1093,7 +1093,10 @@ code listed with `d`.
 Tested: the `>` cut and `textmode` through the remote monitor of a headless
 x64sc (`vice/out/fitwork/montest/montest.py`, 14 checks); the bundled Pet Me
 64 has a glyph for every code point the monitor uses. The screen editor in the
-window is not tested yet. The telnet screen editor: 40 checks with a client
+window: tested on Linux (WSL build on a private Xvfb, keys typed with xdotool,
+`vice/out/fitwork/montest/monwin_test.sh`): an `m` line and a `d` line
+(instruction, then only the bytes) edited with Up/Home/Right and sent with
+Return, checked by saving the memory and with screenshots. The telnet screen editor: 40 checks with a client
 that negotiates byte for byte like PuTTY (captured from plink) and shows the
 output in the pyte terminal emulator; Ctrl+L redraws from VICE's copy, which
 must give the same screen (`vice/out/fitwork/montest/telnettest.py`), covering
