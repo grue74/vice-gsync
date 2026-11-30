@@ -1221,6 +1221,15 @@ C64 loop, `$D41B` keeps changing and `$D41C` stays at sustain before, during
 and after warp; the log shows one switch each way and none with the option off
 (`vice/out/fitwork/montest/warpsidtest.py`).
 
+Not while recording: as long as a sound recording device is open (VSID
+WAV / MP3 export in "Fast (warp)" mode, `-warp` with `-soundrecdev`, a
+recording started from the menu), warp keeps the chosen engine, so the file
+has the chosen engine and its filter settings. `sound_open` checks this
+again after it has opened the recording device, so the order (warp first or
+recording first) doesn't matter. Found when every reSIDfp filter setting gave
+the same headless warp render; plain warp still runs FastSID (3.2 s against
+5.0 s for the same run).
+
 ## 21. Linux: one-command build script
 
 Files: `vice/build/linux/build.sh`, `vice/build/Makefile.am`, `README.md`

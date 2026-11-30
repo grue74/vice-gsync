@@ -607,6 +607,8 @@ static int set_output_option(int val, void *param)
     return 0;
 }
 
+static void sound_warp_engine_switch(int warp);
+
 static int set_sound_warp_fastsid(int value, void *param)
 {
     sound_warp_fastsid = value ? 1 : 0;
@@ -1430,6 +1432,8 @@ int sound_open(void)
             }
         }
     }
+    /* a recording opened or closed: warp keeps the chosen engine while one runs */
+    sound_warp_engine_switch(warp_mode_enabled);
     return 0;
 }
 
@@ -2062,7 +2066,10 @@ void sound_set_relative_speed(int value)
    SidEngine setting does, but the sound device stays open. */
 static void sound_warp_engine_switch(int warp)
 {
-    int light = warp && sound_warp_fastsid && sound_emulation_enabled_on_warp;
+    /* not while recording: a WAV / MP3 written in warp (VSID export, -warp
+       with -soundrecdev) must have the chosen engine and its filter settings */
+    int light = warp && sound_warp_fastsid && sound_emulation_enabled_on_warp
+                && snddata.recdev == NULL;
 
     if (!sid_sound_machine_warp_engine(light)) {
         return;     /* no change, or an engine that isn't replaced */
