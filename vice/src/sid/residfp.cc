@@ -102,6 +102,8 @@ static volatile int residfp_dac_ratio = 2200;
 static volatile int residfp_snake_scale = 1000;
 static volatile int residfp_resonance_q = 1000;
 static volatile int residfp_wave_offset = 896;
+static volatile int residfp_voice_range = 1000;
+static volatile int residfp_summer_spread = 0;
 static volatile int residfp_curve_knots[RESIDFP_6581_CURVE_KNOTS];
 
 /* cutoff curve for the UI, computed by one chip a few points per buffer */
@@ -113,7 +115,7 @@ static double residfp_curve_hz[RESIDFP_CURVE_POINTS];
 static double residfp_curve_ref[RESIDFP_CURVE_POINTS];
 static volatile int residfp_curve_count = 0;
 static volatile unsigned int residfp_curve_serial = 0;
-static int residfp_curve_sig[6];
+static int residfp_curve_sig[7];
 static int residfp_curve_ref_valid = 0;
 
 /* resonance strength and 6581 op-amp gain: tables shared by all chips, rebuilt
@@ -192,6 +194,18 @@ void residfp_set_snake_scale(int scale)
 void residfp_set_resonance_q(int q)
 {
     residfp_resonance_q = q;
+    residfp_caps_gen = residfp_caps_gen + 1;
+}
+
+void residfp_set_summer_spread(int spread)
+{
+    residfp_summer_spread = spread;
+    residfp_caps_gen = residfp_caps_gen + 1;
+}
+
+void residfp_set_voice_range(int range)
+{
+    residfp_voice_range = range;
     residfp_caps_gen = residfp_caps_gen + 1;
 }
 
@@ -336,6 +350,8 @@ static void residfp_apply_filter_caps(sound_t *psid)
         psid->sid->setFilter6581SnakeScale(residfp_snake_scale / 1000.0);
         psid->sid->setFilter6581ResonanceQ(residfp_resonance_q / 1000.0);
         psid->sid->setOffset6581Value((unsigned int)residfp_wave_offset);
+        psid->sid->setFilter6581VoiceRange(residfp_voice_range / 1000.0);
+        psid->sid->setFilter6581SummerSpread(residfp_summer_spread / 1000.0);
         {
             double shape[RESIDFP_6581_CURVE_KNOTS];
             int i;
@@ -349,7 +365,7 @@ static void residfp_apply_filter_caps(sound_t *psid)
             /* the reference curve (without the shape) only needs redoing when
                something else than the shape changed; dragging a knot then
                only recomputes the shaped half */
-            int sig[6];
+            int sig[7];
             int same;
 
             sig[0] = residfp_caps_c1;
@@ -358,6 +374,7 @@ static void residfp_apply_filter_caps(sound_t *psid)
             sig[3] = residfp_snake_scale;
             sig[4] = residfp_resonance_q;
             sig[5] = residfp_wave_offset;
+            sig[6] = residfp_voice_range;
             same = residfp_curve_ref_valid && memcmp(sig, residfp_curve_sig, sizeof sig) == 0;
             memcpy(residfp_curve_sig, sig, sizeof sig);
             residfp_curve_ref_valid = 1;

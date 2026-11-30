@@ -64,7 +64,10 @@ void video_render_crt_mono_main(video_render_config_t *config,
     colortab = &config->color_tables;
 
     scale2x = (config->filter == VIDEO_FILTER_SCALE2X);
-    crtemulation = (config->filter == VIDEO_FILTER_CRT);
+    /* GPU filter: VICE's CRT colour processing underneath too, unless switched
+       off (CRTShaderPALEmulation); the GPU draws the scanlines */
+    crtemulation = (config->filter == VIDEO_FILTER_CRT
+                    || (config->filter == VIDEO_FILTER_GPU && config->crt_shader_pal_emulation));
 
     /* GPU filter: plain pixels without VICE's scanlines, the GPU draws them */
     if (config->filter == VIDEO_FILTER_GPU) {

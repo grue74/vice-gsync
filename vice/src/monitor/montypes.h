@@ -275,6 +275,7 @@ void mon_reset_machine(int type);
 void mon_resource_get(const char *name);
 void mon_resource_set(const char *name, const char* value);
 void mon_screenshot_save(const char* filename, int format);
+char *mon_file_path(const char *filename);
 void mon_show_dir(const char *path);
 void mon_show_pwd(void);
 void mon_make_dir(const char *path);

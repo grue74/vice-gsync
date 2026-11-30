@@ -614,6 +614,19 @@ static ui_menu_item_t snapshot_menu[] = {
         .type     = UI_MENU_TYPE_ITEM_ACTION,
         .action   = ACTION_SCREENSHOT_QUICKSAVE
     },
+    {   .label    = "Save GPU CRT shader screenshot (1440x1080)",
+        .type     = UI_MENU_TYPE_ITEM_ACTION,
+        .action   = ACTION_SCREENSHOT_SHADER
+    },
+    UI_MENU_TERMINATOR
+};
+
+/** rief  Snapshot menu, VIC-II machines: CSDb screenshot */
+static ui_menu_item_t snapshot_menu_vicii[] = {
+    {   .label    = "Save CSDb screenshot (unfiltered PNG)",
+        .type     = UI_MENU_TYPE_ITEM_ACTION,
+        .action   = ACTION_SCREENSHOT_CSDB
+    },
     UI_MENU_TERMINATOR
 };
 /* }}} */
@@ -1155,6 +1168,10 @@ GtkWidget *ui_machine_menu_bar_create(gint window_id)
     ui_menu_add(edit_submenu, edit_menu, window_id);
     /* add items to the Snapshot menu */
     ui_menu_add(snapshot_submenu, snapshot_menu, window_id);
+    if ((machine_class & (VICE_MACHINE_C64 | VICE_MACHINE_C64SC | VICE_MACHINE_C64DTV
+                          | VICE_MACHINE_SCPU64 | VICE_MACHINE_C128)) != 0) {
+        ui_menu_add(snapshot_submenu, snapshot_menu_vicii, window_id);
+    }
 
     /* add items to the Settings menu */
     ui_menu_add(settings_submenu, settings_menu_head, window_id);

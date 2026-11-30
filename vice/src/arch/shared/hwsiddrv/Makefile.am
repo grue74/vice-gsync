@@ -29,11 +29,9 @@ noinst_LIBRARIES = libhwsiddrv.a
 # (HardSID is currently enabled by default on system that have drivers for it)
 HWSIDDRIVERS=
 
-# Windows drivers
+# Windows drivers (HardSID on Windows: the "HardSID USB" engine in
+# src/lib/libhardsidusb; the old hardsid.dll driver was removed)
 if WINDOWS_COMPILE
-HWSIDDRIVERS += \
-	hardsid-win32-drv.o \
-	hs-win32-dll.o
 if HAVE_CATWEASELMKIII
 HWSIDDRIVERS += \
 	catweaselmkiii-win32-drv.o \
@@ -90,9 +88,7 @@ EXTRA_libhwsiddrv_a_SOURCES = \
 	cw-unix-device.c \
 	cw-win32-dll.c \
 	hardsid-unix-drv.c \
-	hardsid-win32-drv.c \
 	hs-unix-linux.c \
-	hs-win32-dll.c \
 	parsid-unix-drv.c \
 	parsid-win32-drv.c \
 	ps-ieee1284.c \
@@ -104,7 +100,6 @@ EXTRA_DIST = \
 	cw-unix.h \
 	cw-win32.h \
 	hs-unix.h \
-	hs-win32.h \
 	ps-unix.h \
 	ps-win32.h \
 	us-unixwin.h

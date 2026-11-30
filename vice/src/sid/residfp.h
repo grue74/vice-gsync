@@ -41,6 +41,12 @@ void residfp_set_dac_ratio(int ratio);
 /* Set the 6581 snake W/L scale (x1000) of all reSIDfp chips, live. */
 void residfp_set_snake_scale(int scale);
 
+/* Set the 6581 voice range (x1000) of all reSIDfp chips, live. */
+void residfp_set_voice_range(int range);
+
+/* Set the 6581 filter summer spread (x1000) of all reSIDfp chips, live. */
+void residfp_set_summer_spread(int spread);
+
 /* Set the 6581 resonance Q scale (x1000) of all reSIDfp chips, live. */
 void residfp_set_resonance_q(int q);
 

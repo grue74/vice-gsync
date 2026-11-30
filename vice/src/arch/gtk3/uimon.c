@@ -155,6 +155,17 @@ static void screen_edit_feed(const char *seq)
     vte_terminal_feed(VTE_TERMINAL(fixed.term), seq, (gssize)strlen(seq));
 }
 
+/** \brief  Screen editor on? (resource MonitorScreenEditor; off = line
+ *          editing with Up/Down = command history, as in upstream VICE)
+ */
+static gboolean screen_editor_enabled(void)
+{
+    int enabled = 1;
+
+    resources_get_int("MonitorScreenEditor", &enabled);
+    return enabled ? TRUE : FALSE;
+}
+
 /** \brief  Leave screen editing: put the cursor back where linenoise has it
  *
  * Call with fixed.lock held, on the GTK thread.
@@ -1079,7 +1090,7 @@ static gboolean on_term_key_event(GtkWidget   *widget,
                 && !(state & GDK_MOD2_MASK)     /* Cmd shortcuts */
 #endif
            ) {
-            if (screen_edit_key(event->keyval)) {
+            if (screen_editor_enabled() && screen_edit_key(event->keyval)) {
                 retval = TRUE;
                 goto done;
             }

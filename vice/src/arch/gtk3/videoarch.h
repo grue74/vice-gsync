@@ -220,6 +220,17 @@ typedef struct vice_renderer_backend_s {
      * \param canvas The canvas being initialized
      */
     void (*set_palette)(video_canvas_t *canvas);
+    /** \brief Draw the GPU CRT shader picture at a fixed size and read it
+     *         back (shader screenshots, videos); NULL if not supported.
+     *
+     * \param canvas The canvas
+     * \param width  picture width in pixels
+     * \param height picture height in pixels
+     * \param rgb    RGB24 result, width * height * 3 bytes
+     * \return 0 on success, -1 if not possible (shader off, no device, timeout)
+     */
+    int (*capture_shader)(video_canvas_t *canvas, unsigned int width,
+                          unsigned int height, uint8_t *rgb);
 } vice_renderer_backend_t;
 
 #endif

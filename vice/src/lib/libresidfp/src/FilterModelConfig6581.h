@@ -168,6 +168,15 @@ public:
      */
     void setOpampGain(double gain);
 
+    /**
+     * Voice range: the swing of the voice signals at the filter summer and
+     * the mixer, as a multiple of the nominal 1.5 V (reSIDfp's own note: the
+     * chip should be ~3.571 V). More swing drives the summer op-amp harder,
+     * so filtered voices distort and saturate sooner, most with several
+     * voices in the filter. Per sample, no tables: cheap, live.
+     */
+    void setVoiceRange(double scale);
+
     inline double getWL_snake() const { return WL_snake; }
 
     inline uint16_t getVcr_nVg(int i) const { return vcr_nVg[i]; }

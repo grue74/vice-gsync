@@ -38,6 +38,7 @@
 #include "main.h"
 #include "mainlock.h"
 #include "render_thread.h"
+#include "sound.h"
 #include "ui.h"
 #include "video.h"
 
@@ -94,6 +95,15 @@ int main(int argc, char **argv)
  */
 void main_exit(void)
 {
+    /*
+     * Silence the sound at once: the device is closed only at the end of
+     * machine_shutdown(), and a looping one repeats its last buffer until
+     * then. The emulation is held at a safe point while doing it.
+     */
+    mainlock_obtain();
+    sound_exit_silence();
+    mainlock_release();
+
     /*
      * The render thread MUST be joined before the platform exit() is called
      * otherwise gl calls can deadlock

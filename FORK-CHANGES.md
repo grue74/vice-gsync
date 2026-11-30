@@ -465,6 +465,34 @@ reSIDfp used one value for both capacitors.
   rebuilds the waveform DAC table only when the value changes. Sliders on
   the VSID panel, Settings > Audio > SID and the status-bar mixer; saved
   in own filter settings.
+- **6581 summer spread** (distortion with several voices in the filter):
+  the filter's input op-amp (the summer) has one input transistor per
+  input (each filtered voice, the lowpass and the resonance feedback), and
+  each conducts about (Vddt - v_k)^2. reSIDfp's summer table treats them
+  as one transistor fed the average input, but sum (b - v_k)^2 =
+  n (b - avg)^2 + sum (v_k - avg)^2: the spread of the inputs is missing,
+  and it grows with the number of different voices in the filter.
+  `Filter::spreadSummerIndex` adds it back per sample (the effective input
+  vi' with (b - vi')^2 = (b - avg)^2 + strength * spread / n, then the
+  existing table). Resource `SidResid6581SummerSpread` (x1000, 0..2000,
+  default 0 = the classic model, bit-identical; option
+  `-resid6581summerspread`), per chip and live. Found with a 6581R4
+  recording of Gloria (Mitch & Dane): all three voices through the
+  bandpass at resonance 15, where the real chip got 2-4 dB quieter than
+  reSIDfp at a high cutoff and louder at a low one; its one-voice lowpass
+  part matched already. Without the spread the fit could only follow it
+  by moving the wave offset to its limit (1784), which broke the tunes
+  with fewer filtered voices.
+- **6581 voice range**: the swing of the voice signals at the filter
+  summer and the mixer, as a multiple of reSIDfp's 1.5 V (its source says
+  "FIXME should theoretically be ~3,571V"). Resource
+  `SidResid6581VoiceRange` (x1000, 500..3000, default 1000; option
+  `-resid6581voicerange`), shared by all chips, live (per sample, no
+  tables); voice voltages are now clamped to the op-amp range so a large
+  swing clips instead of wrapping around the tables. The fits want less,
+  not more: x0.79. Both new settings have sliders on the VSID panel and
+  Settings > Audio > SID, and are saved in own filter settings and set by
+  the profiles.
 - **6581 cutoff curve shape, with a graph**: nine knots that move the
   cutoff DAC voltage at FC 0, 256, ..., 1792, 2047 (linear in between, in
   mV; positive raises the cutoff there), on top of the model's curve, so
@@ -501,12 +529,31 @@ reSIDfp used one value for both capacitors.
   set to its default on loading, so a setting always sounds the same. Both places share
   one list, stored in `sidfilter-presets.txt` in the VICE configuration
   directory, one line per preset (`widgets/sidfilterpresets.c`).
-- **6581 chip profiles** (Settings > Audio > SID, "ReSIDfp 6581 profile"):
+- **6581 chip profiles** (Settings > Audio > SID, "ReSIDfp 6581 profile",
+  and the VSID panel, "6581 profile", with reSIDfp and a 6581; one shared
+  list in `widgets/sidfilterpresets.c`):
   upstream's list of 58 composer names, each of which only set the filter
-  range, is replaced by four full profiles: **reSIDfp default**, **6581R3**
+  range, is replaced by full profiles: **reSIDfp default**, **6581R3**
   (fitted to F1 Simulator, Lightforce and Shades; snake resistor set by ear
-  to x0.50), **6581R4** (fitted to Hard Track, Dune's K Remix and BMX Kidz
-  #4) and **6581R4 Hard Track**. A profile sets every reSIDfp 6581 filter
+  to x0.50), **6581R3 Spijkerhoek** (fitted to a 6581R1 recording of Edwin
+  van Santen's Spijkerhoek alone: score 2.17 against 2.30 for 6581R3 and
+  2.64 for the defaults), **6581R3 (5 tunes)** (all five 6581R1 recordings:
+  F1 Simulator, Lightforce, Shades, Spijkerhoek and Martin Galway's Wizball
+  #4; mean 2.76 against 3.02 for 6581R3 and 3.08 for the defaults; voice
+  range x1.95, snake x2.31), **6581R3 Wizball** (Wizball alone: 3.47
+  against 4.62; one voice through all three filter outputs at resonance 15.
+  The recording plays 2.6 % slower than the HVSC rip at the same pitch, so
+  the fit tools now find large tempo differences and stretch the
+  recording's spectrogram, not its audio), **6581R4 Barbarian** (Richard
+  Joseph's Barbarian #3: 2.57 against 2.85 for 6581R4; its recording's
+  tempo wanders, so a tempo-mode alignment is judged on the scored first
+  50 s), **6581R4** (fitted to Hard Track, Dune's K Remix
+  and BMX Kidz #4), **6581R4 Hard Track** and **6581R4 Distorted**
+  (a filter driven hard: Anal'ogue and Ode to C64 by Jeff, Gloria by Mitch &
+  Dane; summer spread 0.73, voice range x0.79: score 2.57 against 2.90 for
+  the best fit without the two new settings and 3.16 for 6581R4. On Hard
+  Track, Dune and BMX the spread doesn't help, so it is a profile of its
+  own, not a new 6581R4). A profile sets every reSIDfp 6581 filter
   value (curve, range, DAC kink, snake, op-amp gain, resonance Q and
   strength, wave offset, combined waveforms, C1/C2, curve knots); values it
   doesn't name go to their defaults. Not the 8580 or reSID values. The
@@ -514,6 +561,12 @@ reSIDfp used one value for both capacitors.
   long to be usable and ignored every newer tunable.
 - VSID: the SID panel scrolls, and the window is made lower and moved up when
   it opens taller than the screen's work area (it didn't fit on a laptop).
+- VSID: the player column (tune info, controls, SID panel) and the STIL /
+  playlist side are split by a divider that can be dragged, so the sliders
+  and the curve graph can be made wider. The width is kept in the new
+  resource `VSIDPlayerWidth` (pixels, 0 = natural width; saved with the
+  other settings); without a saved width the column opens 100 px wider than
+  its natural width, and the window grows by the same amount.
 
 **Measured** (voice 3 white noise through the lowpass at resonance 15,
 recorded to wav, 2-pole fit of the spectrum; repeat runs agree within 0.2 %):
@@ -693,9 +746,11 @@ came.
 
 **What:**
 - A connection that sends an IAC byte is treated as telnet. Its telnet commands
-  are filtered out and every option is refused, so the client keeps its default
-  mode (local echo and line editing, whole lines sent). Output to it gets CR LF
-  line ends and a 0xff byte is sent twice.
+  are filtered out and answered. Output to it gets CR LF line ends and a 0xff
+  byte is sent twice. Since section 18, VICE offers character mode and runs a
+  screen editor for the client; a client that refuses keeps its default mode
+  (local echo and line editing, whole lines sent), which was the only mode
+  before.
 - Plain clients never send IAC, so their output is unchanged.
 - NUL bytes are dropped, and CR LF / CR NUL is one line end even when split
   across two packets.
@@ -798,6 +853,38 @@ Also merged with this: `autogen.sh` passes `ACLOCAL_AMFLAGS` (`-Im4`) to
 aclocal, so the bundled macros win over older copies from `autoconf-archive`
 (needed to build on Ubuntu 24.04 with it installed), and stops when a
 subdirectory fails.
+
+VICE's own CRT emulation under the shader (2026-11-30): the GPU filter has
+always rendered with VICE's PAL/NTSC renderer (at 1x1): PAL colour blending
+(delay line), odd line phase/offset, blur and the colour settings of the CRT
+page apply, the shader works on that picture. Left out by design: VICE's
+scanline shade (the shader draws the scanlines; doubled they would darken
+twice) and the 2x size (the shader needs one row per raster line). New: "VICE's
+CRT emulation underneath" in the shader panel, resource
+`<CHIP>CRTShaderPALEmulation` (`-/+<chip>crtshaderpalemulation`), default on
+(as before); off gives the plain palette colours, sharper, without the colour
+blending. Tested in WSL (shader screenshots of colour bars: off changes 71644
+pixels, back on gives the same picture again;
+`vice/out/fitwork/montest/palemutest.py`).
+
+Two gaps closed the same day:
+- The 1084 style "U only" delay line (`PALDelaylineType` 1) only existed in
+  VICE's 2x PAL renderer (`render2x2palu.c`), so under the shader it did
+  nothing. The 1x1 PAL renderer now does the same (V not mixed with the
+  previous line).
+- VDC (C128 80 columns) and CRTC (PET, CBM-II) got no CRT processing at all
+  under the shader; their RGBI / mono renderers now use VICE's CRT emulation
+  there too (blur, colour settings), under the same switch, which is shown for
+  every chip now.
+Tested in WSL (`vice/out/fitwork/montest/crtgapstest.py`): "U only" changes
+the picture only at the edges of horizontal colour bands (217 of 1080 rows),
+"normal" again gives the same picture; xpet: the switch off changes the
+picture (10051 pixels with blur 500), on again the same.
+
+Kept on purpose: VICE's own "CRT emulation" filter (1). Its PAL/NTSC code is
+what runs under the shader, the SDL builds use its 2x renderers, and it is
+the fallback without Direct3D 11 / OpenGL 3.2; removing it would also make
+every upstream merge conflict.
 
 ## 14. GTK3 on Windows: keep the GUI fonts cached
 
@@ -1049,20 +1136,47 @@ bind **WinUSB** to "HardSID 4U" (USB ID 6581:8580) with Zadig, replug, then
 choose the "HardSID USB" engine. Programs that use `hardsid.dll` won't see
 the unit after that (Zadig can put the vendor driver back).
 
+**Reads of OSC3 / ENV3 (2026-11-30):** the unit can't be read back in time
+over USB (VICE sends the writes ahead, the unit plays them a latency later), so
+`$D41B` / `$D41C` used to give VICE's fallback, the CPU clock counter: random
+numbers from voice 3 noise came out as a counting sequence and ENV3 was
+nonsense. Now a silent FastSID runs next to the unit (`src/sid/sid.c`): it gets
+the same register writes, its samples are computed in step with the sound
+system and thrown away, and reads of `$1B` / `$1C` come from it. The unit still
+makes all of the sound. Tested without a unit (the engine reads the same way):
+a noise voice on voice 3 sampled by a C64 loop gives ENV3 at its sustain level
+and noise-like OSC3 (98 different values, no counting pattern), like reSIDfp;
+`vice/out/fitwork/montest/hsusbreadtest.py`.
+
+**Old hardsid.dll driver removed (Windows, 2026-11-30):** VICE's old
+"HardSID" engine on Windows only loaded the vendor's `hardsid.dll`; with WinUSB
+bound for "HardSID USB" that DLL can't reach the unit. The older HardSID
+cards it was made for are ISA and PCI cards, and PCs have not had ISA or PCI
+slots for years; their driver didn't work on 64-bit Windows anyway. So the
+driver (`hardsid-win32-drv.c`, `hs-win32-dll.c`, `hs-win32.h`) is gone and configure
+no longer defines `HAVE_HARDSID` on Windows. The "HardSID" engine is no longer
+listed there; a saved `SidEngine` of it falls back to the default engine. The
+Linux "HardSID" engine (old ISA/PCI cards through the kernel driver) stays.
+
 Tested: the merged tree builds (MinGW64, the release options), x64sc lists the
 engine and its options, and the CPU/Lorenz tests give the same results as
-before the merge. Not tested with a unit yet.
+before the merge. Tested on real hardware on Windows by a user (reported
+2026-11-30): HardSID USB works.
 
 ## 18. Monitor: screen editor, C64 font, PETSCII or screen code text
 
 Files: `src/monitor/mon_memory.c`, `src/monitor/mon_memory.h`,
+`src/monitor/monitor_network.c`, `src/monitor/monitor_network.h`, `src/monitor/mon_util.c`,
+`src/monitor/mon_file.c`, `src/monitor/mon_memmap.c`, `src/monitor/montypes.h`,
 `src/monitor/monitor.c`, `src/monitor/mon_lex.l`, `src/monitor/mon_parse.y`,
-`src/monitor/mon_command.c`, `src/arch/gtk3/uimon.c`,
+`src/monitor/mon_command.c`, `src/monitor/mon_disassemble.c`,
+`src/monitor/mon_disassemble.h`, `src/arch/gtk3/uimon.c`,
 `src/arch/gtk3/widgets/settings_monitor.c`,
 `src/arch/gtk3/widgets/base/unicodehelpers.c`
 
 **Why:** to edit memory on screen like on a real C64: list it with `m`, move
-the cursor up to a line, type over the bytes and press Return.
+the cursor up to a line, type over the bytes and press Return; the same for
+code listed with `d`.
 
 **What:**
 - `m` lines can be sent back as input. They already start with `>` (enter
@@ -1072,6 +1186,17 @@ the cursor up to a line, type over the bytes and press Return.
   strings, decimal bytes and normal `>` lines are not; a hand-typed `>` line
   with a three-space gap loses what follows the gap. This also makes copying
   and pasting `m` lines work over telnet.
+- `d` lines can be sent back too (`mon_disassemble_edited_line()`), as
+  machine code monitors on the C64 do it. A line of the form `d` prints
+  (`.C:c000  A9 00       LDA #$00`; memory space optional, a register dump
+  after ` - ` ignored) is compared with what `d` shows at that address now:
+  if the instruction was changed, it is assembled there (`a C:c000 LDA
+  #$05`), and VICE then waits for the next instruction as after any `a`
+  (Return on its own ends that); otherwise the bytes of the line are
+  written (`>C:c000 a9 05`), so editing only the bytes works too and an
+  unchanged line changes nothing. A `d` line sent while `a` is waiting is a
+  line of its own (assembling there ends first). Label lines and anything
+  else are left alone.
 - Screen editor in the GTK3 monitor window, C64 style: Up leaves the prompt and
   the arrow keys move the cursor over the visible screen; typing overwrites,
   Backspace rubs out, Delete moves the rest of the row left; Return sends the
@@ -1080,6 +1205,32 @@ the cursor up to a line, type over the bytes and press Return.
   Command history is on Page Up / Page Down (and Ctrl+P / Ctrl+N), since the
   arrow keys move the cursor now. The cursor position linenoise expects is kept
   with the terminal's saved cursor and restored before any monitor output.
+- The same screen editor over telnet (PuTTY), in `monitor_network.c`. On the
+  client's first telnet command VICE offers WILL ECHO and WILL/DO SGA and asks
+  DO NAWS (window size). Once the client agrees to both and sends its size, it
+  is in character mode: VICE clears its screen, echoes and edits itself, and
+  keeps a copy of the client's screen. Every byte sent goes through that copy,
+  the cursor is placed with absolute moves, and wrapping follows xterm/PuTTY (a
+  character in the last column wraps only when the next one comes). At the
+  prompt the keys edit the command line (Left/Right, Home/End, Backspace,
+  Delete, Ctrl+A/E/K/U/L, history on Page Up/Down and Ctrl+P/N). Up leaves the
+  prompt and works as in the window; Insert also moves the rest of the row
+  right. A window resize redraws the screen from the copy, and so does Ctrl+L.
+  Keys typed ahead (a paste) run line by line, each after its own prompt. In
+  character mode any key stops a running machine (before, the first line did).
+  Anything but printable ASCII is sent as `.`, so every cell is one column on a
+  UTF-8 terminal. A client that refuses ECHO or SGA, or sends no window size,
+  stays in line mode as before; plain clients (no IAC) are not affected.
+- Setting "Editing" on Settings > Monitor: screen editor (default) or line
+  editing as in upstream VICE (Up/Down = command history in the window, PuTTY
+  edits lines itself), resource `MonitorScreenEditor`
+  (`-monscreeneditor` / `+monscreeneditor`). Changing it switches a connected
+  telnet client right away (WONT ECHO / WILL ECHO).
+- Setting "Files on device 0" on Settings > Monitor: folder for monitor files
+  on device 0 (`s`, `l`, `bs`, `bl`, `v` with device 0), screenshots
+  (`scrsh`) and `memmapsave` (shared helper `mon_file_path()`), resource
+  `MonitorFilePath` (`-monfilepath <path>`). Empty (default) = VICE's current
+  directory as before (monitor command `cd`); full paths are used as given.
 - Text column of memory dumps: PETSCII (as before) or screen codes, resource
   `MonitorTextColumn` (`-montextcolumn 0|1`), monitor command
   `textmode [petscii|screen]`, and "Memory dump text" on Settings > Monitor.
@@ -1092,4 +1243,214 @@ the cursor up to a line, type over the bytes and press Return.
 Tested: the `>` cut and `textmode` through the remote monitor of a headless
 x64sc (`vice/out/fitwork/montest/montest.py`, 14 checks); the bundled Pet Me
 64 has a glyph for every code point the monitor uses. The screen editor in the
-window is not tested yet. The telnet (PuTTY) screen editor is not done.
+window: tested on Linux (WSL build on a private Xvfb, keys typed with xdotool,
+`vice/out/fitwork/montest/monwin_test.sh`): an `m` line and a `d` line
+(instruction, then only the bytes) edited with Up/Home/Right and sent with
+Return, checked by saving the memory and with screenshots. The telnet screen editor: 40 checks with a client
+that negotiates byte for byte like PuTTY (captured from plink) and shows the
+output in the pyte terminal emulator; Ctrl+L redraws from VICE's copy, which
+must give the same screen (`vice/out/fitwork/montest/telnettest.py`), covering
+line and screen editing, 80-column and wrapped lines, scrolling, a split
+escape sequence, a paste, resizes, and a client that refuses character mode.
+Also checked there: switching the Editing setting off and on while
+connected, and save/load on device 0 and a screenshot into MonitorFilePath (45 checks),
+and `d` lines edited on the screen: the instruction, then only the bytes (55
+checks). `d` lines through the remote monitor: `vice/out/fitwork/montest/
+disedittest.py` (20 checks: instruction and bytes edits, unchanged line,
+shorter instruction, a line while `a` waits, register dump, label line, no
+memory space / lower case, drive memory `8:`).
+Not yet tried in PuTTY itself.
+
+## 19. Screenshots and video: CSDb screenshot, GPU CRT shader screenshot and video
+
+Files: `src/screenshot.c`, `src/screenshot.h`, `src/raster/raster.c`,
+`src/vicii/vicii.c`, `src/viciisc/vicii.c`, `src/monitor/monitor.c`,
+`src/monitor/mon_command.c`, `src/arch/shared/uiactions.c`,
+`src/arch/shared/uiactions.h`, `src/arch/gtk3/actions-media.c`,
+`src/arch/gtk3/uimachinemenu.c`
+
+**Why:** CSDb asks for screenshots "pixel exact without filters (in Vice use
+the built in ALT+C command)". VICE's own screenshot is already unfiltered (the
+palette picture before any rendering, 1:1 pixels), but its size follows the
+border mode, so with Full or Debug borders it is not the usual 384x272.
+
+**What:**
+- "Save CSDb screenshot (unfiltered PNG)" in the Snapshot menu of the VIC-II
+  machines (x64sc, x64, x128, xscpu64, x64dtv), action `screenshot-csdb` (a
+  hotkey can be set for it). Saves `vice-csdb-<date>.png` in the current
+  directory, like the quicksave screenshot.
+- The picture is always the one with VICE's normal borders: 384x272 on PAL,
+  384x247 on NTSC. With Full or Debug borders it is cut out of the larger
+  frame; with no borders it can't be made and VICE says so.
+- The VIC-II code tells where that picture is (new `normal_*` fields of
+  `screenshot_t`; other chips give the whole screen).
+- Monitor: `scrsh "file" 5` saves a CSDb screenshot (into the monitor file
+  folder of section 18 if one is set).
+
+GPU CRT shader screenshot (DirectX on Windows, OpenGL on Linux/macOS):
+- "Save GPU CRT shader screenshot (1440x1080)" in the Snapshot menu, action
+  `screenshot-shader`, monitor `scrsh "file" 6`. Saves `vice-crt-<date>.png`:
+  the picture as the GPU CRT shader draws it (scanlines, mask, curvature,
+  afterglow, halation), 1440x1080, the picture centred with the window's
+  aspect ratio, black around the tube.
+- The render thread draws the shader's screen pass once more into its own
+  1440x1080 texture (DirectX) or framebuffer (OpenGL, glReadPixels) and reads
+  it back; the window, G-Sync pacing and the beam
+  simulation don't change it. While paused or in the monitor it is drawn from
+  the current afterglow picture. The requester waits up to 2 seconds.
+- "Auto" mask size gives a 3 pixel R/G/B triad in the capture (auto would
+  pick the 2 pixel magenta/green mask at 1080 lines); a set size is kept.
+- Needs render filter "GPU CRT shader"; else VICE says so.
+
+GPU CRT shader video (ffmpeg driver):
+- "Record the GPU CRT shader picture (1440x1080)" on the video page of the
+  recording dialog, resource `RecordShaderVideo` (`-recordshadervideo`).
+  With render filter "GPU CRT shader" the video shows the shader picture.
+- While recording, the render thread draws every new emulated frame once more
+  at 1440x1080 into a ring of 8 buffers, tagged with its emulated frame number
+  (`screenshot_frame_counter()`, set on the frame when the emulator hands it
+  to the renderer). `screenshot_record()` gives the finished frames to the
+  driver in order. The emulator never waits for the GPU.
+- The driver times a shader frame from its frame number, counted from the
+  frame where ffmpeg started (with the sound), not from when it arrived; so
+  frames that come a frame or two late keep their place next to the sound. A
+  frame the renderer didn't capture (no free buffer) leaves a gap, counted in
+  the log.
+- H.264 keeps the 2x pixel doubling (2880x2160): measured, a 3 pixel RGB mask
+  keeps only 25 % of its colour in plain 4:2:0 at 1440x1080, 99 % doubled.
+  The bit rate is at least 30 Mbit/s for shader videos (the default 800 kbit/s
+  is for the plain picture).
+
+Tested: headless x64sc (PAL and NTSC) and x64: the CSDb screenshot is the
+same picture as a normal screenshot with normal borders, also with Full and
+Debug borders; with no borders it is refused
+(`vice/out/fitwork/montest/csdbtest.py`).
+Shader screenshot: tested with the OpenGL renderer (Linux build in WSLg,
+`vice/out/fitwork/montest/crtshottest.py wsl:<x64sc>`): 1440x1080, black
+around the tube, picture centred, R/G/B mask stripes 1 pixel each, no stripes
+with the mask off, refused without the shader. The DirectX path builds but is
+not tried on screen yet (the Windows session was locked:
+`crtshottest.py <GUI x64sc.exe>` checks it).
+
+Shader video: tested with the OpenGL renderer in WSLg and a flash + beep
+program (`vice/out/fitwork/avsync/flashbeep.asm`, `analyze.py`): 2000 frames
+(40 s), none missing, 2880x2160 at 50.125 fps; sound 1.7 ms before the
+picture, drift 0.3 ms/min. A plain recording gives the same (-1.7 ms), so
+the old path is unchanged. DirectX builds, not seen yet.
+
+## 19b. Sound: silent at once on exit
+
+Files: `src/sound.c`, `src/sound.h`, `src/arch/gtk3/gtk3main.c`
+
+**Why:** closing VICE or VSID left the sound device repeating its last
+buffer (a stutter loop) for as long as the shutdown took: the device is only
+closed at the end of `machine_shutdown()`, after the windows are torn down
+and the settings are saved, and a looping device (DirectSound) keeps playing
+its buffer until then.
+
+**What:** `main_exit()` first holds the emulation at a safe point (mainlock)
+and calls `sound_exit_silence()`: the device is suspended (silence written
+and stopped, as for pause), and from then on `sound_flush()` writes nothing
+and `sound_resume()` does nothing, so the emulation can't start it again
+before `sound_close()`. The host clock paces the emulation meanwhile.
+
+## 20. Sound: FastSID in warp mode (warp about 75 % faster)
+
+Files: `src/sound.c`, `src/sound.h`, `src/sid/sid.c`,
+`src/arch/gtk3/widgets/settings_sound.c`
+
+**Why:** with reSIDfp the SID emulation is the slowest part of warp. VICE's
+"sound emulation in warp" off makes warp fast, but then the SID isn't run at
+all, so programs that read it (voice 3 oscillator `$D41B` as random numbers,
+envelope `$D41C`) get frozen values.
+
+**What:** new setting "Use the fast FastSID engine in warp mode" on Settings >
+Audio > Sound, resource `SoundWarpFastSID` (`-soundwarpfastsid` /
+`+soundwarpfastsid`), on by default. While warp runs, reSID / reSIDfp are
+replaced by FastSID; when warp ends the chosen engine comes back. The SID
+chips are closed and opened again with the other engine from the registers
+VICE keeps (the same as changing the SidEngine setting does), but the sound
+device stays open. FastSID and hardware engines are not replaced.
+
+At warp end, notes that are still held start their envelope again (no engine
+can take over another's internal state: reSIDfp's state transfer is disabled
+upstream and FastSID's is empty); the sound jumps there anyway.
+
+Tested (headless x64sc, `vice/out/fitwork/warpbench2.py`, 100 M cycles, median
+of 3): reSIDfp in warp 11.1x real time before, 19.6x with FastSID in warp (=
+FastSID chosen, 20.0x); reSID 20.1x. x64: about 22x before, 61.3x now. What
+limits warp after this (`vice/out/fitwork/warpbench3.py`): in x64sc its
+cycle exact chip emulation itself (24.8x with no drive and sound off; the
+1541 costs about 17 %, the SID now about 2 %); x64 reaches 107x without drive
+and sound. With a noise voice on voice 3 read by a
+C64 loop, `$D41B` keeps changing and `$D41C` stays at sustain before, during
+and after warp; the log shows one switch each way and none with the option off
+(`vice/out/fitwork/montest/warpsidtest.py`).
+
+Not while recording: as long as a sound recording device is open (VSID
+WAV / MP3 export in "Fast (warp)" mode, `-warp` with `-soundrecdev`, a
+recording started from the menu), warp keeps the chosen engine, so the file
+has the chosen engine and its filter settings. `sound_open` checks this
+again after it has opened the recording device, so the order (warp first or
+recording first) doesn't matter. Found when every reSIDfp filter setting gave
+the same headless warp render; plain warp still runs FastSID (3.2 s against
+5.0 s for the same run).
+
+## 21. Linux: one-command build script
+
+Files: `vice/build/linux/build.sh`, `vice/build/Makefile.am`, `README.md`
+
+**Why:** the repository has no `configure` (it is generated by `autogen.sh`),
+so `./configure && make` after cloning fails, and a user asked why autogen
+isn't run automatically. Git can't run anything on clone or pull.
+
+**What:** `vice/build/linux/build.sh`, run after cloning and after every
+`git pull`: `--deps` installs the Debian/Ubuntu build packages (other
+distributions get the list), it checks the tools, runs `autogen.sh` when
+`configure` is missing or older than `configure.ac`, `autogen.sh` or a
+`Makefile.am`, configures in `vice/out/linux` (with `--enable-gtk3ui
+--with-fastsid --enable-midi`; extra options after `--`, a change of options
+configures again), builds and installs into `~/.local` (`--prefix`,
+`--no-install`, `--clean`, `--jobs`). README: "Build on Linux"; the macOS
+instructions get `--with-fastsid` (FastSID in warp, HardSID USB reads).
+
+Tested in WSL (Ubuntu 24.04) from a fresh clone: first run 1 min 45 s
+(autogen, configure, build, install), second run 5 s (nothing to regenerate);
+the installed x64sc runs with the GPU shader and FastSID in warp.
+
+## 22. Sound: retry a failing sound device instead of switching sound off
+
+Files: `src/sound.c`
+
+**Why:** a Linux user had no sound after a fresh start until they went to the
+sound settings: "Enable sound emulation" was unticked. VICE switches sound off
+for good (and unticks it) on any sound device error; at startup PulseAudio /
+PipeWire may not take the stream yet, so one early failure was enough.
+
+**What:** errors of the playback device (opening, writing, flushing) close it
+and VICE tries again 1, 2, 3, 4 and 5 s later, with sound left on; the log
+says so ("Trying again in 2 s (2 of 5)", then "The sound device works
+again"). Only after 5 failed retries does it give up as before (dialog, sound
+off). After 10 s of working sound, or when the user switches sound on, the
+count starts over. A device that doesn't exist, SID engine errors and the
+recording device are handled as before.
+
+Tested (headless x64sc, the WAV file device pointed into a folder that doesn't
+exist yet, `vice/out/fitwork/montest/soundretrytest.py`): the folder appearing
+after 3 s gives two retries, then the device opens and sound stays on; a
+folder that never appears gives five retries 1..5 s apart and then the old
+"giving up". Builds on Linux (WSL).
+
+**Windows too (2026-11-30):** `vice\build\windows\build.cmd` finds MSYS2
+(`C:\msys64` or `MSYS2_ROOT`) and runs `vice/build/windows/build.sh` in its
+MINGW64 shell: `--deps` installs the MSYS2 packages (pacman), then the same
+autogen / configure (the release options) / build steps in `vice\out\windows`,
+and `make bindist` to a ready-to-run folder `GTK3VICE-3.10-local-win64`
+(`--name`, `--no-dist`, `--clean`). README: "Build on Windows".
+A committed `.gitattributes` now keeps every clone LF, whatever
+`core.autocrlf` says: Git for Windows checks out CRLF by default, and VICE's
+build then fails ("generated infocontrib.h contains content that is not valid
+iso-8859-x"); `*.cmd`/`*.bat` get CRLF; the 69 files upstream keeps as CRLF
+are left alone. Tested from a fresh clone with Git for Windows' defaults:
+first run 8.5 min, second run 18 s, the folder has the same 1226 files as the
+release zip and x64sc starts.

@@ -87,7 +87,10 @@ static int mon_file_open(const char *filename,
 
     switch (device) {
         case 0:
-            fp = fopen(filename, (secondary == 0) ? MODE_READ : MODE_WRITE);
+            /* folder from Settings > Monitor (MonitorFilePath), if set */
+            fullpath = mon_file_path(filename);
+            fp = fopen(fullpath, (secondary == 0) ? MODE_READ : MODE_WRITE);
+            lib_free(fullpath);
             if (fp == NULL) {
                 return -1;
             }

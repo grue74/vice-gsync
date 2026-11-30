@@ -24,6 +24,8 @@
 
 #include "Filter.h"
 
+#include <cmath>
+
 namespace reSIDfp
 {
 
@@ -70,6 +72,27 @@ void Filter::updateMixing()
     if (hp) Nmix++;
 
     currentMixer = mixer + mixerIdx[Nmix];
+}
+
+int32_t Filter::spreadSummerIndex(const int32_t* in, int n, int32_t sum) const
+{
+    // The table for n inputs is indexed by n * (average input). Find the
+    // effective input vi' with n (b - vi')^2 = sum (b - v_k)^2, i.e.
+    // (b - vi')^2 = (b - avg)^2 + spread / n, spread = sum (v_k - avg)^2.
+    const double avg = static_cast<double>(sum) / n;
+    double spread = 0.;
+    for (int k = 0; k < n; k++)
+    {
+        const double d = in[k] - avg;
+        spread += d * d;
+    }
+    const double b_avg = nVddt - avg;
+    const double eff = nVddt - std::sqrt(b_avg * b_avg + summerSpread * spread / n);
+    int32_t idx = static_cast<int32_t>(eff * n + 0.5);
+    const int32_t top = (n << 16) - 1;
+    if (idx < 0) idx = 0;
+    if (idx > top) idx = top;
+    return idx;
 }
 
 const uint16_t* Filter::getSummerTable(int inputs) const

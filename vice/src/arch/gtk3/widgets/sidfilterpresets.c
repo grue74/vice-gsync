@@ -55,7 +55,8 @@ static const char *preset_resources[] = {
     "SidResid6581OldCaps", "SidResidCombinedWaveformStrength",
     "SidResidFilterC1", "SidResidFilterC2", "SidResid6581DacRatio",
     "SidResid6581Snake", "SidResidResonanceStrength", "SidResid6581OpampGain",
-    "SidResid6581ResonanceQ", "SidResid6581WaveOffset",
+    "SidResid6581ResonanceQ", "SidResid6581WaveOffset", "SidResid6581VoiceRange",
+    "SidResid6581SummerSpread",
     "SidResid6581CurveK0", "SidResid6581CurveK1", "SidResid6581CurveK2",
     "SidResid6581CurveK3", "SidResid6581CurveK4", "SidResid6581CurveK5",
     "SidResid6581CurveK6", "SidResid6581CurveK7", "SidResid6581CurveK8",
@@ -429,3 +430,239 @@ GtkWidget *sid_filter_presets_widget_create(void (*on_loaded)(void))
     gtk_widget_show_all(grid);
     return grid;
 }
+
+
+#ifdef HAVE_RESIDFP
+/** \brief  A reSIDfp 6581 chip profile: a name and its filter values
+ *
+ * The values are "Resource=value;..." like a saved filter setting; every
+ * resource of profile_resources[] the profile doesn't name is set to its
+ * default, so a profile always gives the same sound. Only reSIDfp 6581
+ * values (and the capacitors) are touched, not the 8580 or reSID ones.
+ */
+typedef struct {
+    const char *name;
+    const char *values;
+} chip_profile_t;
+
+/** \brief  Last selected profile (shared by the settings page and VSID) */
+static int chip_profile_selected = -1;
+
+/** \brief  Resources a chip profile sets */
+static const char * const profile_resources[] = {
+    "SidResid6581FilterCurve", "SidResid6581FilterRange", "SidResid6581DacRatio",
+    "SidResid6581Snake", "SidResid6581OpampGain", "SidResid6581ResonanceQ",
+    "SidResid6581WaveOffset", "SidResid6581VoiceRange", "SidResid6581SummerSpread",
+    "SidResidResonanceStrength",
+    "SidResidCombinedWaveformStrength", "SidResidFilterC1", "SidResidFilterC2",
+    "SidResid6581CurveK0", "SidResid6581CurveK1", "SidResid6581CurveK2",
+    "SidResid6581CurveK3", "SidResid6581CurveK4", "SidResid6581CurveK5",
+    "SidResid6581CurveK6", "SidResid6581CurveK7", "SidResid6581CurveK8",
+    NULL
+};
+
+/** \brief  Chip profiles, fitted to recordings of real chips
+ *
+ * Fitted with the fork's fit tools (vice/out/fitwork): reSIDfp renders of the
+ * tunes compared with the recordings, first 50 s of each, spectrum over time.
+ */
+static const chip_profile_t chip_profiles[] = {
+    { "reSIDfp default", "" },
+    /* 6581R3: F1 Simulator, Lightforce (Rob Hubbard), Shades (Chris Huelsbeck);
+     * snake resistor set by ear to x0.50 (the fit gave x1.52) */
+    { "6581R3",
+      "SidResid6581Snake=500;SidResid6581OpampGain=909;SidResid6581CurveK1=100;"
+      "SidResid6581CurveK2=-200;SidResid6581CurveK3=-200" },
+    /* 6581R3 fitted to Spijkerhoek alone (Edwin van Santen), started from the
+     * 6581R3 fit: score 2.166 vs 2.298 (6581R3) and 2.643 (reSIDfp default) */
+    { "6581R3 Spijkerhoek",
+      "SidResid6581Snake=1521;SidResid6581OpampGain=954;SidResid6581CurveK1=-400;"
+      "SidResid6581CurveK2=-300;SidResid6581CurveK3=-200" },
+    /* 6581R3 fitted to all five 6581R1 recordings together (F1 Simulator,
+     * Lightforce, Shades, Spijkerhoek, Wizball #4), started from the Wizball
+     * fit: mean 2.756 vs 3.022 ("6581R3") and 3.077 (reSIDfp default) */
+    { "6581R3 (5 tunes)",
+      "SidResid6581FilterRange=460;SidResid6581DacRatio=2300;SidResid6581Snake=2313;"
+      "SidResid6581OpampGain=826;SidResid6581ResonanceQ=1464;SidResid6581WaveOffset=1344;"
+      "SidResid6581CurveK1=-700;SidResid6581CurveK2=-550;SidResid6581CurveK3=-200;"
+      "SidResid6581VoiceRange=1949;SidResid6581SummerSpread=150" },
+    /* 6581R3 fitted to Wizball #4 alone (Martin Galway; one voice through all
+     * three filter outputs at resonance 15; the recording's tempo is 2.6 %
+     * slower than the rip): score 3.472 vs 4.620 (reSIDfp default) */
+    { "6581R3 Wizball",
+      "SidResid6581FilterRange=460;SidResid6581DacRatio=2300;SidResid6581OpampGain=826;"
+      "SidResid6581ResonanceQ=1464;SidResid6581WaveOffset=1280;SidResid6581CurveK1=-700;"
+      "SidResid6581CurveK2=-550;SidResid6581VoiceRange=1949" },
+    /* 6581R4: Hard Track, Dune's K Remix, BMX Kidz #4 ("6581R4 (3 tunes, v2)") */
+    { "6581R4",
+      "SidResid6581FilterCurve=57;SidResid6581FilterRange=749;SidResid6581DacRatio=2250;"
+      "SidResid6581Snake=778;SidResid6581OpampGain=868;SidResid6581ResonanceQ=1277;"
+      "SidResid6581WaveOffset=544;SidResid6581CurveK1=100;SidResid6581CurveK2=100;"
+      "SidResid6581CurveK3=-150;SidResid6581CurveK4=-25;SidResid6581CurveK5=-12;"
+      "SidResid6581CurveK6=50;SidResid6581CurveK8=25" },
+    /* 6581R4 fitted to Barbarian #3 alone (Richard Joseph; one voice through
+     * the lowpass, mostly at resonance 0; the recording's tempo wanders,
+     * ~0.7 % faster than the rip), started from "6581R4": score 2.573 vs
+     * 2.848 ("6581R4") and 3.255 (reSIDfp default) */
+    { "6581R4 Barbarian",
+      "SidResid6581FilterCurve=57;SidResid6581FilterRange=749;SidResid6581DacRatio=2250;"
+      "SidResid6581Snake=677;SidResid6581OpampGain=868;SidResid6581ResonanceQ=1405;"
+      "SidResid6581WaveOffset=544;SidResid6581CurveK1=-100;SidResid6581CurveK2=-100;"
+      "SidResid6581CurveK3=-150;SidResid6581CurveK4=-25;SidResid6581CurveK5=-12;"
+      "SidResid6581CurveK6=50;SidResid6581CurveK8=25;SidResid6581VoiceRange=1611" },
+    /* 6581R4 fitted to Hard Track alone ("Hard Track R4") */
+    { "6581R4 Hard Track",
+      "SidResid6581FilterCurve=57;SidResid6581FilterRange=749;SidResid6581DacRatio=2250;"
+      "SidResid6581Snake=778;SidResid6581OpampGain=816;SidResid6581ResonanceQ=1277;"
+      "SidResid6581WaveOffset=768" },
+    /* 6581R4 with a filter driven hard (several voices through it, resonance
+     * 15): Anal'ogue, Ode to C64 (Jeff), Gloria (Mitch & Dane). Fitted with
+     * the summer spread and voice range: score 2.569 vs 2.903 without them
+     * and 3.156 with "6581R4" */
+    { "6581R4 Distorted",
+      "SidResid6581FilterCurve=57;SidResid6581FilterRange=749;SidResid6581DacRatio=2400;"
+      "SidResid6581Snake=724;SidResid6581OpampGain=932;SidResid6581ResonanceQ=914;"
+      "SidResid6581WaveOffset=864;SidResid6581CurveK1=200;SidResid6581CurveK2=200;"
+      "SidResid6581CurveK3=100;SidResid6581CurveK4=75;SidResid6581CurveK5=-12;"
+      "SidResid6581CurveK6=-100;SidResid6581CurveK8=25;SidResid6581VoiceRange=788;"
+      "SidResid6581SummerSpread=725" },
+    { NULL, NULL }
+};
+
+/** \brief  Value a profile gives a resource
+ *
+ * \param[in]   values      profile values ("Res=val;...")
+ * \param[in]   resource    resource name
+ * \param[out]  value       the value (named, or the resource's default)
+ *
+ * \return  0 on success, -1 if the resource doesn't exist in this build
+ */
+static int chip_profile_value(const char *values, const char *resource, int *value)
+{
+    size_t len = strlen(resource);
+    const char *p = values;
+
+    while (p != NULL && *p != '\0') {
+        if (strncmp(p, resource, len) == 0 && p[len] == '=') {
+            *value = atoi(p + len + 1);
+            return 0;
+        }
+        p = strchr(p, ';');
+        if (p != NULL) {
+            p++;
+        }
+    }
+    if (resources_query_type(resource) != RES_INTEGER) {
+        return -1;
+    }
+    return resources_get_default_value(resource, value);
+}
+
+/** \brief  Set the resources of a chip profile */
+static void chip_profile_apply(const chip_profile_t *profile)
+{
+    int i;
+    int value;
+
+    for (i = 0; profile_resources[i] != NULL; i++) {
+        if (chip_profile_value(profile->values, profile_resources[i], &value) == 0) {
+            resources_set_int(profile_resources[i], value);
+        }
+    }
+}
+
+/** \brief  Whether the resources are still those of a chip profile */
+static gboolean chip_profile_matches(const chip_profile_t *profile)
+{
+    int i;
+    int value;
+    int current;
+
+    for (i = 0; profile_resources[i] != NULL; i++) {
+        if (chip_profile_value(profile->values, profile_resources[i], &value) == 0
+                && resources_get_int(profile_resources[i], &current) == 0
+                && current != value) {
+            return FALSE;
+        }
+    }
+    return TRUE;
+}
+
+/** \brief create "chip profile" values drop down list (create)
+ */
+static GtkListStore *chip_profile_combo_model_new(void)
+{
+    GtkListStore *model;
+    int           index;
+
+    model = gtk_list_store_new(2, G_TYPE_INT, G_TYPE_STRING);
+    for (index = 0; chip_profiles[index].name != NULL; index++) {
+        GtkTreeIter        iter;
+        gtk_list_store_append(model, &iter);
+        gtk_list_store_set(model, &iter, 0, index, 1, chip_profiles[index].name, -1);
+    }
+    return model;
+}
+
+/** \brief chip profile drop down list (changed)
+ *
+ * Sets the profile's filter values and shows them on the page's sliders.
+ */
+static void on_chip_profile_changed(GtkComboBox *self, gpointer data)
+{
+    GtkTreeIter iter;
+
+    if (gtk_combo_box_get_active_iter(self, &iter)) {
+        GtkTreeModel *model = gtk_combo_box_get_model(self);
+        int           index = -1;
+
+        gtk_tree_model_get(model, &iter, 0, &index, -1);
+        if (index >= 0) {
+            void (*on_applied)(void) = g_object_get_data(G_OBJECT(self), "on-applied");
+
+            chip_profile_apply(&chip_profiles[index]);
+            chip_profile_selected = index; /* remember selected profile */
+            if (on_applied != NULL) {
+                on_applied();
+            }
+        }
+    }
+}
+
+/** \brief  Create the 6581 chip profile drop down list
+ *
+ * \param[in]   on_applied  called after a profile was set (may be NULL), so
+ *                          the host can show the new values on its sliders
+ */
+GtkWidget *sid_chip_profile_combo_create(void (*on_applied)(void))
+{
+    GtkWidget       *combo;
+    GtkListStore    *model;
+    GtkCellRenderer *renderer;
+
+    combo    = gtk_combo_box_new();
+    model    = chip_profile_combo_model_new();
+    renderer = gtk_cell_renderer_text_new();
+
+    gtk_combo_box_set_model(GTK_COMBO_BOX(combo), GTK_TREE_MODEL(model));
+    gtk_cell_layout_pack_start(GTK_CELL_LAYOUT(combo), renderer, TRUE);
+    gtk_cell_layout_set_attributes(GTK_CELL_LAYOUT(combo), renderer, "text", 1, NULL);
+    gtk_widget_set_tooltip_text(combo,
+            "Filter settings fitted to recordings of real 6581 chips. Sets every "
+            "reSIDfp 6581 filter value (not the 8580 or reSID ones); change any of "
+            "them afterwards, or save your own as a filter setting.");
+    g_object_set_data(G_OBJECT(combo), "on-applied", (gpointer)on_applied);
+
+    /* show the last selected profile if the sliders were not changed since */
+    if (chip_profile_selected >= 0
+            && chip_profile_matches(&chip_profiles[chip_profile_selected])) {
+        gtk_combo_box_set_active(GTK_COMBO_BOX(combo), chip_profile_selected);
+    }
+    g_signal_connect(G_OBJECT(combo),
+                     "changed",
+                     G_CALLBACK(on_chip_profile_changed),
+                     NULL);
+    return combo;
+}
+
+#endif

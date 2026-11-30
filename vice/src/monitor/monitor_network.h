@@ -42,6 +42,8 @@ int monitor_network_cmdline_options_init(void);
 void monitor_check_remote(void);
 ssize_t monitor_network_receive(char * buffer, size_t buffer_length);
 int monitor_network_transmit(const char * buffer, size_t buffer_length);
+int monitor_network_transmit_prompt(const char *prompt);
+void monitor_network_set_screen_editor(int enabled);
 int monitor_network_get_command_line(char **prompt);
 int monitor_network_line_pending(void);
 

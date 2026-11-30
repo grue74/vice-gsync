@@ -84,7 +84,9 @@ protected:
     /// Fixed point scaling for 16 bit op-amp output.
     const double N16;
 
-    const double voice_voltage_range;
+    /// Voice voltage swing: nominal (constructor) and current value.
+    const double voice_voltage_range_nominal;
+    double voice_voltage_range;
 
     /// Current factor coefficient for op-amp integrators.
     double currFactorCoeff;
@@ -256,6 +258,8 @@ public:
 
     inline uint16_t getOpampRev(int i) const { return opamp_rev[i]; }
     inline double getVddt() const { return Vddt; }
+    /// Vddt in the normalized 16 bit voltage scale (summer spread correction)
+    inline double getNormalizedVddt() const { return N16 * (Vddt - vmin); }
     inline double getVth() const { return Vth; }
 
     // helper functions
@@ -278,7 +282,12 @@ public:
 
     inline int32_t getNormalizedVoice(float value, uint8_t env) const
     {
-        return static_cast<int32_t>(getNormalizedValue(getVoiceVoltage(value, env)));
+        // clamped to the op-amp range: a larger voice swing (setVoiceRange)
+        // must clip, not wrap around the lookup tables
+        double v = getVoiceVoltage(value, env);
+        if (v < vmin) v = vmin;
+        if (v > vmax) v = vmax;
+        return static_cast<int32_t>(getNormalizedValue(v));
     }
 };
 

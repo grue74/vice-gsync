@@ -43,6 +43,7 @@
 #include "resources.h"
 #include "ui.h"
 #include "videoarch.h"
+#include "screenshot.h"
 
 /** \brief Enable extra debugging info */
 #define VICE_DEBUG_NATIVE_GTK3
@@ -402,11 +403,23 @@ int video_canvas_set_palette(struct video_canvas_s *canvas,
 /** \brief Perform any frontend-specific initialization.
  *  \return 0 on success, nonzero on failure
  */
+/** \brief  Shader capture for screenshot.c: through the canvas' renderer */
+static int video_capture_shader(struct video_canvas_s *canvas, unsigned int width,
+                                unsigned int height, uint8_t *rgb)
+{
+    if (canvas == NULL || canvas->renderer_backend == NULL
+        || canvas->renderer_backend->capture_shader == NULL) {
+        return -1;
+    }
+    return canvas->renderer_backend->capture_shader(canvas, width, height, rgb);
+}
+
 int video_init(void)
 {
     if (gtk3video_log == LOG_DEFAULT) {
         gtk3video_log = log_open("Gtk3Video");
     }
+    screenshot_set_shader_capture(video_capture_shader);
     return 0;
 }
 

@@ -490,7 +490,7 @@ char *uimon_in(const char *prompt)
 #endif
 
     if (monitor_is_remote()) {
-        if (monitor_network_transmit(prompt, strlen(prompt)) < 0) {
+        if (monitor_network_transmit_prompt(prompt) < 0) {
             return NULL;
         }
     }

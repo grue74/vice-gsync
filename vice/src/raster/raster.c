@@ -555,6 +555,16 @@ void raster_screenshot(raster_t *raster, screenshot_t *screenshot)
     screenshot->debug_height = screenshot->last_displayed_line - screenshot->first_displayed_line + 1;
     screenshot->inner_width = screenshot->debug_width;
     screenshot->inner_height = screenshot->debug_height;
+
+    /* normal border picture: the whole displayed screen, unless the chip
+       knows better */
+    screenshot->normal_x = 0;
+    screenshot->normal_y = screenshot->first_displayed_line;
+    screenshot->normal_width = screenshot->max_width & ~3;
+    screenshot->normal_height = screenshot->debug_height;
+
+    screenshot->rgb24 = NULL;
+    screenshot->frame_tag = 0;
 }
 
 void raster_async_refresh(raster_t *raster, struct canvas_refresh_s *ref)

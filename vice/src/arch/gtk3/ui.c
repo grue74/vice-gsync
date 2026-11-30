@@ -27,6 +27,7 @@
  * $VICERES Window1Xpos             x128
  * $VICERES Window1Ypos             x128
  * $VICERES StartMinimized          -vsid
+ * $VICERES VSIDPlayerWidth         vsid
  */
 
 /*
@@ -318,6 +319,23 @@ static const resource_int_t resources_int_shared[] = {
         &(ui_resources.window_height[MONITOR_WINDOW]), set_window_height,
         (void*)MONITOR_WINDOW },
 
+    RESOURCE_INT_LIST_END
+};
+
+
+/** \brief  VSID: width of the player column (0 = its natural width) */
+static int vsid_player_width = 0;
+
+static int set_vsid_player_width(int val, void *param)
+{
+    vsid_player_width = val < 0 ? 0 : val;
+    return 0;
+}
+
+/** \brief  VSID only resources */
+static const resource_int_t resources_int_vsid[] = {
+    { "VSIDPlayerWidth", 0, RES_EVENT_NO, NULL,
+        &vsid_player_width, set_vsid_player_width, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -2560,6 +2578,11 @@ int ui_resources_init(void)
 
     if (machine_class == VICE_MACHINE_C128) {
         if (resources_register_int(resources_int_secondary_window) < 0) {
+            return -1;
+        }
+    }
+    if (machine_class == VICE_MACHINE_VSID) {
+        if (resources_register_int(resources_int_vsid) < 0) {
             return -1;
         }
     }

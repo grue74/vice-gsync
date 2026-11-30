@@ -38,6 +38,7 @@
 #include <glib.h>
 #include <pthread.h>
 #include <stdbool.h>
+#include <stdint.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -331,7 +332,36 @@ typedef struct vice_directx_renderer_context_s {
     /** \brief shaders could not be created, don't try again */
     bool shader_failed;
 
+    /*
+     * GPU shader capture (screenshots, videos): another thread asks for it
+     * (capture_state = 1), the render thread draws the screen pass once more
+     * into capture_texture at capture_width x capture_height, reads it back
+     * into capture_rgb and sets capture_state to 2 (done) or 3 (failed).
+     * capture_lock is held by the render thread for the whole capture.
+     */
+    pthread_mutex_t capture_lock;
+    pthread_cond_t capture_cond;
+    int capture_state;
+    unsigned int capture_width;
+    unsigned int capture_height;
+    unsigned char *capture_rgb;
+
+    /** \brief capture render target and its CPU readable copy */
+    ID3D11Texture2D *capture_texture;
+    ID3D11RenderTargetView *capture_rtv;
+    ID3D11Texture2D *capture_staging;
+    unsigned int capture_texture_width;
+    unsigned int capture_texture_height;
+
+    /** \brief emulated frame number of the frame on the GPU (shader videos) */
+    uint64_t current_frame_tag;
+
 } vice_directx_renderer_context_t;
+
+#define DX_CAPTURE_IDLE         0
+#define DX_CAPTURE_REQUESTED    1
+#define DX_CAPTURE_DONE         2
+#define DX_CAPTURE_FAILED       3
 
 double vice_directx_now_ms(void);
 

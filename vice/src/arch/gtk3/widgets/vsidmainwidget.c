@@ -47,6 +47,7 @@
 #include "vsidmixerwidget.h"
 #include "vsidplaylistwidget.h"
 #include "hvscstilwidget.h"
+#include "resources.h"
 #include "sid.h"
 
 #include "vsidmainwidget.h"
@@ -375,6 +376,53 @@ static gboolean fit_window_to_screen(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
+/** \brief  Divider between the player column and the STIL / playlist side */
+static GtkWidget *player_paned = NULL;
+
+/** \brief  Set once the divider got its first width (user drags count after) */
+static gboolean player_width_ready = FALSE;
+
+/** \brief  Extra width of the player column when none was saved yet */
+#define PLAYER_EXTRA_WIDTH 100
+
+/** \brief  Divider moved: remember the player column width */
+static void on_player_paned_position(GObject *object, GParamSpec *pspec, gpointer data)
+{
+    if (player_width_ready) {
+        resources_set_int("VSIDPlayerWidth", gtk_paned_get_position(GTK_PANED(object)));
+    }
+}
+
+/** \brief  Give the player column its saved width, or a bit more than its
+ *          natural one, and make the window wider by the same amount
+ */
+static gboolean set_player_width(gpointer data)
+{
+    GtkWidget *toplevel = gtk_widget_get_toplevel(player_paned);
+    int saved = 0;
+    int current = gtk_paned_get_position(GTK_PANED(player_paned));
+    int natural = 0;
+    int wanted;
+
+    /* not allocated yet: the column's natural width */
+    gtk_widget_get_preferred_width(left_pane, NULL, &natural);
+    if (current < natural) {
+        current = natural;
+    }
+    resources_get_int("VSIDPlayerWidth", &saved);
+    wanted = saved > 0 ? saved : current + PLAYER_EXTRA_WIDTH;
+    if (wanted > current && GTK_IS_WINDOW(toplevel)) {
+        int width;
+        int height;
+
+        gtk_window_get_size(GTK_WINDOW(toplevel), &width, &height);
+        gtk_window_resize(GTK_WINDOW(toplevel), width + wanted - current, height);
+    }
+    gtk_paned_set_position(GTK_PANED(player_paned), wanted);
+    player_width_ready = TRUE;
+    return G_SOURCE_REMOVE;
+}
+
 /** \brief  Main widget mapped: fit the window to the screen once */
 static void on_main_widget_map(GtkWidget *widget, gpointer data)
 {
@@ -382,6 +430,7 @@ static void on_main_widget_map(GtkWidget *widget, gpointer data)
 
     if (!fitted) {
         fitted = TRUE;
+        g_idle_add(set_player_width, NULL);
         g_idle_add(fit_window_to_screen, widget);
     }
 }
@@ -401,6 +450,7 @@ void vsid_main_widget_update(void)
 GtkWidget *vsid_main_widget_create(void)
 {
     GtkWidget *grid;
+    GtkWidget *right_pane;
 #if 0
     GtkWidget *view;
 #endif
@@ -438,17 +488,32 @@ GtkWidget *vsid_main_widget_create(void)
     gtk_grid_attach(GTK_GRID(left_pane), mixer_scroll, 0, 2, 1, 1);
 
     gtk_widget_set_hexpand(left_pane, FALSE);
-    gtk_grid_attach(GTK_GRID(grid), left_pane, 0, 0, 1, 2);
+    gtk_widget_set_margin_end(left_pane, 16);
 
-    /* right top pane: STIL widget */
+    /* right side: STIL widget above the playlist */
+    right_pane = vice_gtk3_grid_new_spaced(0, 8);
+    gtk_widget_set_margin_start(right_pane, 16);
+
     stil_widget = hvsc_stil_widget_create();
     /*gtk_widget_set_vexpand(stil_widget, TRUE);*/
     gtk_widget_set_hexpand(stil_widget, FALSE);
-    gtk_grid_attach(GTK_GRID(grid), stil_widget, 1, 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(right_pane), stil_widget, 0, 0, 1, 1);
 
-    /* right bottom pane: playlist */
     playlist_widget = vsid_playlist_widget_create();
-    gtk_grid_attach(GTK_GRID(grid), playlist_widget, 1, 1, 1, 1);
+    gtk_grid_attach(GTK_GRID(right_pane), playlist_widget, 0, 1, 1, 1);
+
+    /* the divider between them can be dragged: the player column (with the
+     * SID panel's sliders and curve graph) gets wider or narrower, and its
+     * width is kept in VSIDPlayerWidth */
+    player_paned = gtk_paned_new(GTK_ORIENTATION_HORIZONTAL);
+    gtk_paned_set_wide_handle(GTK_PANED(player_paned), TRUE);
+    gtk_paned_pack1(GTK_PANED(player_paned), left_pane, FALSE, FALSE);
+    gtk_paned_pack2(GTK_PANED(player_paned), right_pane, TRUE, FALSE);
+    gtk_widget_set_hexpand(player_paned, TRUE);
+    gtk_widget_set_vexpand(player_paned, TRUE);
+    g_signal_connect(player_paned, "notify::position",
+                     G_CALLBACK(on_player_paned_position), NULL);
+    gtk_grid_attach(GTK_GRID(grid), player_paned, 0, 0, 1, 1);
 
 
     gtk_widget_set_vexpand(grid, TRUE);

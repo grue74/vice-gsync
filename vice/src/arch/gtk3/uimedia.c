@@ -1064,6 +1064,7 @@ static GtkWidget *create_video_widget(void)
     int index;
     GtkWidget *selection_grid;
     GtkWidget *options_grid;
+    GtkWidget *shader_check;
 
     grid = vice_gtk3_grid_new_spaced(16, 8);
 
@@ -1123,6 +1124,17 @@ static GtkWidget *create_video_widget(void)
     video_driver_options_grid = options_grid;
 
     gtk_grid_attach(GTK_GRID(grid), options_grid, 0, 1, 1, 1);
+
+    /* GPU CRT shader picture instead of the plain emulator picture */
+    shader_check = vice_gtk3_resource_check_button_new("RecordShaderVideo",
+            "Record the GPU CRT shader picture (1440x1080)");
+    gtk_widget_set_tooltip_text(shader_check,
+            "The video shows the picture as the GPU CRT shader draws it"
+            " (scanlines, mask, curvature, afterglow), 1440x1080, doubled to"
+            " 2880x2160 for H.264 so the mask keeps its colours. Needs Settings"
+            " > Video > Render filter \"GPU CRT shader\"; uses a high bit rate.");
+    gtk_widget_set_margin_start(shader_check, 16);
+    gtk_grid_attach(GTK_GRID(grid), shader_check, 0, 2, 1, 1);
 
     gtk_widget_show_all(grid);
     return grid;

@@ -26,11 +26,19 @@
 #ifndef VICE_SIDFILTERPRESETS_H
 #define VICE_SIDFILTERPRESETS_H
 
+#include "vice.h"
+
 #include <gtk/gtk.h>
 
 /* Create the saved-settings controls (list + Delete, name + Save, status).
  * on_loaded is called after a preset was loaded, so the host can show the new
  * values on its sliders. It may be NULL. */
 GtkWidget *sid_filter_presets_widget_create(void (*on_loaded)(void));
+
+#ifdef HAVE_RESIDFP
+/* Create the reSIDfp 6581 chip profile list (filter settings fitted to real
+ * chips). on_applied is called after a profile was set; it may be NULL. */
+GtkWidget *sid_chip_profile_combo_create(void (*on_applied)(void));
+#endif
 
 #endif
