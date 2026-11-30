@@ -74,6 +74,7 @@ static const char * const shader_resources[] = {
     "CRTShaderConvergence",
     "CRTShaderAfterglow",
     "CRTShaderAfterglowColour",
+    "CRTShaderPALEmulation",
     NULL
 };
 

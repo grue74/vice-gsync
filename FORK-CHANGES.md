@@ -704,6 +704,20 @@ aclocal, so the bundled macros win over older copies from `autoconf-archive`
 (needed to build on Ubuntu 24.04 with it installed), and stops when a
 subdirectory fails.
 
+VICE's own CRT emulation under the shader (2026-11-30): the GPU filter has
+always rendered with VICE's PAL/NTSC renderer (at 1x1): PAL colour blending
+(delay line), odd line phase/offset, blur and the colour settings of the CRT
+page apply, the shader works on that picture. Left out by design: VICE's
+scanline shade (the shader draws the scanlines; doubled they would darken
+twice) and the 2x size (the shader needs one row per raster line). The 1084
+style "U only" delay line exists only in the 2x renderer, so it has no effect
+under the shader. New: "VICE's PAL/NTSC emulation underneath" in the shader
+panel (VIC-II, VIC, TED), resource `<CHIP>CRTShaderPALEmulation`
+(`-/+<chip>crtshaderpalemulation`), default on (as before); off gives the plain
+palette colours, sharper, without the PAL blending. Tested in WSL (shader
+screenshots of colour bars: off changes 71644 pixels, back on gives the same
+picture again; `vice/out/fitwork/montest/palemutest.py`).
+
 ## 14. GTK3 on Windows: keep the GUI fonts cached
 
 File: `src/arch/gtk3/ui.c`
