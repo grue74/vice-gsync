@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+import argparse
+import os
+from pathlib import Path
+import re
+import shlex
+import subprocess
+import sys
+import tempfile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+SHADER = {
+    "Curved": (0, 1), "Curvature": (0, 70), "Corner": (0, 80),
+    "Scanlines": (0, 90), "BeamWidth": (0, 80), "BeamGrow": (0, 100),
+    "MaskType": (0, 3), "Mask": (0, 80), "MaskSize": (0, 6),
+    "Bloom": (0, 90), "Halation": (0, 60), "Vignette": (0, 80),
+    "Convergence": (0, 60), "Afterglow": (0, 60),
+    "AfterglowColour": (0, 80), "Monitor": (0, 3), "PALEmulation": (0, 1),
+}
+VISUAL = {
+    "renderer": (["-VICIIfilter", "1"],
+        "Check the startup log says Metal on macOS (or names the OpenGL initialization failure). "
+        "In Settings > GPU CRT shader, enable GPU CRT shader without restarting. "
+        "The picture must gain curvature/scanlines and the log must say enabled live, using OpenGL. "
+        "Toggle it off/on repeatedly; the emulator must continue running. OpenGL stays selected for this session."),
+    "shader": (["-VICIIfilter", "3"],
+        "In Settings > GPU CRT shader, toggle the shader off/on. Move curvature, scanlines, mask, "
+        "halation, afterglow and monitor-type controls. Each must change the picture immediately. "
+        "Try Settings > GPU CRT shader controls too; Reset to defaults must restore the default look. "
+        "Afterglow needs moving content; supply --program with a scrolling demo."),
+    "pacing": (["-VICIIvsync", "-VICIIframepacing", "-VICIIframedoubling", "0"],
+        "In Settings > Host > Display > Synchronization, toggle steady frame pacing and VSync "
+        "while a scrolling program runs. Compare smoothness; no restart or hang. "
+        "Try warp on/off: normal speed and pacing must return after warp."),
+    "doubling": (["-VICIIvsync", "-VICIIframepacing", "-VICIIframedoubling", "1"],
+        "On a 120 Hz+ display switch Frame doubling Off / Automatic / Forced live. "
+        "Automatic repeats only above 2.2 times the emulated rate; Forced requests repeats regardless. "
+        "Close the emulator and inspect the captured CSV: R rows are repeats, N rows are new content. "
+        "Repeat with the GPU shader selected to compare OpenGL with Metal."),
+    "vrr": (["-VICIIvsync", "-VICIIframepacing", "-VICIIframedoubling", "1"],
+        "Enable Variable refresh rate in macOS Displays on an Adaptive-Sync monitor. "
+        "Focus the emulator, compare windowed/fullscreen scrolling, then repeat at fixed refresh. "
+        "Use the monitor's refresh-rate OSD if available. CPU OpenGL timestamps cannot prove scanout or G-Sync. "
+        "Metal presented_ms is actual presentation feedback when available; inspect coverage in the analyzer."),
+}
+
+
+def run(command, log, env=None, timeout=30, expected_exit=0):
+    print("  " + shlex.join(map(str, command)), flush=True)
+    result = subprocess.run(command, env=env, text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, timeout=timeout)
+    log.write_text(result.stdout)
+    if result.returncode != expected_exit:
+        raise RuntimeError(f"exit {result.returncode}: see {log}")
+    return result.stdout
+
+
+def read_resources(path):
+    return dict(re.findall(r"^(\w+)=([^\r\n]*)", path.read_text(), re.M))
+
+
+def automatic(binary, data, output):
+    base = [str(binary), "-default", "--console", "-directory", str(data)]
+    print("STEP version and option registration")
+    version = run(base + ["--version"], output / "version.log")
+    if "VICE" not in version:
+        raise RuntimeError("version output does not identify VICE")
+    help_text = run(base + ["--help"], output / "help.log")
+    for option in ("-VICIIfilter", "-VICIIcrtshaderscanlines", "-VICIIvsync",
+                   "-VICIIframepacing", "-VICIIframedoubling"):
+        if option not in help_text:
+            raise RuntimeError(f"missing option {option}")
+    print("STEP shader, pacing and doubling command-line resource round trips")
+    profiles = [
+        ("arrival", ["+VICIIframepacing", "+VICIIvsync", "-VICIIfilter", "0"],
+            {"VICIIFramePacing": 0, "VICIIVSync": 0, "VICIIFilter": 0}),
+        ("paced", ["-VICIIframepacing", "-VICIIvsync", "-VICIIframedoubling", "0"],
+            {"VICIIFramePacing": 1, "VICIIVSync": 1, "VICIIFrameDoubling": 0}),
+        ("automatic", ["-VICIIframedoubling", "1"], {"VICIIFrameDoubling": 1}),
+        ("forced", ["-VICIIframedoubling", "2"], {"VICIIFrameDoubling": 2}),
+        ("shader", ["-VICIIfilter", "3", "-VICIIcrtshaderscanlines", "90",
+                    "-VICIIcrtshadermasktype", "2", "+VICIIcrtshadercurved"],
+            {"VICIIFilter": 3, "VICIICRTShaderScanlines": 90,
+             "VICIICRTShaderMaskType": 2, "VICIICRTShaderCurved": 0}),
+    ]
+    for name, options, expected in profiles:
+        dump = output / f"{name}.ini"
+        text = run(base + ["-sounddev", "dummy", "-limitcycles", "1000"] + options
+                   + ["-dumpconfig", str(dump)], output / f"{name}.log", expected_exit=1)
+        if "cycle limit reached" not in text:
+            raise RuntimeError(f"{name}: CPU did not reach the requested cycle limit")
+        actual = read_resources(dump)
+        for resource, value in expected.items():
+            if actual.get(resource) != str(value):
+                raise RuntimeError(f"{name}: {resource}: expected {value}, got {actual.get(resource)}")
+    print("STEP saved configuration reload")
+    reloaded = output / "reloaded.ini"
+    run(base + ["-config", str(output / "shader.ini"), "-sounddev", "dummy", "-limitcycles", "1000",
+                "-dumpconfig", str(reloaded)], output / "reload.log", expected_exit=1)
+    loaded = read_resources(reloaded)
+    for resource, value in read_resources(output / "shader.ini").items():
+        if resource.startswith("VICII") and loaded.get(resource) != value:
+            raise RuntimeError(f"saved resource {resource} did not survive reload")
+    print("STEP live resource callbacks in one console session (no renderer)")
+    commands, expected = [], []
+    values = {"VICIIFilter": (3, 0, 3, 1), "VICIIVSync": (0, 1),
+              "VICIIFramePacing": (0, 1, 0, 1), "VICIIFrameDoubling": (0, 2, 1, 0)}
+    values.update({"VICIICRTShader" + name: pair for name, pair in SHADER.items()})
+    for resource, choices in values.items():
+        for value in choices:
+            commands += [f'resourceset "{resource}" "{value}"', f'resourceget "{resource}"']
+            expected.append(f"{resource}={value}")
+    for resource in ("VICIIFramePacing", "VICIIFrameDoubling", "VICIICRTShaderScanlines"):
+        commands += [f'resourceset "{resource}" "999"', f'resourceget "{resource}"']
+        expected.append(f"{resource}={values[resource][-1]}")
+    commands += ["quit"]
+    playback = output / "live.mon"
+    playback.write_text("\n".join(commands) + "\n")
+    monitor_log = output / "live-resources.log"
+    monitor_log.write_text("")
+    run(base + ["-sounddev", "dummy", "-initbreak", "reset", "-monlogname",
+                str(monitor_log), "-monlog", "-moncommands", str(playback)], output / "live.log")
+    observed = re.findall(r"^VICII\w+=\d+$", monitor_log.read_text(), re.M)
+    if observed != expected:
+        raise RuntimeError(f"live callbacks did not match expected sequence: see {monitor_log}")
+    print("PASS: console resource registration, persistence, runtime setters and invalid-value rejection")
+    print("Renderer pixels, presentation and live backend replacement require the visual steps.")
+
+
+def visual(binary, data, output, program, step, dry_run):
+    for name, (options, instructions) in VISUAL.items():
+        if step and name != step:
+            continue
+        stats = output / f"visual-{name}.csv"
+        command = [str(binary), "-default", "-directory", str(data)] + options
+        if program:
+            command += ["-autostart", str(program)]
+        print(f"\nSTEP {name}: {instructions}\nClose the emulator to finish this step.")
+        print(f"VICE_PRESENT_STATS={shlex.quote(str(stats))} {shlex.join(command)}")
+        if not dry_run:
+            input("Press Enter to launch this visual step, or Ctrl-C to stop: ")
+            env = dict(os.environ, VICE_PRESENT_STATS=str(stats))
+            with (output / f"visual-{name}.log").open("w") as log:
+                subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+            files = sorted(output.glob(stats.name + "*"))
+            if files:
+                run([sys.executable, str(ROOT / "vice/src/arch/gtk3/present_stats.py")]
+                    + list(map(str, files)), output / f"visual-{name}-analysis.log")
+            else:
+                raise RuntimeError(f"no present statistics produced for {name}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Test this fork's x64sc video resources without a GUI; "
+        "--visual launches guided Mac display checks. No system-installed VICE is selected implicitly.")
+    parser.add_argument("--binary", type=Path, default=ROOT / "vice/src/x64sc", help="built x64sc path")
+    parser.add_argument("--data", type=Path, default=ROOT / "vice/data", help="VICE data root")
+    parser.add_argument("--build", action="store_true", help="run make in vice first (configure beforehand)")
+    parser.add_argument("--output", type=Path, help="evidence directory (default: a new temporary directory)")
+    parser.add_argument("--visual", action="store_true", help="launch interactive visual checks instead of console tests")
+    parser.add_argument("--step", choices=VISUAL, help="one visual step")
+    parser.add_argument("--dry-run", action="store_true", help="print visual instructions and commands without launching")
+    parser.add_argument("--program", type=Path, help="scrolling PRG/D64 to autostart in visual steps")
+    parser.add_argument("--stats", type=Path, nargs="+", help="analyze existing present stats instead of running tests")
+    args = parser.parse_args()
+    if (args.step or args.dry_run) and not args.visual:
+        parser.error("--step and --dry-run require --visual")
+    output = args.output.resolve() if args.output else Path(tempfile.mkdtemp(prefix="vice-gsync-test-"))
+    output.mkdir(parents=True, exist_ok=True)
+    print(f"Evidence: {output}", flush=True)
+    if args.stats:
+        print(run([sys.executable, str(ROOT / "vice/src/arch/gtk3/present_stats.py")]
+                  + [str(path.resolve()) for path in args.stats], output / "stats-analysis.log"))
+        return
+    if args.build:
+        run(["make", "-C", str(ROOT / "vice"), "-j", "8"], output / "build.log", timeout=600)
+    binary, data = args.binary.resolve(), args.data.resolve()
+    if args.visual:
+        visual(binary, data, output, args.program.resolve() if args.program else None, args.step, args.dry_run)
+    else:
+        automatic(binary, data, output)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (RuntimeError, OSError, subprocess.SubprocessError) as error:
+        sys.exit(f"FAIL: {error}")
