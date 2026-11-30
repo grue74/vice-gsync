@@ -359,7 +359,8 @@ static void metal_worker(void *job_data, void *pool_data)
         }
         ViceMetalSubmission *record = metal_submit(context, frame, layer);
         context->feedback = [record retain];
-        if (is_new && paced && opengl_pacing_should_double(&context->pacing, doubling)) {
+        if (is_new && paced && doubling != 3
+            && opengl_pacing_should_double(&context->pacing, doubling)) {
             frame.kind = 'R';
             frame.target += context->pacing.period_ms * 0.5;
             frame.planned = 0;
@@ -407,7 +408,7 @@ static void metal_realize(GtkWidget *widget, gpointer data)
     [device release];
     context->layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
     context->layer.framebufferOnly = YES;
-    context->layer.maximumDrawableCount = 2;
+    context->layer.maximumDrawableCount = 3;
     CGColorSpaceRef colorspace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     context->layer.colorspace = colorspace;
     CGColorSpaceRelease(colorspace);
@@ -535,6 +536,7 @@ static void metal_redraw(GdkFrameClock *clock, video_canvas_t *canvas)
         video_canvas_resize(canvas, 0);
         gtk_widget_realize(canvas->event_box);
         gtk_widget_map(canvas->event_box);
+        video_canvas_refresh_all(canvas);
         log_message(LOG_DEFAULT, "GPU CRT shader enabled live; using OpenGL for this session");
         mainlock_release();
         vice_opengl_backend.queue_redraw(clock, canvas);

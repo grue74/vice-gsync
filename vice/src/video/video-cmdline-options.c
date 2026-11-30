@@ -374,7 +374,7 @@ static cmdline_option_t cmdline_options_chip_gloptions[] =
       NULL, "Present frames on arrival (OpenGL/Metal)" },
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, NULL, NULL,
-      "<0-2>", "Frame doubling (OpenGL/Metal): 0 = off, 1 = automatic, 2 = forced; requires pacing and VSync" },
+      "<0-3>", "Frame doubling (OpenGL/Metal): 0 = off, 1 = automatic, 2 = forced, 3 = renderer default (OpenGL automatic, Metal off); requires pacing and VSync" },
     CMDLINE_LIST_END
 };
 #endif

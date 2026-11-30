@@ -190,7 +190,7 @@ void opengl_pacing_wait_until(double target_ms)
 bool opengl_pacing_should_double(opengl_pacing_t *pacing, int mode)
 {
     int hz = pacing->display_hz;
-    bool twice = mode == 2 || (mode == 1 && hz > 1
+    bool twice = mode == 2 || ((mode == 1 || mode == 3) && hz > 1
                               && hz * pacing->period_ms >= 1000.0 * PACING_DOUBLE_MIN_RATIO);
 
     if (hz != pacing->logged_display_hz) {
