@@ -1268,6 +1268,11 @@ static const chip_profile_t chip_profiles[] = {
     { "6581R3",
       "SidResid6581Snake=500;SidResid6581OpampGain=909;SidResid6581CurveK1=100;"
       "SidResid6581CurveK2=-200;SidResid6581CurveK3=-200" },
+    /* 6581R3 fitted to Spijkerhoek alone (Edwin van Santen), started from the
+     * 6581R3 fit: score 2.166 vs 2.298 (6581R3) and 2.643 (reSIDfp default) */
+    { "6581R3 Spijkerhoek",
+      "SidResid6581Snake=1521;SidResid6581OpampGain=954;SidResid6581CurveK1=-400;"
+      "SidResid6581CurveK2=-300;SidResid6581CurveK3=-200" },
     /* 6581R4: Hard Track, Dune's K Remix, BMX Kidz #4 ("6581R4 (3 tunes, v2)") */
     { "6581R4",
       "SidResid6581FilterCurve=57;SidResid6581FilterRange=749;SidResid6581DacRatio=2250;"

@@ -406,10 +406,12 @@ reSIDfp used one value for both capacitors.
   directory, one line per preset (`widgets/sidfilterpresets.c`).
 - **6581 chip profiles** (Settings > Audio > SID, "ReSIDfp 6581 profile"):
   upstream's list of 58 composer names, each of which only set the filter
-  range, is replaced by four full profiles: **reSIDfp default**, **6581R3**
+  range, is replaced by full profiles: **reSIDfp default**, **6581R3**
   (fitted to F1 Simulator, Lightforce and Shades; snake resistor set by ear
-  to x0.50), **6581R4** (fitted to Hard Track, Dune's K Remix and BMX Kidz
-  #4) and **6581R4 Hard Track**. A profile sets every reSIDfp 6581 filter
+  to x0.50), **6581R3 Spijkerhoek** (fitted to a 6581R1 recording of Edwin
+  van Santen's Spijkerhoek alone: score 2.17 against 2.30 for 6581R3 and
+  2.64 for the defaults), **6581R4** (fitted to Hard Track, Dune's K Remix
+  and BMX Kidz #4) and **6581R4 Hard Track**. A profile sets every reSIDfp 6581 filter
   value (curve, range, DAC kink, snake, op-amp gain, resonance Q and
   strength, wave offset, combined waveforms, C1/C2, curve knots); values it
   doesn't name go to their defaults. Not the 8580 or reSID values. The
