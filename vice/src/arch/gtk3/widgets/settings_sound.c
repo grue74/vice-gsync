@@ -32,6 +32,7 @@
 
 /*
  * $VICERES SoundEmulateOnWarp
+ * $VICERES SoundWarpFastSID
  */
 
 #include "vice.h"
@@ -98,6 +99,23 @@ static GtkWidget *create_inner_grid(void)
  *
  * \return  grid with sound settings widgets
  */
+/** \brief  "FastSID in warp mode" check button */
+static GtkWidget *warp_fastsid_row(void)
+{
+    GtkWidget *check;
+
+    check = vice_gtk3_resource_check_button_new("SoundWarpFastSID",
+        "Use the fast FastSID engine in warp mode (warp much faster with reSID / reSIDfp)");
+    gtk_widget_set_tooltip_text(check,
+        "While warp runs, the SID is emulated by FastSID instead of reSID or "
+        "reSIDfp: warp runs about 70 % faster with reSIDfp, and the SID still "
+        "answers its registers (random numbers from voice 3 keep working), "
+        "unlike with sound emulation off in warp. The chosen engine comes back "
+        "when warp ends. Hardware SIDs are not affected.");
+    gtk_widget_set_margin_top(check, 8);
+    return check;
+}
+
 GtkWidget *settings_sound_widget_create(GtkWidget *widget)
 {
     GtkWidget *outer;
@@ -118,6 +136,7 @@ GtkWidget *settings_sound_widget_create(GtkWidget *widget)
     warp_enabled_check = vice_gtk3_resource_check_button_new("SoundEmulateOnWarp",
         "Enable sound emulation in warp mode. (Disabling has a negative impact on compatibility)");
     gtk_grid_attach(GTK_GRID(outer), warp_enabled_check, 0, 1, 2, 1);
+    gtk_grid_attach(GTK_GRID(outer), warp_fastsid_row(), 0, 2, 2, 1);
 
     label = gtk_label_new("Master volume");
     gtk_widget_set_halign(label, GTK_ALIGN_START);
@@ -134,14 +153,14 @@ GtkWidget *settings_sound_widget_create(GtkWidget *widget)
                                                        "SoundVolume");
     gtk_widget_set_hexpand(scale, TRUE);
     gtk_scale_set_value_pos(GTK_SCALE(scale), GTK_POS_RIGHT);
-    gtk_grid_attach(GTK_GRID(outer), label, 0, 2, 1, 1);
-    gtk_grid_attach(GTK_GRID(outer), scale, 1, 2, 1, 1);
+    gtk_grid_attach(GTK_GRID(outer), label, 0, 3, 1, 1);
+    gtk_grid_attach(GTK_GRID(outer), scale, 1, 3, 1, 1);
     /* inner grid: contains widgets and can be enabled/disabled depending on
      * the state of the 'sound enabled' checkbox */
     inner = create_inner_grid();
     gtk_widget_set_margin_top(inner, 16);
 
-    gtk_grid_attach(GTK_GRID(outer), inner, 0, 3, 2, 1);
+    gtk_grid_attach(GTK_GRID(outer), inner, 0, 4, 2, 1);
     gtk_widget_show_all(outer);
     return outer;
 }

@@ -1417,6 +1417,43 @@ void vicii_shutdown(void)
     raster_shutdown(&vicii.raster);
 }
 
+
+/* Where VICE's normal border picture (BorderMode "normal", 384 pixels wide,
+   PAL 272 lines) is in the frame, whatever the border mode: the "CSDb
+   screenshot" is cut from there. */
+static void vicii_screenshot_normal_window(screenshot_t *screenshot)
+{
+    int video = MACHINE_SYNC_PAL;
+    unsigned int first;
+    unsigned int last;
+
+    resources_get_int("MachineVideoStandard", &video);
+    if (video == MACHINE_SYNC_NTSC) {
+        first = VICII_NTSC_NORMAL_FIRST_DISPLAYED_LINE;
+        last = VICII_NTSC_NORMAL_LAST_DISPLAYED_LINE;
+    } else if (video == MACHINE_SYNC_NTSCOLD) {
+        first = VICII_NTSCOLD_NORMAL_FIRST_DISPLAYED_LINE;
+        last = VICII_NTSCOLD_NORMAL_LAST_DISPLAYED_LINE;
+    } else if (video == MACHINE_SYNC_PALN) {
+        first = VICII_PALN_NORMAL_FIRST_DISPLAYED_LINE;
+        last = VICII_PALN_NORMAL_LAST_DISPLAYED_LINE;
+    } else {
+        first = VICII_PAL_NORMAL_FIRST_DISPLAYED_LINE;
+        last = VICII_PAL_NORMAL_LAST_DISPLAYED_LINE;
+    }
+    /* the graphics area starts after the left border of the current mode;
+       the normal border is 0x20 pixels on both sides in every standard */
+    if (screenshot->gfx_position.x >= VICII_SCREEN_PAL_NORMAL_LEFTBORDERWIDTH) {
+        screenshot->normal_x = screenshot->gfx_position.x - VICII_SCREEN_PAL_NORMAL_LEFTBORDERWIDTH;
+        screenshot->normal_width = VICII_SCREEN_PAL_NORMAL_LEFTBORDERWIDTH + VICII_SCREEN_XPIX
+                                   + VICII_SCREEN_PAL_NORMAL_RIGHTBORDERWIDTH;
+    } else {
+        screenshot->normal_width = 0;   /* no side border drawn: not possible */
+    }
+    screenshot->normal_y = first;
+    screenshot->normal_height = last - first + 1;
+}
+
 void vicii_screenshot(screenshot_t *screenshot)
 {
     raster_screenshot(&vicii.raster, screenshot);
@@ -1428,6 +1465,8 @@ void vicii_screenshot(screenshot_t *screenshot)
     screenshot->bitmap_low_ptr = vicii.bitmap_low_ptr;
     screenshot->bitmap_high_ptr = vicii.bitmap_high_ptr;
     screenshot->color_ram_ptr = mem_color_ram_vicii;
+
+    vicii_screenshot_normal_window(screenshot);
 }
 
 void vicii_async_refresh(struct canvas_refresh_s *refresh)

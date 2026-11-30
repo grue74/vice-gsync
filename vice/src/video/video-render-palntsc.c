@@ -62,9 +62,11 @@ void video_render_pal_ntsc_main(video_render_config_t *config,
     colortab = &config->color_tables;
 
     scale2x = (config->filter == VIDEO_FILTER_SCALE2X);
-    /* GPU filter: same PAL/NTSC colour emulation, the GPU adds the rest
-       (always 1x1 then, see set_double_size_enabled()) */
-    crtemulation = (config->filter == VIDEO_FILTER_CRT || config->filter == VIDEO_FILTER_GPU);
+    /* GPU filter: same PAL/NTSC colour emulation unless switched off
+       (CRTShaderPALEmulation), the GPU adds the rest (always 1x1 then, see
+       set_double_size_enabled()) */
+    crtemulation = (config->filter == VIDEO_FILTER_CRT
+                    || (config->filter == VIDEO_FILTER_GPU && config->crt_shader_pal_emulation));
 
     /*
     if (config->external_palette)

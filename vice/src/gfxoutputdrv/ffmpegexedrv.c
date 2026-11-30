@@ -241,6 +241,10 @@ static int video_height = -1;
 static int video_enabled = 0;           /* the format has video and a codec is set */
 static uint64_t video_frames_seen = 0;  /* frames offered by screenshot_record() */
 static uint64_t video_frames_written = 0;
+static int shader_video = 0;            /* frames are GPU shader pictures (rgb24, tagged) */
+static uint64_t stream_start_frame = 0; /* emulated frame number where the stream starts */
+static uint64_t stream_last_index = 0;
+static unsigned long stream_gaps = 0;   /* frames the renderer didn't capture */
 static long cycles_per_frame = 0;
 static long cycles_per_second = 0;
 
@@ -824,8 +828,11 @@ static int start_ffmpeg_executable(void)
     if (video_enabled) {
         long den = cycles_per_frame * (video_halve_framerate ? 2 : 1);
         /* exact frame rate as a fraction, e.g. 985248/19656 for a PAL C64 */
+        /* the shader picture (scanlines, mask) needs far more than the
+           default rate for a plain C64 picture */
         sprintf(video_opts, "-c:v %s -b:v %d -r %ld/%ld ",
-                av_codec_get_option(video_codec), video_bitrate,
+                av_codec_get_option(video_codec),
+                shader_video && video_bitrate < 20000000 ? 30000000 : video_bitrate,
                 cycles_per_second, den);
         if (video_codec != AV_CODEC_ID_FFV1) {
             /* Standard 4:2:0, which every player decodes (from RGB input
@@ -875,6 +882,8 @@ static int start_ffmpeg_executable(void)
     fcntl(ffmpeg_stdout, F_SETFL, fcntl(ffmpeg_stdout, F_GETFL) | O_NONBLOCK);
 #endif
     ffmpeg_running = 1;
+    /* shader frames come tagged with their emulated frame: this one is 0 */
+    stream_start_frame = screenshot_frame_counter();
 
     if (mkv_write_header() < 0) {
         return -1;
@@ -1015,6 +1024,19 @@ static int video_fill_rgb_image(screenshot_t *screenshot, VIDEOFrame *pic)
     pic->linesize = video_width * INPUT_VIDEO_BPP;
     dx = (video_width - x_dim) / 2;
     dy = (video_height - y_dim) / 2;
+
+    if (screenshot->rgb24 != NULL) {
+        /* a GPU shader picture: RGB rows, cut to the video size */
+        const uint8_t *src = screenshot->rgb24
+                             + ((dy < 0 ? -dy : 0) * x_dim + (dx < 0 ? -dx : 0)) * 3;
+
+        for (y = 0; y < video_height && y < y_dim; y++) {
+            memcpy(pic->data + pix, src, (size_t)(video_width < x_dim ? video_width : x_dim) * 3);
+            src += x_dim * 3;
+            pix += pic->linesize;
+        }
+        return 0;
+    }
     bufferoffset = screenshot->x_offset + (dx < 0 ? -dx : 0)
         + (screenshot->y_offset + (dy < 0 ? -dy : 0)) * screenshot->draw_buffer_line_size;
 
@@ -1054,6 +1076,11 @@ static void video_free_picture(VIDEOFrame *picture)
 static int ffmpegexedrv_close(screenshot_t *screenshot)
 {
     DBG(("ffmpegexedrv_close"));
+
+    if (shader_video) {
+        log_message(ffmpeg_log, "GPU shader video: %lu frames written, %lu missing",
+                    (unsigned long)video_frames_written, stream_gaps);
+    }
 
     soundmovie_stop();
     stop_ffmpeg_executable();
@@ -1116,9 +1143,18 @@ static int ffmpegexedrv_save(screenshot_t *screenshot, const char *filename)
 
     outfilename = lib_strdup(filename);
 
-    /* resolution should be a multiple of 16 (the image is cut to fit) */
-    video_width = screenshot->width & ~0xf;
-    video_height = screenshot->height & ~0xf;
+    shader_video = screenshot->rgb24 != NULL;
+    stream_gaps = 0;
+    stream_last_index = 0;
+    if (shader_video) {
+        /* GPU shader picture: keep its size (even, for 4:2:0) */
+        video_width = screenshot->width & ~1;
+        video_height = screenshot->height & ~1;
+    } else {
+        /* resolution should be a multiple of 16 (the image is cut to fit) */
+        video_width = screenshot->width & ~0xf;
+        video_height = screenshot->height & ~0xf;
+    }
     cycles_per_frame = machine_get_cycles_per_frame();
     cycles_per_second = machine_get_cycles_per_second();
     video_st_frame = video_alloc_picture(INPUT_VIDEO_BPP, video_width, video_height);
@@ -1173,13 +1209,31 @@ static int ffmpegexedrv_record(screenshot_t *screenshot)
         return 0;
     }
 
-    video_frames_seen++;
-    if (video_halve_framerate && (video_frames_seen & 1) == 0) {
-        /* drop every second frame */
-        return 0;
-    }
+    if (screenshot->frame_tag != 0) {
+        /* a shader frame: its time comes from its emulated frame number, so
+           frames that arrive late keep their place next to the sound */
+        uint64_t f = screenshot->frame_tag - 1;
 
-    frame = video_frames_written * (video_halve_framerate ? 2 : 1);
+        if (f < stream_start_frame) {
+            return 0;   /* emulated before the recording started */
+        }
+        frame = f - stream_start_frame;
+        if (video_halve_framerate && (frame & 1)) {
+            return 0;
+        }
+        if (video_frames_written > 0 && frame > stream_last_index + (video_halve_framerate ? 2 : 1)) {
+            stream_gaps += (unsigned long)((frame - stream_last_index) / (video_halve_framerate ? 2 : 1) - 1);
+        }
+        stream_last_index = frame;
+    } else {
+        video_frames_seen++;
+        if (video_halve_framerate && (video_frames_seen & 1) == 0) {
+            /* drop every second frame */
+            return 0;
+        }
+
+        frame = video_frames_written * (video_halve_framerate ? 2 : 1);
+    }
     ts = (int64_t)((frame * (uint64_t)cycles_per_frame * MKV_TICKS_PER_SECOND + (uint64_t)cycles_per_second / 2)
                    / (uint64_t)cycles_per_second);
 

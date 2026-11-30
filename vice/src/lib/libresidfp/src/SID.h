@@ -460,6 +460,20 @@ public:
     void setFilter6581OpampGain(double gain);
 
     /**
+     * 6581 voice range: voice signal swing at the filter summer / mixer as a
+     * multiple of the nominal 1.5 V (1.0 = reSIDfp default). Shared by all
+     * chips, per sample (live).
+     */
+    void setFilter6581VoiceRange(double scale);
+
+    /**
+     * 6581 filter summer input spread (0 = classic model, 1 = every input
+     * transistor conducting on its own): more distortion the more the
+     * summer inputs differ, i.e. with several filtered voices. Per chip, live.
+     */
+    void setFilter6581SummerSpread(double strength);
+
+    /**
      * Set strong P+S for 6581 model.
      */
     void enableStrongPS(bool enable);

@@ -252,6 +252,8 @@ static const char * const cname_chip_gloptions[] =
     "-", "crtshaderafterglowcolour", "CRTShaderAfterglowColour",
     "-", "crtshaderconvergence", "CRTShaderConvergence",
     "-", "crtshadermonitor", "CRTShaderMonitor",
+    "-", "crtshaderpalemulation", "CRTShaderPALEmulation",
+    "+", "crtshaderpalemulation", "CRTShaderPALEmulation",
     NULL
 };
 #endif
@@ -355,6 +357,12 @@ static cmdline_option_t cmdline_options_chip_gloptions[] =
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, NULL, NULL,
       "<type>", "GPU CRT shader (filter 3): monitor type (0: colour, 1: black & white, 2: green, 3: amber)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, NULL, (resource_value_t)1,
+      NULL, "GPU CRT shader (filter 3): VICE's CRT emulation under the shader (PAL/NTSC colour blending, blur, colour settings)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, NULL, (resource_value_t)0,
+      NULL, "GPU CRT shader (filter 3): the plain palette colours under the shader" },
     CMDLINE_LIST_END
 };
 #endif

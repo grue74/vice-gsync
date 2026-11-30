@@ -89,6 +89,18 @@ private:
     /// Switch voice 3 off.
     bool voice3off = false;
 
+    /**
+     * Summer spread strength (0 = off, the classic model; 1 = full).
+     * The summer table treats all its input transistors as one, fed the
+     * average input. Each transistor really conducts ~ (Vddt - v_k)^2, and
+     * sum (b - v_k)^2 = n (b - avg)^2 + sum (v_k - avg)^2: the spread of
+     * the inputs is missing, the more so the more voices are filtered.
+     */
+    double summerSpread = 0.;
+
+    /// Vddt in the normalized voltage scale (for the spread correction).
+    double nVddt = 0.;
+
     /// Highpass, bandpass, and lowpass filter modes.
     //@{
     bool hp = false;
@@ -142,7 +154,19 @@ protected:
 
     virtual int32_t getNormalizedMixerVoice(float v, uint8_t env) const = 0;
 
+    /// summer table index with the input spread taken into account
+    int32_t spreadSummerIndex(const int32_t* in, int n, int32_t sum) const;
+
 public:
+    /**
+     * Summer spread strength, see summerSpread (0 = off).
+     */
+    void setSummerSpread(double strength)
+    {
+        summerSpread = strength < 0. ? 0. : (strength > 4. ? 4. : strength);
+        nVddt = m_fmc.getNormalizedVddt();
+    }
+
     Filter(const FilterModelConfig& fmc,
            const Integrator& hpIntegrator,
            const Integrator& bpIntegrator);
@@ -239,13 +263,25 @@ uint16_t Filter::clock(Voice& voice1, Voice& voice2, Voice& voice3)
     const uint8_t env3 = voice3.envelope()->output();
 
     // Voltage summer for filter input
-    int32_t Vsum = 0;
-    Vsum += filt1 ? getNormalizedVoice(wav1, env1) : 0;
-    Vsum += filt2 ? getNormalizedVoice(wav2, env2) : 0;
-    Vsum += filt3 ? getNormalizedVoice(wav3, env3) : 0;
-    Vsum += filtE ? getNormalizedVoice(extin, 0) : 0;
-    Vsum += Vlp;
-    Vsum += currentResonance[Vbp];
+    const int32_t vin1 = filt1 ? getNormalizedVoice(wav1, env1) : 0;
+    const int32_t vin2 = filt2 ? getNormalizedVoice(wav2, env2) : 0;
+    const int32_t vin3 = filt3 ? getNormalizedVoice(wav3, env3) : 0;
+    const int32_t vinE = filtE ? getNormalizedVoice(extin, 0) : 0;
+    const int32_t vres = currentResonance[Vbp];
+    int32_t Vsum = vin1 + vin2 + vin3 + vinE + Vlp + vres;
+
+    if (unlikely(summerSpread > 0.))
+    {
+        int32_t in[6];
+        int n = 0;
+        if (filt1) in[n++] = vin1;
+        if (filt2) in[n++] = vin2;
+        if (filt3) in[n++] = vin3;
+        if (filtE) in[n++] = vinE;
+        in[n++] = Vlp;
+        in[n++] = vres;
+        Vsum = spreadSummerIndex(in, n, Vsum);
+    }
 
     // Filter
     Vhp = currentSummer[Vsum];

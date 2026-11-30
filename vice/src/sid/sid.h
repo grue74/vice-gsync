@@ -220,6 +220,24 @@ enum {
 #define RESIDFP_6581_SNAKE_ONE                    1000
 #define RESIDFP_6581_SNAKE_DEFAULT                1000
 
+/* 6581 voice range x1000: the swing of the voice signals at the filter
+   summer and the mixer, 1000 = reSIDfp's nominal 1.5 V (its own note says
+   the chip should be ~3.571 V = 2381). More swing drives the filter summer
+   harder: more distortion and saturation, most with several filtered voices */
+#define RESIDFP_6581_VOICE_RANGE_MIN              500
+#define RESIDFP_6581_VOICE_RANGE_MAX              3000
+#define RESIDFP_6581_VOICE_RANGE_ONE              1000
+#define RESIDFP_6581_VOICE_RANGE_DEFAULT          1000
+
+/* 6581 filter summer spread x1000: 0 = classic reSIDfp (all summer input
+   transistors as one, fed the average input), 1000 = each input conducting
+   on its own; adds distortion growing with the spread of the summer inputs,
+   so with the number of filtered voices */
+#define RESIDFP_6581_SUMMER_SPREAD_MIN            0
+#define RESIDFP_6581_SUMMER_SPREAD_MAX            2000
+#define RESIDFP_6581_SUMMER_SPREAD_ONE            1000
+#define RESIDFP_6581_SUMMER_SPREAD_DEFAULT        0
+
 /* resonance strength x1000 (both models): the resonance ladder gain is divided
    by it, so 2000 doubles Q (on the 6581 not at resonance 15) */
 #define RESIDFP_RESONANCE_STRENGTH_MIN            250

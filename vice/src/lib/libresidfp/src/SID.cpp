@@ -687,6 +687,16 @@ void SID::setFilter6581OpampGain(double gain)
     FilterModelConfig6581::getInstance()->setOpampGain(gain);
 }
 
+void SID::setFilter6581SummerSpread(double strength)
+{
+    filter6581->setSummerSpread(strength);
+}
+
+void SID::setFilter6581VoiceRange(double scale)
+{
+    FilterModelConfig6581::getInstance()->setVoiceRange(scale);
+}
+
 void SID::setFilter6581SnakeScale(double scale)
 {
     filter6581->setSnakeScale(scale);

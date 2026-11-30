@@ -518,6 +518,17 @@ static int set_crt_beam_decay(int val, void *canvas)
     return 0;
 }
 
+/* GPU CRT shader: VICE's PAL/NTSC emulation (colour blending, delay line,
+   odd line phase) under the shader, or the plain palette colours */
+static int set_crt_shader_pal_emulation(int val, void *canvas)
+{
+    video_canvas_t *cv = canvas;
+
+    cv->videoconfig->crt_shader_pal_emulation = val ? 1 : 0;
+    cv->videoconfig->color_tables.updated = 0;
+    return 0;
+}
+
 /* GPU CRT shader (filter VIDEO_FILTER_GPU): curved screen on/off */
 static int set_crt_shader_curved(int val, void *canvas)
 {
@@ -701,6 +712,7 @@ static const char * const vname_chip_gloptions_int[] = {
     "CRTShaderAfterglowColour",
     "CRTShaderConvergence",
     "CRTShaderMonitor",
+    "CRTShaderPALEmulation",
     NULL };
 
 /** \brief  Resource registration template for "${CHIP}AspectMode"
@@ -732,6 +744,7 @@ static resource_int_t resources_chip_gloptions_int[] =
     { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_afterglow_colour, NULL },
     { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_convergence, NULL },
     { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_monitor, NULL },
+    { NULL, 1                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_pal_emulation, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -1369,6 +1382,7 @@ int video_resources_chip_init(const char *chipname,
         resources_chip_gloptions_int[22].value_ptr = &((*canvas)->videoconfig->crt_shader_afterglow_colour);
         resources_chip_gloptions_int[23].value_ptr = &((*canvas)->videoconfig->crt_shader_convergence);
         resources_chip_gloptions_int[24].value_ptr = &((*canvas)->videoconfig->crt_shader_monitor);
+        resources_chip_gloptions_int[25].value_ptr = &((*canvas)->videoconfig->crt_shader_pal_emulation);
 
         res = resources_register_int(resources_chip_gloptions_int);
         i = 0;

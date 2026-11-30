@@ -47,6 +47,7 @@ FilterModelConfig::FilterModelConfig(
     denorm(vmax - vmin),
     norm(1.0 / denorm),
     N16(norm * UINT16_MAX),
+    voice_voltage_range_nominal(vvr),
     voice_voltage_range(vvr),
     mixer(new uint16_t[mixer_offset<8>::value]),
     summer(new uint16_t[summer_offset<5>::value]),

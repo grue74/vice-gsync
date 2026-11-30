@@ -557,6 +557,11 @@ static int fragment_size;
 static int output_option;
 static int sound_emulation_enabled_on_warp;
 
+/* SoundWarpFastSID: the light FastSID engine instead of reSID / reSIDfp while
+   warp runs (warp about 70 % faster with reSIDfp; the SID still answers
+   reads, unlike with SoundEmulateOnWarp off) */
+static int sound_warp_fastsid;
+
 /* divisors for fragment size calculation */
 static const int fragment_divisor[] = {
     32, /* 100ms / 32 = 0.625ms */
@@ -602,6 +607,14 @@ static int set_output_option(int val, void *param)
     return 0;
 }
 
+static void sound_warp_engine_switch(int warp);
+
+static int set_sound_warp_fastsid(int value, void *param)
+{
+    sound_warp_fastsid = value ? 1 : 0;
+    return 0;
+}
+
 static int set_sound_emulation_enabled_on_warp(int value, void *param)
 {
     int val = value ? 1 : 0;
@@ -610,12 +623,15 @@ static int set_sound_emulation_enabled_on_warp(int value, void *param)
     return 0;
 }
 
+static void sound_retry_reset(void);
+
 static int set_playback_enabled(int value, void *param)
 {
     int val = value ? 1 : 0;
 
     playback_enabled = val;
     sound_machine_enable(playback_enabled);
+    sound_retry_reset();
     return 0;
 }
 
@@ -743,6 +759,8 @@ static const resource_int_t resources_int[] = {
       (void *)&output_option, set_output_option, NULL },
     { "SoundEmulateOnWarp", 1, RES_EVENT_NO, NULL,
       (void *)&sound_emulation_enabled_on_warp, set_sound_emulation_enabled_on_warp, NULL },
+    { "SoundWarpFastSID", 1, RES_EVENT_NO, NULL,
+      (void *)&sound_warp_fastsid, set_sound_warp_fastsid, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -803,6 +821,12 @@ static const cmdline_option_t cmdline_options[] =
     { "-soundwarpmode", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "SoundEmulateOnWarp", NULL,
       "<mode>", "Specify how to handle sound emulation in warp mode: (0: do not emulate the sound chips, 1: keep emulating the sound chips)" },
+    { "-soundwarpfastsid", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, "SoundWarpFastSID", (resource_value_t)1,
+      NULL, "In warp mode, use the fast FastSID engine instead of reSID / reSIDfp" },
+    { "+soundwarpfastsid", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, "SoundWarpFastSID", (resource_value_t)0,
+      NULL, "In warp mode, keep the chosen SID engine" },
     CMDLINE_LIST_END
 };
 
@@ -972,6 +996,41 @@ static int sound_error(const char *msg)
     return 1;
 }
 
+/* A sound device that fails (opening, writing, flushing) is tried again a few
+   times before VICE gives up as sound_error() does: at startup PulseAudio /
+   PipeWire may not take the stream yet, and sound used to be switched off for
+   good then ("Enable sound emulation" unticked) until the user ticked it
+   again. Retries 1, 2, 3, 4, 5 s apart; after 10 s of working sound the count
+   starts over. */
+#define SOUND_DEVICE_RETRIES    5
+
+static int sound_retry_count = 0;
+static tick_t sound_retry_at = 0;       /* 0: no retry waiting */
+static tick_t sound_opened_at = 0;
+
+static int sound_device_error(const char *msg)
+{
+    if (sound_retry_count >= SOUND_DEVICE_RETRIES) {
+        log_error(sound_log, "%s Giving up after %d retries.", msg, SOUND_DEVICE_RETRIES);
+        sound_retry_count = 0;
+        sound_retry_at = 0;
+        return sound_error(msg);
+    }
+    sound_close();
+    sound_retry_count++;
+    sound_retry_at = tick_now() + tick_per_second() * (tick_t)sound_retry_count;
+    log_warning(sound_log, "%s Trying again in %d s (%d of %d).",
+                msg, sound_retry_count, sound_retry_count, SOUND_DEVICE_RETRIES);
+    return 1;
+}
+
+/* the user changed something: a device error counts from the start again */
+static void sound_retry_reset(void)
+{
+    sound_retry_count = 0;
+    sound_retry_at = 0;
+}
+
 #if 0
 /* close sid device and show error dialog */
 static int sound_error_log_only(const char *msg)
@@ -1035,7 +1094,7 @@ static void fill_buffer(int size, int rise)
 
     i = snddata.playdev->write(p, size * snddata.sound_output_channels);
     if (i) {
-        sound_error("write to sound device failed.");
+        sound_device_error("write to sound device failed.");
     }
 }
 
@@ -1255,7 +1314,7 @@ int sound_open(void)
             channels_cap = channels;
             if (pdev->init(playparam, &speed, &fragsize, &fragnr, &channels_cap)) {
                 err = lib_msprintf("initialization failed for device `%s'.", pdev->name);
-                sound_error(err);
+                sound_device_error(err);
                 lib_free(err);
                 return 1;
             }
@@ -1296,6 +1355,11 @@ int sound_open(void)
                     (1000.0 * snddata.bufsize / speed),
                     snddata.sound_output_channels > 1 ? ", stereo" : "");
         sample_rate = speed;
+        sound_opened_at = tick_now();
+        if (sound_retry_at) {
+            log_message(sound_log, "The sound device works again.");
+            sound_retry_at = 0;
+        }
 
         if (sid_open() != 0 || sid_init() != 0) {
             return 1;
@@ -1368,6 +1432,8 @@ int sound_open(void)
             }
         }
     }
+    /* a recording opened or closed: warp keeps the chosen engine while one runs */
+    sound_warp_engine_switch(warp_mode_enabled);
     return 0;
 }
 
@@ -1425,6 +1491,9 @@ static int sound_run_sound(void)
     }
 
     if (!snddata.playdev) {
+        if (sound_retry_at && tick_now() < sound_retry_at) {
+            return 1;   /* the device failed: next try later */
+        }
         i = sound_open();
         if (i) {
             return i;
@@ -1595,10 +1664,20 @@ static int record_write(int16_t *buffer, int nsamples)
     return result;
 }
 
+/* Set when the emulator exits: no more writes, no resume (sound_exit_silence) */
+static volatile int sound_exiting = 0;
+
 /* flush all generated samples from buffer to sounddevice. */
 bool sound_flush(void)
 {
     int c, i, nr, space;
+
+    if (sound_exiting) {
+        /* exiting: the device stays silent until sound_close(); the host
+           clock paces the emulation meanwhile */
+        snddata.bufptr = 0;
+        return true;
+    }
 
     /*
      * It's possible when changing settings via UI to end up
@@ -1686,7 +1765,7 @@ bool sound_flush(void)
         i = snddata.playdev->flush(state);
         lib_free(state);
         if (i) {
-            sound_error("cannot flush.");
+            sound_device_error("cannot flush.");
             goto done;
         }
     }
@@ -1709,7 +1788,7 @@ bool sound_flush(void)
     if (warp_mode_enabled) {
         if (!snddata.playdev->is_timing_source && snddata.playdev->write
             && snddata.playdev->write(snddata.buffer, nr * snddata.sound_output_channels)) {
-            sound_error("write to sound device failed.");
+            sound_device_error("write to sound device failed.");
             goto done;
         }
         if (snddata.recdev
@@ -1740,13 +1819,19 @@ bool sound_flush(void)
 
             /* Flush buffer, all channels are already mixed into it. */
             if (snddata.playdev->write(snddata.buffer, nr * snddata.sound_output_channels)) {
-                sound_error("write to sound device failed.");
+                sound_device_error("write to sound device failed.");
 
                 mainlock_yield_end();
                 goto done;
             }
 
             mainlock_yield_end();
+
+            /* sound works: after 10 s a later failure gets all retries again */
+            if (sound_retry_count
+                && tick_now() - sound_opened_at > tick_per_second() * 10) {
+                sound_retry_count = 0;
+            }
 
             /* The recording device is written with the mainlock held: the UI
                thread can stop a recording (and free its buffers) while this
@@ -1830,9 +1915,22 @@ void sound_suspend(void)
     snddata.issuspended = 1;
 }
 
+/* Exit: silence the sound device at once. The device is only closed at the
+   end of machine_shutdown(), after the windows are gone and the settings are
+   saved; a looping device (DirectSound) repeats its last buffer until then.
+   Call with the emulation stopped (mainlock held by the UI thread). */
+void sound_exit_silence(void)
+{
+    sound_suspend();
+    sound_exiting = 1;
+}
+
 /* resume sid */
 void sound_resume(void)
 {
+    if (sound_exiting) {
+        return;
+    }
 #ifdef HAVE_HARDSIDUSB
     hardsidusb_resume();
 #endif
@@ -1985,9 +2083,36 @@ void sound_set_relative_speed(int value)
     }
 }
 
+/* Warp starts or ends: FastSID instead of reSID / reSIDfp while it runs
+   (SoundWarpFastSID). The SID chips are closed and opened again with the
+   other engine, from the registers VICE keeps (siddata), as a change of the
+   SidEngine setting does, but the sound device stays open. */
+static void sound_warp_engine_switch(int warp)
+{
+    /* not while recording: a WAV / MP3 written in warp (VSID export, -warp
+       with -soundrecdev) must have the chosen engine and its filter settings */
+    int light = warp && sound_warp_fastsid && sound_emulation_enabled_on_warp
+                && snddata.recdev == NULL;
+
+    if (!sid_sound_machine_warp_engine(light)) {
+        return;     /* no change, or an engine that isn't replaced */
+    }
+    if (!snddata.playdev || !snddata.psid[0]) {
+        return;     /* sound not open: the next open uses the right engine */
+    }
+    sid_close();
+    if (sid_open() < 0 || sid_init() < 0) {
+        log_error(LOG_DEFAULT, "Sound: could not switch the SID engine for warp");
+        return;
+    }
+    log_message(LOG_DEFAULT, "Sound: warp %s, SID engine %s", warp ? "on" : "off",
+                light ? "FastSID" : "as set");
+}
+
 void sound_set_warp_mode(int value)
 {
     warp_mode_enabled = value;
+    sound_warp_engine_switch(value);
 
     if (value) {
         sound_suspend();

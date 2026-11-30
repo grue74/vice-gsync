@@ -115,6 +115,7 @@
 
 #include "vice.h"
 #include <gtk/gtk.h>
+#include <string.h>
 
 #include "debug_gtk3.h"
 #include "resources.h"
@@ -370,6 +371,27 @@ static void add_shader_controls(shader_layout_t *lay, const char *chip)
             "Choosing a type also sets the phosphor afterglow typical of it (white "
             "15 ms, green 40 ms, amber 60 ms).",
             "%sCRTShaderMonitor", monitor_types, chip);
+
+    /* VICE's own CRT emulation under the shader (every chip has some) */
+    {
+        GtkWidget *palemu = vice_gtk3_resource_check_button_new_sprintf("%sCRTShaderPALEmulation",
+                "VICE's CRT emulation underneath", chip);
+        int pal = strcmp(chip, "VICII") == 0 || strcmp(chip, "VIC") == 0 || strcmp(chip, "TED") == 0;
+
+        gtk_widget_set_tooltip_text(palemu, pal
+                ? "VICE's own CRT emulation runs first and the shader works on its "
+                  "picture: PAL/NTSC colour blending (delay line, also the 1084 style "
+                  "U only one), odd line phase and offset, blur and the colour settings "
+                  "of the CRT page. Its scanline shade is left out (the shader draws the "
+                  "scanlines). Untick for the plain palette colours: sharper, without "
+                  "the colour blending."
+                : "VICE's own CRT emulation runs first and the shader works on its "
+                  "picture: blur and the colour settings of the CRT page. Its scanline "
+                  "shade is left out (the shader draws the scanlines). Untick for the "
+                  "plain palette colours.");
+        gtk_grid_attach(GTK_GRID(lay->grid), palemu, 0, lay->row, 2, 1);
+        lay->row++;
+    }
 
     curved = vice_gtk3_resource_check_button_new_sprintf("%sCRTShaderCurved",
                                                          "Curved screen",

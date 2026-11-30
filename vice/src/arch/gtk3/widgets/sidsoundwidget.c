@@ -52,6 +52,8 @@
  * $VICERES SidResid6581OpampGain       all
  * $VICERES SidResid6581ResonanceQ      all
  * $VICERES SidResid6581WaveOffset      all
+ * $VICERES SidResid6581VoiceRange      all
+ * $VICERES SidResid6581SummerSpread    all
  * $VICERES SidResidResonanceStrength   all
  *
  * These are related to USBSID
@@ -210,6 +212,14 @@ static const slider_t fp_sliders_6581[] = {
     { "6581 wave offset", "SidResid6581WaveOffset",          "%.0f",
       RESIDFP_6581_WAVE_OFFSET_MIN, RESIDFP_6581_WAVE_OFFSET_MAX,
       RESIDFP_6581_WAVE_OFFSET_MIN, RESIDFP_6581_WAVE_OFFSET_MAX, 1.0f },
+    { "6581 voice range", "SidResid6581VoiceRange",          "\xc3\x97%1.2f",
+      (double)RESIDFP_6581_VOICE_RANGE_MIN / RESIDFP_6581_VOICE_RANGE_ONE,
+      (double)RESIDFP_6581_VOICE_RANGE_MAX / RESIDFP_6581_VOICE_RANGE_ONE,
+      RESIDFP_6581_VOICE_RANGE_MIN, RESIDFP_6581_VOICE_RANGE_MAX, 0.01f },
+    { "6581 summer spread", "SidResid6581SummerSpread",      "%1.2f",
+      (double)RESIDFP_6581_SUMMER_SPREAD_MIN / RESIDFP_6581_SUMMER_SPREAD_ONE,
+      (double)RESIDFP_6581_SUMMER_SPREAD_MAX / RESIDFP_6581_SUMMER_SPREAD_ONE,
+      RESIDFP_6581_SUMMER_SPREAD_MIN, RESIDFP_6581_SUMMER_SPREAD_MAX, 0.01f },
     { NULL,            NULL,                     NULL,          0,    0, 0,    0, 0 }
 };
 
@@ -354,9 +364,6 @@ static GtkWidget *chip_profile;
 
 /** \brief  ReSIDfp 6581 chip profile label */
 static GtkWidget *chip_profile_label;
-
-/** \brief  ReSIDfp 6581 chip profile last selected */
-static int chip_profile_selected = -1;
 #endif
 
 #ifdef HAVE_USBSID
@@ -1231,189 +1238,6 @@ static GtkWidget *create_sid_address_widgets(void)
 }
 #endif
 
-#ifdef HAVE_RESIDFP
-/** \brief  A reSIDfp 6581 chip profile: a name and its filter values
- *
- * The values are "Resource=value;..." like a saved filter setting; every
- * resource of profile_resources[] the profile doesn't name is set to its
- * default, so a profile always gives the same sound. Only reSIDfp 6581
- * values (and the capacitors) are touched, not the 8580 or reSID ones.
- */
-typedef struct {
-    const char *name;
-    const char *values;
-} chip_profile_t;
-
-/** \brief  Resources a chip profile sets */
-static const char * const profile_resources[] = {
-    "SidResid6581FilterCurve", "SidResid6581FilterRange", "SidResid6581DacRatio",
-    "SidResid6581Snake", "SidResid6581OpampGain", "SidResid6581ResonanceQ",
-    "SidResid6581WaveOffset", "SidResidResonanceStrength",
-    "SidResidCombinedWaveformStrength", "SidResidFilterC1", "SidResidFilterC2",
-    "SidResid6581CurveK0", "SidResid6581CurveK1", "SidResid6581CurveK2",
-    "SidResid6581CurveK3", "SidResid6581CurveK4", "SidResid6581CurveK5",
-    "SidResid6581CurveK6", "SidResid6581CurveK7", "SidResid6581CurveK8",
-    NULL
-};
-
-/** \brief  Chip profiles, fitted to recordings of real chips
- *
- * Fitted with the fork's fit tools (vice/out/fitwork): reSIDfp renders of the
- * tunes compared with the recordings, first 50 s of each, spectrum over time.
- */
-static const chip_profile_t chip_profiles[] = {
-    { "reSIDfp default", "" },
-    /* 6581R3: F1 Simulator, Lightforce (Rob Hubbard), Shades (Chris Huelsbeck);
-     * snake resistor set by ear to x0.50 (the fit gave x1.52) */
-    { "6581R3",
-      "SidResid6581Snake=500;SidResid6581OpampGain=909;SidResid6581CurveK1=100;"
-      "SidResid6581CurveK2=-200;SidResid6581CurveK3=-200" },
-    /* 6581R4: Hard Track, Dune's K Remix, BMX Kidz #4 ("6581R4 (3 tunes, v2)") */
-    { "6581R4",
-      "SidResid6581FilterCurve=57;SidResid6581FilterRange=749;SidResid6581DacRatio=2250;"
-      "SidResid6581Snake=778;SidResid6581OpampGain=868;SidResid6581ResonanceQ=1277;"
-      "SidResid6581WaveOffset=544;SidResid6581CurveK1=100;SidResid6581CurveK2=100;"
-      "SidResid6581CurveK3=-150;SidResid6581CurveK4=-25;SidResid6581CurveK5=-12;"
-      "SidResid6581CurveK6=50;SidResid6581CurveK8=25" },
-    /* 6581R4 fitted to Hard Track alone ("Hard Track R4") */
-    { "6581R4 Hard Track",
-      "SidResid6581FilterCurve=57;SidResid6581FilterRange=749;SidResid6581DacRatio=2250;"
-      "SidResid6581Snake=778;SidResid6581OpampGain=816;SidResid6581ResonanceQ=1277;"
-      "SidResid6581WaveOffset=768" },
-    { NULL, NULL }
-};
-
-/** \brief  Value a profile gives a resource
- *
- * \param[in]   values      profile values ("Res=val;...")
- * \param[in]   resource    resource name
- * \param[out]  value       the value (named, or the resource's default)
- *
- * \return  0 on success, -1 if the resource doesn't exist in this build
- */
-static int chip_profile_value(const char *values, const char *resource, int *value)
-{
-    size_t len = strlen(resource);
-    const char *p = values;
-
-    while (p != NULL && *p != '\0') {
-        if (strncmp(p, resource, len) == 0 && p[len] == '=') {
-            *value = atoi(p + len + 1);
-            return 0;
-        }
-        p = strchr(p, ';');
-        if (p != NULL) {
-            p++;
-        }
-    }
-    if (resources_query_type(resource) != RES_INTEGER) {
-        return -1;
-    }
-    return resources_get_default_value(resource, value);
-}
-
-/** \brief  Set the resources of a chip profile */
-static void chip_profile_apply(const chip_profile_t *profile)
-{
-    int i;
-    int value;
-
-    for (i = 0; profile_resources[i] != NULL; i++) {
-        if (chip_profile_value(profile->values, profile_resources[i], &value) == 0) {
-            resources_set_int(profile_resources[i], value);
-        }
-    }
-}
-
-/** \brief  Whether the resources are still those of a chip profile */
-static gboolean chip_profile_matches(const chip_profile_t *profile)
-{
-    int i;
-    int value;
-    int current;
-
-    for (i = 0; profile_resources[i] != NULL; i++) {
-        if (chip_profile_value(profile->values, profile_resources[i], &value) == 0
-                && resources_get_int(profile_resources[i], &current) == 0
-                && current != value) {
-            return FALSE;
-        }
-    }
-    return TRUE;
-}
-
-/** \brief create "chip profile" values drop down list (create)
- */
-static GtkListStore *chip_profile_combo_model_new(void)
-{
-    GtkListStore *model;
-    int           index;
-
-    model = gtk_list_store_new(2, G_TYPE_INT, G_TYPE_STRING);
-    for (index = 0; chip_profiles[index].name != NULL; index++) {
-        GtkTreeIter        iter;
-        gtk_list_store_append(model, &iter);
-        gtk_list_store_set(model, &iter, 0, index, 1, chip_profiles[index].name, -1);
-    }
-    return model;
-}
-
-/** \brief chip profile drop down list (changed)
- *
- * Sets the profile's filter values and shows them on the page's sliders.
- */
-static void on_chip_profile_changed(GtkComboBox *self, gpointer data)
-{
-    GtkTreeIter iter;
-
-    if (gtk_combo_box_get_active_iter(self, &iter)) {
-        GtkTreeModel *model = gtk_combo_box_get_model(self);
-        int           index = -1;
-
-        gtk_tree_model_get(model, &iter, 0, &index, -1);
-        if (index >= 0) {
-            chip_profile_apply(&chip_profiles[index]);
-            on_preset_loaded();
-            chip_profile_selected = index; /* remember selected profile */
-        }
-    }
-}
-
-/** \brief create "chip profile" values drop down list
- */
-static GtkWidget *chip_profile_combo_new(void)
-{
-    GtkWidget       *combo;
-    GtkListStore    *model;
-    GtkCellRenderer *renderer;
-
-    combo    = gtk_combo_box_new();
-    model    = chip_profile_combo_model_new();
-    renderer = gtk_cell_renderer_text_new();
-
-    gtk_combo_box_set_model(GTK_COMBO_BOX(combo), GTK_TREE_MODEL(model));
-    gtk_cell_layout_pack_start(GTK_CELL_LAYOUT(combo), renderer, TRUE);
-    gtk_cell_layout_set_attributes(GTK_CELL_LAYOUT(combo), renderer, "text", 1, NULL);
-    gtk_widget_set_tooltip_text(combo,
-            "Filter settings fitted to recordings of real 6581 chips. Sets every "
-            "reSIDfp 6581 filter value (not the 8580 or reSID ones); change any of "
-            "them afterwards, or save your own under \"My filter settings\".");
-
-    /* show the last selected profile if the sliders were not changed since */
-    if (chip_profile_selected >= 0
-            && chip_profile_matches(&chip_profiles[chip_profile_selected])) {
-        gtk_combo_box_set_active(GTK_COMBO_BOX(combo), chip_profile_selected);
-    }
-    g_signal_connect(G_OBJECT(combo),
-                     "changed",
-                     G_CALLBACK(on_chip_profile_changed),
-                     NULL);
-    return combo;
-}
-
-#endif
-
-
 /** \brief  Create widget to control SID settings
  *
  * \return  GtkGrid
@@ -1535,7 +1359,7 @@ GtkWidget *sid_sound_widget_create(void)
 
     chip_profile_label = label_helper("ReSIDfp 6581 profile");
     gtk_grid_attach(GTK_GRID(grid), chip_profile_label, 0, row + 1, 1, 1);
-    chip_profile = chip_profile_combo_new();
+    chip_profile = sid_chip_profile_combo_create(on_preset_loaded);
     gtk_widget_set_margin_top(chip_profile, 16);
     gtk_widget_set_margin_bottom(chip_profile, 16);
     gtk_grid_attach(GTK_GRID(grid), chip_profile, 1, row + 1 , 1, 1);

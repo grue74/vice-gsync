@@ -1,0 +1,79 @@
+# vice-gsync: line endings for every clone, whatever core.autocrlf says.
+# VICE's autotools build needs LF: Git for Windows checks files out with CRLF
+# by default, and then e.g. the infocontrib.h generator fails on vice.texi.
+* text=auto eol=lf
+
+# Windows command files need CRLF
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Files upstream keeps with CRLF: left exactly as they are.
+vice/data/C128/gtk3_pos_se.vkm -text
+vice/data/C128/gtk3_sym_se.vkm -text
+vice/data/C128/palette_6569R1_v1r.vpl -text
+vice/data/C128/palette_6569R5_v1r.vpl -text
+vice/data/C128/palette_8565R2_v1r.vpl -text
+vice/data/C128/palette_C64_amber.vpl -text
+vice/data/C128/palette_C64_cyan.vpl -text
+vice/data/C128/palette_C64_green.vpl -text
+vice/data/C128/sdl_sym.vkm -text
+vice/data/C128/sdl_sym_de.vkm -text
+vice/data/C128/sdl_sym_fr.vkm -text
+vice/data/C64/gtk3_sym_se.vkm -text
+vice/data/C64/palette_6569R1_v1r.vpl -text
+vice/data/C64/palette_6569R5_v1r.vpl -text
+vice/data/C64/palette_8565R2_v1r.vpl -text
+vice/data/C64/palette_C64_amber.vpl -text
+vice/data/C64/palette_C64_cyan.vpl -text
+vice/data/C64/palette_C64_green.vpl -text
+vice/data/C64/sdl_pos_ch.vkm -text
+vice/data/C64/sdl_pos_de.vkm -text
+vice/data/C64/sdl_sym_de.vkm -text
+vice/data/C64/sdl_sym_it.vkm -text
+vice/data/C64DTV/gtk3_sym_se.vkm -text
+vice/data/C64DTV/sdl_pos_ch.vkm -text
+vice/data/C64DTV/sdl_pos_de.vkm -text
+vice/data/C64DTV/sdl_sym_de.vkm -text
+vice/data/C64DTV/sdl_sym_it.vkm -text
+vice/data/CBM-II/palette_6569R1_v1r.vpl -text
+vice/data/CBM-II/palette_6569R5_v1r.vpl -text
+vice/data/CBM-II/palette_8565R2_v1r.vpl -text
+vice/data/CBM-II/palette_C64_amber.vpl -text
+vice/data/CBM-II/palette_C64_cyan.vpl -text
+vice/data/CBM-II/palette_C64_green.vpl -text
+vice/data/PET/gtk3_grus_pos.vkm -text
+vice/data/SCPU64/gtk3_sym_se.vkm -text
+vice/data/SCPU64/palette_6569R1_v1r.vpl -text
+vice/data/SCPU64/palette_6569R5_v1r.vpl -text
+vice/data/SCPU64/palette_8565R2_v1r.vpl -text
+vice/data/SCPU64/palette_C64_amber.vpl -text
+vice/data/SCPU64/palette_C64_cyan.vpl -text
+vice/data/SCPU64/palette_C64_green.vpl -text
+vice/data/SCPU64/sdl_pos_ch.vkm -text
+vice/data/SCPU64/sdl_sym_de.vkm -text
+vice/data/SCPU64/sdl_sym_it.vkm -text
+vice/data/VIC20/PALette.vpl -text
+vice/data/VIC20/sdl_pos_de.vkm -text
+vice/data/VIC20/sdl_sym_de.vkm -text
+vice/data/common/PetMe-FreeLicense.txt -text
+vice/data/joymaps/gtk3_joymap_ds3_scp_tools.vjm -text
+vice/data/joymaps/gtk3_joymap_ds3_windows_DsHidMini.vjm -text
+vice/data/joymaps/gtk3_joymap_ds3_windows_Sony.vjm -text
+vice/data/joymaps/gtk3_joymap_ds4_windows.vjm -text
+vice/data/joymaps/gtk3_joymap_logitech_x3dpro_windows.vjm -text
+vice/data/joymaps/gtk3_joymap_switch_pro_windows.vjm -text
+vice/data/joymaps/gtk3_joymap_thec64_windows.vjm -text
+vice/data/joymaps/gtk3_joymap_xbox_one_windows.vjm -text
+vice/data/joymaps/sdl_joymap_ds3_windows_DsHidMini.vjm -text
+vice/data/joymaps/sdl_joymap_ds3_windows_Sony.vjm -text
+vice/data/joymaps/sdl_joymap_ds4_windows.vjm -text
+vice/data/joymaps/sdl_joymap_logitech_x3dpro_windows.vjm -text
+vice/data/joymaps/sdl_joymap_switch_pro_windows.vjm -text
+vice/data/joymaps/sdl_joymap_thec64_windows.vjm -text
+vice/data/joymaps/sdl_joymap_xbox_one_windows.vjm -text
+vice/doc/building/Linux-GTK3-Howto.txt -text
+vice/doc/building/NetBSD-howto.txt -text
+vice/doc/html/fonts/OFL.txt -text
+vice/src/arch/shared/README-bindist.txt -text
+vice/src/arch/shared/archdep.dox -text
+vice/src/c64/cart/uc1.c -text
