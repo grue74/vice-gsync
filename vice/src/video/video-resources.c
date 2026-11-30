@@ -676,6 +676,24 @@ static int set_crt_shader_monitor(int val, void *canvas)
     return 0;
 }
 
+static int set_frame_pacing(int val, void *canvas)
+{
+    if (val < 0 || val > 1) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->frame_pacing = val;
+    return 0;
+}
+
+static int set_frame_doubling(int val, void *canvas)
+{
+    if (val < 0 || val > 2) {
+        return -1;
+    }
+    ((video_canvas_t *)canvas)->videoconfig->frame_doubling = val;
+    return 0;
+}
+
 /* GPU CRT shader: phosphor afterglow fade time constant (ms, 0 = off) */
 static int set_crt_shader_afterglow(int val, void *canvas)
 {
@@ -713,6 +731,8 @@ static const char * const vname_chip_gloptions_int[] = {
     "CRTShaderConvergence",
     "CRTShaderMonitor",
     "CRTShaderPALEmulation",
+    "FramePacing",
+    "FrameDoubling",
     NULL };
 
 /** \brief  Resource registration template for "${CHIP}AspectMode"
@@ -745,6 +765,8 @@ static resource_int_t resources_chip_gloptions_int[] =
     { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_convergence, NULL },
     { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_monitor, NULL },
     { NULL, 1                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_pal_emulation, NULL },
+    { NULL, 1                     , RES_EVENT_NO, NULL, NULL, set_frame_pacing, NULL },
+    { NULL, 1                     , RES_EVENT_NO, NULL, NULL, set_frame_doubling, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -1383,6 +1405,8 @@ int video_resources_chip_init(const char *chipname,
         resources_chip_gloptions_int[23].value_ptr = &((*canvas)->videoconfig->crt_shader_convergence);
         resources_chip_gloptions_int[24].value_ptr = &((*canvas)->videoconfig->crt_shader_monitor);
         resources_chip_gloptions_int[25].value_ptr = &((*canvas)->videoconfig->crt_shader_pal_emulation);
+        resources_chip_gloptions_int[26].value_ptr = &((*canvas)->videoconfig->frame_pacing);
+        resources_chip_gloptions_int[27].value_ptr = &((*canvas)->videoconfig->frame_doubling);
 
         res = resources_register_int(resources_chip_gloptions_int);
         i = 0;

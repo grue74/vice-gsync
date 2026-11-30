@@ -187,10 +187,11 @@ void opengl_pacing_wait_until(double target_ms)
 
 
 /** \brief Should each frame be presented twice (see PACING_DOUBLE_MIN_RATIO) */
-bool opengl_pacing_should_double(opengl_pacing_t *pacing)
+bool opengl_pacing_should_double(opengl_pacing_t *pacing, int mode)
 {
     int hz = pacing->display_hz;
-    bool twice = hz > 1 && hz * pacing->period_ms >= 1000.0 * PACING_DOUBLE_MIN_RATIO;
+    bool twice = mode == 2 || (mode == 1 && hz > 1
+                              && hz * pacing->period_ms >= 1000.0 * PACING_DOUBLE_MIN_RATIO);
 
     if (hz != pacing->logged_display_hz) {
         pacing->logged_display_hz = hz;

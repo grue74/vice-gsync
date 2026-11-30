@@ -64,15 +64,23 @@ render_thread_t render_thread_create(render_thread_callback_t callback, void *th
 
     render_log = log_open("Render thread");
 
-    if (thread_count == RENDER_THREAD_MAX) {
+    for (thread = threads; thread < threads + thread_count; thread++) {
+        if (thread->is_shut_down) {
+            break;
+        }
+    }
+    if (thread == threads + RENDER_THREAD_MAX) {
         log_error(render_log, "Reach maximum render thread count (%d), cannot create another", RENDER_THREAD_MAX);
         UNLOCK();
         archdep_vice_exit(-1);
     }
 
-    thread = threads + thread_count;
+    int index = (int)(thread - threads);
+    if (index == thread_count) {
+        thread_count++;
+    }
     memset(thread, 0, sizeof(struct render_thread_s));
-    thread->index = thread_count++;
+    thread->index = index;
 
     thread->executor = g_thread_pool_new(callback, thread_context, 1, TRUE, NULL);
 

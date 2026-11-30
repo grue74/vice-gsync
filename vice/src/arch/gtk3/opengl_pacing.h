@@ -91,7 +91,7 @@ double opengl_pacing_schedule(opengl_pacing_t *pacing, double completed_ms, unsi
                              double now_ms, double nominal_ms, unsigned int capacity);
 void   opengl_pacing_ready(opengl_pacing_t *pacing, double planned_ms,
                           double completed_ms, double draw_ms);
-bool   opengl_pacing_should_double(opengl_pacing_t *pacing);
+bool   opengl_pacing_should_double(opengl_pacing_t *pacing, int mode);
 void   opengl_pacing_wait_until(double target_ms);
 void   opengl_pacing_thread_init(void);
 

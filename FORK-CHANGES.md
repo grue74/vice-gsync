@@ -84,9 +84,10 @@ pipeline loaded from the installed `Metal/nearest.metal` resource. Aspect,
 mirroring, clockwise rotation and backing-pixel layout are per canvas. Metal
 scaling is nearest-neighbor; GL's bicubic and interlaced scaler paths are not
 Metal shader modes. The GPU CRT shader (section 13) exists only in the GL
-renderer, so a canvas whose `<CHIP>Filter` is the GPU CRT shader at startup
-uses OpenGL, paced and doubled like the fallback below; selecting it later
-takes effect at the next start.
+renderer, so selecting the GPU CRT shader uses OpenGL, paced and doubled like
+the reference below. Selecting it while running replaces Metal with OpenGL
+without restarting emulation. OpenGL remains selected for that session, so
+subsequent shader on/off changes require no backend replacement.
 
 Metal initialization checks the device, command queue, bundled shader and
 pipelines. Any initialization failure selects the existing OpenGL backend and
@@ -99,7 +100,14 @@ The four-buffer FIFO assigns monotonically increasing frame IDs. Metal uses
 the same `opengl_pacing.c` scheduler as GL, with explicit clock, nominal period
 and queue capacity; GPU readiness returns to the worker with that submission's
 planned, completion and draw times. Timed whole-frame presents use Mach host
-seconds; no progressive frames are blended. Metal does not double frames.
+seconds; no progressive frames are blended. Both Metal and OpenGL support
+live frame pacing and doubling controls in Settings > Host > Display:
+`<CHIP>FramePacing` (0 = arrival, 1 = paced, default 1) and
+`<CHIP>FrameDoubling` (0 = off, 1 = automatic, 2 = forced, default 1).
+Command-line options: `-/+VICIIframepacing`, `-VICIIframedoubling 0|1|2`.
+Pacing and doubling require VSync and are bypassed during warp. Automatic
+doubling requires a display at least 2.2 times the emulated frame rate;
+forced doubling requests repeats even when the display rate is unknown.
 
 `VICE_PRESENT_STATS=<file>` writes Metal CSVs to `<file>.canvas<N>.csv`, with
 frame/present IDs, GPU completion, actual `presentedTime` and explicit

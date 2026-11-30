@@ -1605,12 +1605,13 @@ static void render(void *job_data, void *pool_data)
      * device, happens to deliver it. Redraws without a new frame (paused,
      * monitor, resizing) are shown at once and don't touch the pacing.
      */
-    if (backbuffer && canvas->videoconfig->vsync && !vsync_get_warp_mode()) {
+    if (backbuffer && canvas->videoconfig->vsync && canvas->videoconfig->frame_pacing
+        && !vsync_get_warp_mode()) {
         double refresh = vsync_get_refresh_frequency();
         present_at_ms = opengl_pacing_schedule(&context->pacing, completed_ms, queued,
             opengl_pacing_now_ms(), refresh > 1.0 ? 1000.0 / refresh : 20.0,
             RENDER_QUEUE_MAX_BACKBUFFERS);
-        if (opengl_pacing_should_double(&context->pacing)) {
+        if (opengl_pacing_should_double(&context->pacing, canvas->videoconfig->frame_doubling)) {
             repeat_at_ms = present_at_ms + context->pacing.period_ms * 0.5;
         }
     } else if (backbuffer) {
