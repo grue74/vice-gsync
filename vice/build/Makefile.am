@@ -3,4 +3,6 @@ SUBDIRS = \
 	macOS
 
 EXTRA_DIST = \
-	linux/build.sh
+	linux/build.sh \
+	windows/build.cmd \
+	windows/build.sh

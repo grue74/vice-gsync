@@ -15,6 +15,26 @@ Details, reasons and settings for each change are in
 [FORK-CHANGES.md](FORK-CHANGES.md). Windows builds are on the
 [releases page](https://github.com/grue74/vice-gsync/releases).
 
+### Build on Windows (GTK3)
+
+Install [MSYS2](https://www.msys2.org) (into `C:\msys64`, or set `MSYS2_ROOT`
+to its folder) and [Git](https://git-scm.com), then in a Command Prompt or
+PowerShell:
+
+```bat
+git clone https://github.com/grue74/vice-gsync.git
+cd vice-gsync
+vice\build\windows\build.cmd --deps   & rem first time: installs the MSYS2 packages
+vice\build\windows\build.cmd          & rem later, e.g. after git pull
+```
+
+It runs `autogen.sh` when needed, configures with the options of the releases
+in `vice\out\windows` and makes a ready-to-run folder with all DLLs:
+`vice\out\windows\GTK3VICE-3.10-local-win64\bin\x64sc.exe`. The folder is
+made again on every build, so copy it elsewhere to keep one. `--no-dist`
+only builds, `--clean` starts from an empty build folder, `--name NAME`
+changes the folder name; extra configure options go after `--`.
+
 ### Build on Linux (GTK3)
 
 One script does it all, after cloning and again after every `git pull`:

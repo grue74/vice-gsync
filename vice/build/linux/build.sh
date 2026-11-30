@@ -87,9 +87,13 @@ fi
 
 step "Checking the tools"
 missing=""
-for t in autoconf automake make gcc g++ pkg-config xa flex; do
+for t in autoconf automake make gcc g++ pkg-config flex; do
     command -v "$t" >/dev/null 2>&1 || missing="$missing $t"
 done
+# the 6502 assembler is called xa or xa65 (configure takes either)
+if ! command -v xa >/dev/null 2>&1 && ! command -v xa65 >/dev/null 2>&1; then
+    missing="$missing xa65"
+fi
 if ! command -v byacc >/dev/null 2>&1 && ! command -v yacc >/dev/null 2>&1 \
    && ! command -v bison >/dev/null 2>&1; then
     missing="$missing byacc"
