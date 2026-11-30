@@ -741,10 +741,11 @@ static int sid_warp_light = 0;
  */
 int sid_sound_machine_warp_engine(int light)
 {
-    int engine = -1;
     int replaced;
 
 #ifdef HAVE_FASTSID
+    int engine = -1;
+
     resources_get_int("SidEngine", &engine);
     replaced = (engine == SID_ENGINE_RESID || engine == SID_ENGINE_RESIDFP);
 #else
