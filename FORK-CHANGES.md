@@ -1223,6 +1223,22 @@ program (`vice/out/fitwork/avsync/flashbeep.asm`, `analyze.py`): 2000 frames
 picture, drift 0.3 ms/min. A plain recording gives the same (-1.7 ms), so
 the old path is unchanged. DirectX builds, not seen yet.
 
+## 19b. Sound: silent at once on exit
+
+Files: `src/sound.c`, `src/sound.h`, `src/arch/gtk3/gtk3main.c`
+
+**Why:** closing VICE or VSID left the sound device repeating its last
+buffer (a stutter loop) for as long as the shutdown took: the device is only
+closed at the end of `machine_shutdown()`, after the windows are torn down
+and the settings are saved, and a looping device (DirectSound) keeps playing
+its buffer until then.
+
+**What:** `main_exit()` first holds the emulation at a safe point (mainlock)
+and calls `sound_exit_silence()`: the device is suspended (silence written
+and stopped, as for pause), and from then on `sound_flush()` writes nothing
+and `sound_resume()` does nothing, so the emulation can't start it again
+before `sound_close()`. The host clock paces the emulation meanwhile.
+
 ## 20. Sound: FastSID in warp mode (warp about 75 % faster)
 
 Files: `src/sound.c`, `src/sound.h`, `src/sid/sid.c`,

@@ -1664,10 +1664,20 @@ static int record_write(int16_t *buffer, int nsamples)
     return result;
 }
 
+/* Set when the emulator exits: no more writes, no resume (sound_exit_silence) */
+static volatile int sound_exiting = 0;
+
 /* flush all generated samples from buffer to sounddevice. */
 bool sound_flush(void)
 {
     int c, i, nr, space;
+
+    if (sound_exiting) {
+        /* exiting: the device stays silent until sound_close(); the host
+           clock paces the emulation meanwhile */
+        snddata.bufptr = 0;
+        return true;
+    }
 
     /*
      * It's possible when changing settings via UI to end up
@@ -1905,9 +1915,22 @@ void sound_suspend(void)
     snddata.issuspended = 1;
 }
 
+/* Exit: silence the sound device at once. The device is only closed at the
+   end of machine_shutdown(), after the windows are gone and the settings are
+   saved; a looping device (DirectSound) repeats its last buffer until then.
+   Call with the emulation stopped (mainlock held by the UI thread). */
+void sound_exit_silence(void)
+{
+    sound_suspend();
+    sound_exiting = 1;
+}
+
 /* resume sid */
 void sound_resume(void)
 {
+    if (sound_exiting) {
+        return;
+    }
 #ifdef HAVE_HARDSIDUSB
     hardsidusb_resume();
 #endif

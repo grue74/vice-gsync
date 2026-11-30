@@ -255,6 +255,7 @@ void sound_reset(void);
 bool sound_flush(void);
 void sound_suspend(void);
 void sound_resume(void);
+void sound_exit_silence(void);
 int sound_open(void);
 void sound_close(void);
 bool sound_not_sensible_speed_to_play(void);
