@@ -359,7 +359,7 @@ static cmdline_option_t cmdline_options_chip_gloptions[] =
       "<type>", "GPU CRT shader (filter 3): monitor type (0: colour, 1: black & white, 2: green, 3: amber)" },
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
       NULL, NULL, NULL, (resource_value_t)1,
-      NULL, "GPU CRT shader (filter 3): VICE's PAL/NTSC emulation under the shader (colour blending, delay line, odd lines)" },
+      NULL, "GPU CRT shader (filter 3): VICE's CRT emulation under the shader (PAL/NTSC colour blending, blur, colour settings)" },
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
       NULL, NULL, NULL, (resource_value_t)0,
       NULL, "GPU CRT shader (filter 3): the plain palette colours under the shader" },

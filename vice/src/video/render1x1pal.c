@@ -86,6 +86,9 @@ render_generic_1x1_pal(video_render_color_tables_t *color_tab, const uint8_t *sr
     uint8_t *tmptrg;
     unsigned int x, y;
     int32_t *line, l1, l2, u1, u2, v1, v2, unew, vnew;
+    /* delay line type 1 ("U only", 1084 style): V is not mixed with the
+       previous line, as in render2x2palu.c */
+    const int v_delay = config->video_resources.delaylinetype != 1;
     uint8_t cl0, cl1, cl2, cl3;
     int off, off_flip;
 
@@ -155,7 +158,7 @@ render_generic_1x1_pal(video_render_color_tables_t *color_tab, const uint8_t *sr
             unew = cbtable[cl0] + cbtable[cl1] + cbtable[cl2] + cbtable[cl3];
             vnew = crtable[cl0] + crtable[cl1] + crtable[cl2] + crtable[cl3];
             u1 = (unew + line[0]) * off_flip;
-            v1 = (vnew + line[1]) * off_flip;
+            v1 = (vnew + (v_delay ? line[1] : vnew)) * off_flip;
             line[0] = unew;
             line[1] = vnew;
             line += 2;
@@ -169,7 +172,7 @@ render_generic_1x1_pal(video_render_color_tables_t *color_tab, const uint8_t *sr
             unew = cbtable[cl0] + cbtable[cl1] + cbtable[cl2] + cbtable[cl3];
             vnew = crtable[cl0] + crtable[cl1] + crtable[cl2] + crtable[cl3];
             u2 = (unew + line[0]) * off_flip;
-            v2 = (vnew + line[1]) * off_flip;
+            v2 = (vnew + (v_delay ? line[1] : vnew)) * off_flip;
             line[0] = unew;
             line[1] = vnew;
             line += 2;

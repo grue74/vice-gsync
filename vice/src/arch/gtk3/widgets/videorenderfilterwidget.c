@@ -372,17 +372,23 @@ static void add_shader_controls(shader_layout_t *lay, const char *chip)
             "15 ms, green 40 ms, amber 60 ms).",
             "%sCRTShaderMonitor", monitor_types, chip);
 
-    /* VICE's PAL/NTSC emulation under the shader: only the chips that have it */
-    if (strcmp(chip, "VICII") == 0 || strcmp(chip, "VIC") == 0 || strcmp(chip, "TED") == 0) {
+    /* VICE's own CRT emulation under the shader (every chip has some) */
+    {
         GtkWidget *palemu = vice_gtk3_resource_check_button_new_sprintf("%sCRTShaderPALEmulation",
-                "VICE's PAL/NTSC emulation underneath", chip);
+                "VICE's CRT emulation underneath", chip);
+        int pal = strcmp(chip, "VICII") == 0 || strcmp(chip, "VIC") == 0 || strcmp(chip, "TED") == 0;
 
-        gtk_widget_set_tooltip_text(palemu,
-                "VICE's own CRT emulation runs first and the shader works on its "
-                "picture: PAL colour blending (delay line), odd line phase and offset, "
-                "blur and the colour settings of the CRT page. Its scanline shade is "
-                "left out (the shader draws the scanlines). Untick for the plain "
-                "palette colours: sharper, without the PAL colour blending.");
+        gtk_widget_set_tooltip_text(palemu, pal
+                ? "VICE's own CRT emulation runs first and the shader works on its "
+                  "picture: PAL/NTSC colour blending (delay line, also the 1084 style "
+                  "U only one), odd line phase and offset, blur and the colour settings "
+                  "of the CRT page. Its scanline shade is left out (the shader draws the "
+                  "scanlines). Untick for the plain palette colours: sharper, without "
+                  "the colour blending."
+                : "VICE's own CRT emulation runs first and the shader works on its "
+                  "picture: blur and the colour settings of the CRT page. Its scanline "
+                  "shade is left out (the shader draws the scanlines). Untick for the "
+                  "plain palette colours.");
         gtk_grid_attach(GTK_GRID(lay->grid), palemu, 0, lay->row, 2, 1);
         lay->row++;
     }

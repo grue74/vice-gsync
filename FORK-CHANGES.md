@@ -709,14 +709,32 @@ always rendered with VICE's PAL/NTSC renderer (at 1x1): PAL colour blending
 (delay line), odd line phase/offset, blur and the colour settings of the CRT
 page apply, the shader works on that picture. Left out by design: VICE's
 scanline shade (the shader draws the scanlines; doubled they would darken
-twice) and the 2x size (the shader needs one row per raster line). The 1084
-style "U only" delay line exists only in the 2x renderer, so it has no effect
-under the shader. New: "VICE's PAL/NTSC emulation underneath" in the shader
-panel (VIC-II, VIC, TED), resource `<CHIP>CRTShaderPALEmulation`
-(`-/+<chip>crtshaderpalemulation`), default on (as before); off gives the plain
-palette colours, sharper, without the PAL blending. Tested in WSL (shader
-screenshots of colour bars: off changes 71644 pixels, back on gives the same
-picture again; `vice/out/fitwork/montest/palemutest.py`).
+twice) and the 2x size (the shader needs one row per raster line). New: "VICE's
+CRT emulation underneath" in the shader panel, resource
+`<CHIP>CRTShaderPALEmulation` (`-/+<chip>crtshaderpalemulation`), default on
+(as before); off gives the plain palette colours, sharper, without the colour
+blending. Tested in WSL (shader screenshots of colour bars: off changes 71644
+pixels, back on gives the same picture again;
+`vice/out/fitwork/montest/palemutest.py`).
+
+Two gaps closed the same day:
+- The 1084 style "U only" delay line (`PALDelaylineType` 1) only existed in
+  VICE's 2x PAL renderer (`render2x2palu.c`), so under the shader it did
+  nothing. The 1x1 PAL renderer now does the same (V not mixed with the
+  previous line).
+- VDC (C128 80 columns) and CRTC (PET, CBM-II) got no CRT processing at all
+  under the shader; their RGBI / mono renderers now use VICE's CRT emulation
+  there too (blur, colour settings), under the same switch, which is shown for
+  every chip now.
+Tested in WSL (`vice/out/fitwork/montest/crtgapstest.py`): "U only" changes
+the picture only at the edges of horizontal colour bands (217 of 1080 rows),
+"normal" again gives the same picture; xpet: the switch off changes the
+picture (10051 pixels with blur 500), on again the same.
+
+Kept on purpose: VICE's own "CRT emulation" filter (1). Its PAL/NTSC code is
+what runs under the shader, the SDL builds use its 2x renderers, and it is
+the fallback without Direct3D 11 / OpenGL 3.2; removing it would also make
+every upstream merge conflict.
 
 ## 14. GTK3 on Windows: keep the GUI fonts cached
 
