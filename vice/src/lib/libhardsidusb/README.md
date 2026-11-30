@@ -108,8 +108,10 @@ What to expect:
   samples, the emulation stops, and so does the unit.
 - VICE's own audio and the unit's are not in step: the unit plays the
   latency behind the emulation.
-- $1B and $1C (OSC3, ENV3) can't be read back over USB: reads give VICE's
-  pseudo-random value, as with the other hardware engines.
+- $1B and $1C (OSC3, ENV3) can't be read back over USB in time. VICE answers
+  them from a silent FastSID that gets the same writes (noise from voice 3
+  and its envelope behave like a SID's); the other hardware engines still give
+  VICE's pseudo-random value.
 - A machine with more SIDs than the unit has sockets plays the extra SIDs on
   no socket (logged).
 - The unit keeps its registers while it has power. After VICE crashes or is

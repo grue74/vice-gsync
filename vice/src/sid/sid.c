@@ -133,6 +133,115 @@ struct sound_s {
 
 /* ------------------------------------------------------------------------- */
 
+/* ------------------------------------------------------------------------- */
+/* HardSID USB: a silent FastSID next to the unit, for reads of $1B/$1C.
+
+   The unit can't be read back in time over USB (the writes reach it a
+   latency later), so OSC3 (voice 3 oscillator, the usual random number
+   source) and ENV3 (voice 3 envelope) come from a FastSID that gets the same
+   register writes. Its samples are computed in step with the sound system
+   (which runs a silent placeholder engine for the hardware) and thrown away;
+   that keeps its oscillators and envelopes at the emulated time, and its
+   reads interpolate within a sample as they do when FastSID is the engine. */
+
+#if defined(HAVE_HARDSIDUSB) && defined(HAVE_FASTSID)
+#include "fastsid.h"
+
+static sound_t *shadow_sid[SOUND_SIDS_MAX];
+static int shadow_open = 0;             /* the shadow chips exist */
+static int shadow_ready = 0;            /* ... and are initialised */
+static int16_t *shadow_buf = NULL;      /* samples nobody hears */
+static int shadow_buf_len = 0;
+
+static void shadow_close_all(void)
+{
+    int c;
+
+    for (c = 0; c < SOUND_SIDS_MAX; c++) {
+        if (shadow_sid[c]) {
+            fastsid_hooks.close(shadow_sid[c]);
+            shadow_sid[c] = NULL;
+        }
+    }
+    shadow_open = 0;
+    shadow_ready = 0;
+}
+
+static void shadow_open_chip(int chipno)
+{
+    if (chipno == 0) {
+        shadow_close_all();     /* a new set of chips */
+    }
+    if (chipno >= 0 && chipno < SOUND_SIDS_MAX) {
+        shadow_sid[chipno] = fastsid_hooks.open(siddata[chipno], chipno);
+        shadow_open = 1;
+    }
+}
+
+static void shadow_init_all(int speed, int cycles_per_sec)
+{
+    int c;
+
+    if (!shadow_open || shadow_ready) {
+        return;
+    }
+    for (c = 0; c < SOUND_SIDS_MAX; c++) {
+        if (shadow_sid[c] && !fastsid_hooks.init(shadow_sid[c], speed, cycles_per_sec, 1000)) {
+            fastsid_hooks.close(shadow_sid[c]);
+            shadow_sid[c] = NULL;
+        }
+    }
+    shadow_ready = 1;
+}
+
+static void shadow_calculate(int nr, const CLOCK *delta_t)
+{
+    int c;
+    CLOCK dt;
+
+    if (!shadow_ready || nr <= 0) {
+        return;
+    }
+    if (shadow_buf_len < nr) {
+        lib_free(shadow_buf);
+        shadow_buf = lib_malloc((size_t)nr * sizeof(int16_t));
+        shadow_buf_len = nr;
+    }
+    for (c = 0; c < SOUND_SIDS_MAX; c++) {
+        if (shadow_sid[c]) {
+            dt = *delta_t;
+            fastsid_hooks.calculate_samples(shadow_sid[c], shadow_buf, nr, 1, &dt);
+        }
+    }
+}
+
+/* store / read from sid_store_chip() / sid_read_chip() */
+static inline void shadow_store(int chipno, uint16_t addr, uint8_t val)
+{
+    if (shadow_ready && chipno >= 0 && chipno < SOUND_SIDS_MAX && shadow_sid[chipno]) {
+        fastsid_hooks.store(shadow_sid[chipno], addr, val);
+    }
+}
+
+static inline int shadow_read(int chipno, uint16_t addr)
+{
+    if (shadow_ready && chipno >= 0 && chipno < SOUND_SIDS_MAX && shadow_sid[chipno]
+        && (addr == 0x1b || addr == 0x1c)) {
+        return fastsid_hooks.read(shadow_sid[chipno], addr);
+    }
+    return -1;
+}
+#else
+static inline void shadow_store(int chipno, uint16_t addr, uint8_t val)
+{
+}
+
+static inline int shadow_read(int chipno, uint16_t addr)
+{
+    return -1;
+}
+#endif
+
 uint8_t *sid_get_siddata(unsigned int channel)
 {
     return siddata[channel];
@@ -284,6 +393,11 @@ static uint8_t sid_read_chip(uint16_t addr, int chipno)
     }
 #endif
 
+    /* HardSID USB: OSC3 / ENV3 from the silent FastSID */
+    if (val < 0) {
+        val = shadow_read(chipno, addr);
+    }
+
     /* Fallback when sound is switched off. */
     if (val < 0) {
         if (addr == 0x19 || addr == 0x1a) {
@@ -326,6 +440,7 @@ static void sid_store_chip(uint16_t addr, uint8_t byte, int chipno)
     }
 
     sid_store_func(addr, byte, chipno);
+    shadow_store(chipno, addr, byte);
 }
 
 static int sid_dump_chip(int chipno)
@@ -688,6 +803,11 @@ sound_t *sid_sound_machine_open(int chipno)
     if (!sid_sound_machine_set_engine_hooks()) {
         return NULL;
     }
+#if defined(HAVE_HARDSIDUSB) && defined(HAVE_FASTSID)
+    if (sid_engine_type == SID_ENGINE_HARDSIDUSB) {
+        shadow_open_chip(chipno);
+    }
+#endif
     return sid_engine.open(siddata[chipno], chipno);
 }
 
@@ -758,6 +878,9 @@ int sid_sound_machine_init(sound_t *psid, int speed, int cycles_per_sec)
         /* the SID count, the models or the clock may have changed */
         hardsidusb_set_machine_parameter(cycles_per_sec);
         hardsidusb_sound_changed();
+#ifdef HAVE_FASTSID
+        shadow_init_all(speed, cycles_per_sec);
+#endif
     }
 #endif
     return sid_engine.init(psid, speed, cycles_per_sec, 1000);
@@ -766,6 +889,9 @@ int sid_sound_machine_init(sound_t *psid, int speed, int cycles_per_sec)
 void sid_sound_machine_close(sound_t *psid)
 {
     sid_engine.close(psid);
+#if defined(HAVE_HARDSIDUSB) && defined(HAVE_FASTSID)
+    shadow_close_all();
+#endif
 #ifndef SOUND_SYSTEM_FLOAT
     /* free the temp. buffers */
     if (buf1) {
@@ -841,6 +967,16 @@ void sid_sound_machine_store(sound_t *psid, uint16_t addr, uint8_t byte)
 void sid_sound_machine_reset(sound_t *psid, CLOCK cpu_clk)
 {
     sid_engine.reset(psid, cpu_clk);
+#if defined(HAVE_HARDSIDUSB) && defined(HAVE_FASTSID)
+    {
+        int c;
+        for (c = 0; c < SOUND_SIDS_MAX; c++) {
+            if (shadow_ready && shadow_sid[c]) {
+                fastsid_hooks.reset(shadow_sid[c], cpu_clk);
+            }
+        }
+    }
+#endif
 #ifdef HAVE_USBSID
     if (sid_engine_type == SID_ENGINE_USBSID) {
         usbsid_reset(true); /* This is called when the STOP button is pressed */
@@ -855,7 +991,18 @@ int sid_sound_machine_calculate_samples(sound_t **psid, float *pbuf, int nr, int
     return sid_engine.calculate_samples(psid[scc], pbuf, nr, delta_t);
 }
 #else
+static int sid_sound_machine_calculate_samples_engine(sound_t **psid, int16_t *pbuf, int nr, int soc, int scc, CLOCK *delta_t);
+
 int sid_sound_machine_calculate_samples(sound_t **psid, int16_t *pbuf, int nr, int soc, int scc, CLOCK *delta_t)
+{
+#if defined(HAVE_HARDSIDUSB) && defined(HAVE_FASTSID)
+    /* the silent FastSID of HardSID USB keeps up with the sound system */
+    shadow_calculate(nr, delta_t);
+#endif
+    return sid_sound_machine_calculate_samples_engine(psid, pbuf, nr, soc, scc, delta_t);
+}
+
+static int sid_sound_machine_calculate_samples_engine(sound_t **psid, int16_t *pbuf, int nr, int soc, int scc, CLOCK *delta_t)
 {
     int i;
     int16_t *tmp_buf1;

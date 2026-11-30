@@ -986,6 +986,18 @@ bind **WinUSB** to "HardSID 4U" (USB ID 6581:8580) with Zadig, replug, then
 choose the "HardSID USB" engine. Programs that use `hardsid.dll` won't see
 the unit after that (Zadig can put the vendor driver back).
 
+**Reads of OSC3 / ENV3 (2026-11-30):** the unit can't be read back in time
+over USB (VICE sends the writes ahead, the unit plays them a latency later), so
+`$D41B` / `$D41C` used to give VICE's fallback, the CPU clock counter: random
+numbers from voice 3 noise came out as a counting sequence and ENV3 was
+nonsense. Now a silent FastSID runs next to the unit (`src/sid/sid.c`): it gets
+the same register writes, its samples are computed in step with the sound
+system and thrown away, and reads of `$1B` / `$1C` come from it. The unit still
+makes all of the sound. Tested without a unit (the engine reads the same way):
+a noise voice on voice 3 sampled by a C64 loop gives ENV3 at its sustain level
+and noise-like OSC3 (98 different values, no counting pattern), like reSIDfp;
+`vice/out/fitwork/montest/hsusbreadtest.py`.
+
 **Old hardsid.dll driver removed (Windows, 2026-11-30):** VICE's old
 "HardSID" engine on Windows only loaded the vendor's `hardsid.dll`; with WinUSB
 bound for "HardSID USB" that DLL can't reach the unit. The older HardSID
