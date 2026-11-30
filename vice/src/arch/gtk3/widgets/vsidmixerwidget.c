@@ -577,6 +577,12 @@ static void populate(GtkWidget *grid)
 #endif
 #ifdef HAVE_RESIDFP
     if (engine == SID_ENGINE_RESIDFP) {
+        if (!is_8580) {
+            /* chip profiles (shared with Settings > Audio > SID) */
+            gtk_grid_attach(GTK_GRID(grid), create_label("6581 profile"), 0, row, 1, 1);
+            gtk_grid_attach(GTK_GRID(grid), sid_chip_profile_combo_create(queue_rebuild),
+                            1, row++, 1, 1);
+        }
         row = add_scales(grid, row, is_8580 ? fp_scales_8580 : fp_scales_6581);
 
         widget = vice_gtk3_resource_combo_int_new("SidResidCombinedWaveformStrength",

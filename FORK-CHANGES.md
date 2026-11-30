@@ -432,13 +432,25 @@ reSIDfp used one value for both capacitors.
   set to its default on loading, so a setting always sounds the same. Both places share
   one list, stored in `sidfilter-presets.txt` in the VICE configuration
   directory, one line per preset (`widgets/sidfilterpresets.c`).
-- **6581 chip profiles** (Settings > Audio > SID, "ReSIDfp 6581 profile"):
+- **6581 chip profiles** (Settings > Audio > SID, "ReSIDfp 6581 profile",
+  and the VSID panel, "6581 profile", with reSIDfp and a 6581; one shared
+  list in `widgets/sidfilterpresets.c`):
   upstream's list of 58 composer names, each of which only set the filter
   range, is replaced by full profiles: **reSIDfp default**, **6581R3**
   (fitted to F1 Simulator, Lightforce and Shades; snake resistor set by ear
   to x0.50), **6581R3 Spijkerhoek** (fitted to a 6581R1 recording of Edwin
   van Santen's Spijkerhoek alone: score 2.17 against 2.30 for 6581R3 and
-  2.64 for the defaults), **6581R4** (fitted to Hard Track, Dune's K Remix
+  2.64 for the defaults), **6581R3 (5 tunes)** (all five 6581R1 recordings:
+  F1 Simulator, Lightforce, Shades, Spijkerhoek and Martin Galway's Wizball
+  #4; mean 2.76 against 3.02 for 6581R3 and 3.08 for the defaults; voice
+  range x1.95, snake x2.31), **6581R3 Wizball** (Wizball alone: 3.47
+  against 4.62; one voice through all three filter outputs at resonance 15.
+  The recording plays 2.6 % slower than the HVSC rip at the same pitch, so
+  the fit tools now find large tempo differences and stretch the
+  recording's spectrogram, not its audio), **6581R4 Barbarian** (Richard
+  Joseph's Barbarian #3: 2.57 against 2.85 for 6581R4; its recording's
+  tempo wanders, so a tempo-mode alignment is judged on the scored first
+  50 s), **6581R4** (fitted to Hard Track, Dune's K Remix
   and BMX Kidz #4), **6581R4 Hard Track** and **6581R4 Distorted**
   (a filter driven hard: Anal'ogue and Ode to C64 by Jeff, Gloria by Mitch &
   Dane; summer spread 0.73, voice range x0.79: score 2.57 against 2.90 for
