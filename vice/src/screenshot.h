@@ -97,6 +97,15 @@ typedef struct screenshot_s {
     /* Upper left corner of viewport.  */
     unsigned int first_displayed_col;
 
+    /* The picture with normal borders (BorderMode "normal"), whatever the
+       border mode is: x from the left of the screen (like width), y as an
+       absolute raster line (like first_displayed_line). Used for CSDb
+       screenshots; chips without one give the whole displayed screen. */
+    unsigned int normal_x;
+    unsigned int normal_y;
+    unsigned int normal_width;
+    unsigned int normal_height;
+
     /* Line data convert function.  */
     void (*convert_line)(struct screenshot_s *screenshot, uint8_t *data,
                          unsigned int line, unsigned int mode);
@@ -149,6 +158,8 @@ char *screenshot_create_quickscreenshot_filename(const char *format);
 int screenshot_resources_init(void);
 int screenshot_cmdline_options_init(void);
 void screenshot_ui_auto_screenshot(void);
+int screenshot_save_csdb(const char *filename, struct video_canvas_s *canvas);
+void screenshot_ui_csdb_screenshot(void);
 
 #ifdef FEATURE_CPUMEMHISTORY
 int memmap_screenshot_save(const char *drvname, const char *filename, int x_size, int y_size, uint8_t *gfx, uint8_t *palette);

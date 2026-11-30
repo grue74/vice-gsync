@@ -800,7 +800,8 @@ static const mon_cmds_t mon_cmd_array[] = {
     { "screenshot", "scrsh",
       "\"<filename>\" [<Format>]",
       "Take a screenshot. Format is:"
-      " default = BMP, 1 = PCX, 2 = PNG, 3 = GIF, 4 = IFF.",
+      " default = BMP, 1 = PCX, 2 = PNG, 3 = GIF, 4 = IFF,"
+      " 5 = CSDb (unfiltered PNG with normal borders, 384x272 on a PAL C64).",
       FILENAME_ARG
     },
 

@@ -75,6 +75,7 @@ Features:
 - CMake / Visual Studio (MSVC + vcpkg) build.
 - Remote monitor works with telnet clients such as PuTTY.
 - Monitor screen editor, in the monitor window and over telnet (PuTTY): move the cursor up to an `m` line, type over the bytes, press Return; C64 font and PETSCII or screen code text. Settings > Monitor: screen editor or line editing, folder for device 0 files.
+- CSDb screenshot: unfiltered PNG with the normal borders (384x272 on PAL), whatever the border mode (Snapshot menu).
 - Windows release with MIDI, ethernet, FastSID, GIF screenshots, MP3 decoding, web links, HardSID USB and USBSID-Pico built in.
 
 Fixes:

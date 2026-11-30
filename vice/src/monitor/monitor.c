@@ -1267,6 +1267,14 @@ void mon_screenshot_save(const char *filename, int format)
         case 4:
             drvname = "IFF";
             break;
+        case 5:
+            /* CSDb: unfiltered PNG with the normal borders */
+            path = mon_file_path(filename);
+            if (screenshot_save_csdb(path, machine_video_canvas_get(0)) < 0) {
+                mon_out("Failed.\n");
+            }
+            lib_free(path);
+            return;
         default:
             drvname = "BMP";
             break;

@@ -1034,3 +1034,34 @@ escape sequence, a paste, resizes, and a client that refuses character mode.
 Also checked there: switching the Editing setting off and on while
 connected, and save/load on device 0 and a screenshot into MonitorFilePath (45 checks).
 Not yet tried in PuTTY itself.
+
+## 19. Screenshots: CSDb screenshot
+
+Files: `src/screenshot.c`, `src/screenshot.h`, `src/raster/raster.c`,
+`src/vicii/vicii.c`, `src/viciisc/vicii.c`, `src/monitor/monitor.c`,
+`src/monitor/mon_command.c`, `src/arch/shared/uiactions.c`,
+`src/arch/shared/uiactions.h`, `src/arch/gtk3/actions-media.c`,
+`src/arch/gtk3/uimachinemenu.c`
+
+**Why:** CSDb asks for screenshots "pixel exact without filters (in Vice use
+the built in ALT+C command)". VICE's own screenshot is already unfiltered (the
+palette picture before any rendering, 1:1 pixels), but its size follows the
+border mode, so with Full or Debug borders it is not the usual 384x272.
+
+**What:**
+- "Save CSDb screenshot (unfiltered PNG)" in the Snapshot menu of the VIC-II
+  machines (x64sc, x64, x128, xscpu64, x64dtv), action `screenshot-csdb` (a
+  hotkey can be set for it). Saves `vice-csdb-<date>.png` in the current
+  directory, like the quicksave screenshot.
+- The picture is always the one with VICE's normal borders: 384x272 on PAL,
+  384x247 on NTSC. With Full or Debug borders it is cut out of the larger
+  frame; with no borders it can't be made and VICE says so.
+- The VIC-II code tells where that picture is (new `normal_*` fields of
+  `screenshot_t`; other chips give the whole screen).
+- Monitor: `scrsh "file" 5` saves a CSDb screenshot (into the monitor file
+  folder of section 18 if one is set).
+
+Tested: headless x64sc (PAL and NTSC) and x64: the CSDb screenshot is the
+same picture as a normal screenshot with normal borders, also with Full and
+Debug borders; with no borders it is refused
+(`vice/out/fitwork/montest/csdbtest.py`).
