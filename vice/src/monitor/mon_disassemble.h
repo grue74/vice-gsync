@@ -40,4 +40,6 @@ void mon_disassemble_with_regdump(MEMSPACE mem, unsigned int addr);
 
 void mon_disassemble_lines(MON_ADDR start_addr, MON_ADDR end_addr);
 
+int mon_disassemble_edited_line(char *line);
+
 #endif

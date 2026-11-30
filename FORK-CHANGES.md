@@ -1019,12 +1019,14 @@ Files: `src/monitor/mon_memory.c`, `src/monitor/mon_memory.h`,
 `src/monitor/monitor_network.c`, `src/monitor/monitor_network.h`, `src/monitor/mon_util.c`,
 `src/monitor/mon_file.c`, `src/monitor/mon_memmap.c`, `src/monitor/montypes.h`,
 `src/monitor/monitor.c`, `src/monitor/mon_lex.l`, `src/monitor/mon_parse.y`,
-`src/monitor/mon_command.c`, `src/arch/gtk3/uimon.c`,
+`src/monitor/mon_command.c`, `src/monitor/mon_disassemble.c`,
+`src/monitor/mon_disassemble.h`, `src/arch/gtk3/uimon.c`,
 `src/arch/gtk3/widgets/settings_monitor.c`,
 `src/arch/gtk3/widgets/base/unicodehelpers.c`
 
 **Why:** to edit memory on screen like on a real C64: list it with `m`, move
-the cursor up to a line, type over the bytes and press Return.
+the cursor up to a line, type over the bytes and press Return; the same for
+code listed with `d`.
 
 **What:**
 - `m` lines can be sent back as input. They already start with `>` (enter
@@ -1034,6 +1036,17 @@ the cursor up to a line, type over the bytes and press Return.
   strings, decimal bytes and normal `>` lines are not; a hand-typed `>` line
   with a three-space gap loses what follows the gap. This also makes copying
   and pasting `m` lines work over telnet.
+- `d` lines can be sent back too (`mon_disassemble_edited_line()`), as
+  machine code monitors on the C64 do it. A line of the form `d` prints
+  (`.C:c000  A9 00       LDA #$00`; memory space optional, a register dump
+  after ` - ` ignored) is compared with what `d` shows at that address now:
+  if the instruction was changed, it is assembled there (`a C:c000 LDA
+  #$05`), and VICE then waits for the next instruction as after any `a`
+  (Return on its own ends that); otherwise the bytes of the line are
+  written (`>C:c000 a9 05`), so editing only the bytes works too and an
+  unchanged line changes nothing. A `d` line sent while `a` is waiting is a
+  line of its own (assembling there ends first). Label lines and anything
+  else are left alone.
 - Screen editor in the GTK3 monitor window, C64 style: Up leaves the prompt and
   the arrow keys move the cursor over the visible screen; typing overwrites,
   Backspace rubs out, Delete moves the rest of the row left; Return sends the
@@ -1087,7 +1100,12 @@ must give the same screen (`vice/out/fitwork/montest/telnettest.py`), covering
 line and screen editing, 80-column and wrapped lines, scrolling, a split
 escape sequence, a paste, resizes, and a client that refuses character mode.
 Also checked there: switching the Editing setting off and on while
-connected, and save/load on device 0 and a screenshot into MonitorFilePath (45 checks).
+connected, and save/load on device 0 and a screenshot into MonitorFilePath (45 checks),
+and `d` lines edited on the screen: the instruction, then only the bytes (55
+checks). `d` lines through the remote monitor: `vice/out/fitwork/montest/
+disedittest.py` (20 checks: instruction and bytes edits, unchanged line,
+shorter instruction, a line while `a` waits, register dump, label line, no
+memory space / lower case, drive memory `8:`).
 Not yet tried in PuTTY itself.
 
 ## 19. Screenshots and video: CSDb screenshot, GPU CRT shader screenshot and video

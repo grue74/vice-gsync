@@ -31,6 +31,7 @@
 #include "mem.h"
 #include "vice.h"
 
+#include <ctype.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -43,6 +44,7 @@
 #include "monitor.h"
 #include "types.h"
 #include "uimon.h"
+#include "util.h"
 
 /*****************************************************************************/
 
@@ -1697,4 +1699,212 @@ void mon_disassemble_lines(MON_ADDR start_addr, MON_ADDR end_addr)
             }
         }
     }
+}
+
+/* ------------------------------------------------------------------------- */
+
+/** \brief  Parts of a disassembly line (".C:0400  A9 00       LDA #$00") */
+typedef struct dis_line_s {
+    MEMSPACE mem;           /**< memory space, e_default_space if not given */
+    unsigned int addr;      /**< address of the instruction */
+    uint8_t bytes[5];       /**< the hex bytes column */
+    int nbytes;             /**< number of bytes in it */
+    const char *text;       /**< the instruction (not 0-terminated) */
+    size_t textlen;         /**< length of the instruction */
+} dis_line_t;
+
+/** \brief  Value of a hex digit (the caller checked it is one) */
+static int hex_value(char c)
+{
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    return (toupper((unsigned char)c) - 'A') + 10;
+}
+
+/** \brief  Split a disassembly line into its parts
+ *
+ * The form is what `d` prints: ".", an optional memory space and ":", a
+ * four-digit hex address, two spaces, the bytes ("A9 00", one space between
+ * them; "112233 4455" for five-byte instructions), at least one space, the
+ * instruction. A register dump after the instruction (" - A:00 X:..", from
+ * stepping) and trailing spaces are not part of the instruction. Label lines
+ * (".C:0400   start:") and anything else don't match.
+ *
+ * \param[in]   line    input line
+ * \param[out]  out     the parts
+ *
+ * \return  1 if the line has that form, 0 if not
+ */
+static int dis_line_parse(const char *line, dis_line_t *out)
+{
+    const char *p = line;
+    const char *q;
+    const char *end;
+    int i;
+
+    while (*p == ' ') {
+        p++;
+    }
+    if (*p++ != '.') {
+        return 0;
+    }
+    /* optional memory space: "C:", "8:" ... "11:" */
+    out->mem = e_default_space;
+    q = p;
+    while (isalnum((unsigned char)*q) && q - p < 2) {
+        q++;
+    }
+    if (*q == ':' && q > p) {
+        for (i = e_comp_space; i <= e_disk11_space; i++) {
+            if (strlen(mon_memspace_string[i]) == (size_t)(q - p)
+                    && util_strncasecmp(mon_memspace_string[i], p, (size_t)(q - p)) == 0) {
+                out->mem = (MEMSPACE)i;
+                break;
+            }
+        }
+        if (out->mem == e_default_space) {
+            return 0;
+        }
+        p = q + 1;
+    }
+    /* address: exactly four hex digits, then exactly two spaces */
+    out->addr = 0;
+    for (i = 0; i < 4; i++) {
+        if (!isxdigit((unsigned char)p[i])) {
+            return 0;
+        }
+        out->addr = out->addr * 16 + (unsigned int)hex_value(p[i]);
+    }
+    p += 4;
+    if (p[0] != ' ' || p[1] != ' ' || p[2] == ' ') {
+        return 0;
+    }
+    p += 2;
+
+    /* bytes: groups of hex pairs; two-digit groups, or "xxxxxx xxxx" */
+    out->nbytes = 0;
+    while (isxdigit((unsigned char)*p)) {
+        q = p;
+        while (isxdigit((unsigned char)*q)) {
+            q++;
+        }
+        if (*q != ' ' && *q != '\0') {
+            break;      /* e.g. "ADDD" followed by more text: not a byte group */
+        }
+        if (q - p != 2 && !(q - p == 6 && out->nbytes == 0)
+                && !(q - p == 4 && out->nbytes == 3)) {
+            break;
+        }
+        if (out->nbytes + (q - p) / 2 > 5) {
+            break;
+        }
+        for (; p < q; p += 2) {
+            out->bytes[out->nbytes++] = (uint8_t)(hex_value(p[0]) * 16 + hex_value(p[1]));
+        }
+        if (*p == ' ' && p[1] != ' ' && out->nbytes < 4) {
+            p++;        /* single space: maybe another byte group */
+            continue;
+        }
+        break;
+    }
+    if (out->nbytes == 0) {
+        return 0;
+    }
+    while (*p == ' ') {
+        p++;
+    }
+    if (*p == '\0') {
+        return 0;
+    }
+    /* the instruction, up to a register dump or the end */
+    end = strstr(p, " - ");
+    if (end == NULL) {
+        end = p + strlen(p);
+    }
+    while (end > p && (end[-1] == ' ' || end[-1] == '\r' || end[-1] == '\n')) {
+        end--;
+    }
+    out->text = p;
+    out->textlen = (size_t)(end - p);
+    return out->textlen > 0;
+}
+
+/** \brief  Compare two instructions, ignoring case and runs of spaces */
+static int dis_text_equal(const char *a, size_t alen, const char *b, size_t blen)
+{
+    size_t i = 0, j = 0;
+
+    for (;;) {
+        while (i < alen && a[i] == ' ' && (i + 1 >= alen || a[i + 1] == ' ')) {
+            i++;
+        }
+        while (j < blen && b[j] == ' ' && (j + 1 >= blen || b[j + 1] == ' ')) {
+            j++;
+        }
+        if (i >= alen || j >= blen) {
+            return i >= alen && j >= blen;
+        }
+        if (toupper((unsigned char)a[i]) != toupper((unsigned char)b[j])) {
+            return 0;
+        }
+        i++;
+        j++;
+    }
+}
+
+/** \brief  Turn an edited `d` line given as input into a monitor command
+ *
+ * Lines printed by `d` can be edited on the screen (screen editor, copy and
+ * paste) and sent back:
+ *  - the instruction changed: "a C:0400 <instruction>" (assemble it), the
+ *    same as typing an `a` command; VICE then waits for the next
+ *    instruction as after any `a` (Enter on its own ends that);
+ *  - otherwise: ">C:0400 <bytes>", the bytes of the line are written. So a
+ *    line where only the bytes were changed writes them, and a line sent
+ *    back unchanged writes what is already there.
+ *
+ * The instruction is compared with what `d` shows for that address now.
+ *
+ * \param[in,out]   line    input line (rewritten in place; the result is
+ *                          always shorter)
+ *
+ * \return  1 if the line was a disassembly line and was rewritten
+ */
+int mon_disassemble_edited_line(char *line)
+{
+    dis_line_t in, now;
+    const char *cur;
+    unsigned int size;
+    MEMSPACE mem;
+    char out[256];
+    char space[8] = "";
+    size_t n;
+    int i;
+
+    if (!dis_line_parse(line, &in)) {
+        return 0;
+    }
+    mem = in.mem == e_default_space ? default_memspace : in.mem;
+    if (in.mem != e_default_space) {
+        snprintf(space, sizeof space, "%s:", mon_memspace_string[in.mem]);
+    }
+
+    cur = mon_disassemble_instr_bank_internal(&size, new_addr(mem, (uint16_t)in.addr));
+    if (dis_line_parse(cur, &now)
+            && dis_text_equal(in.text, in.textlen, now.text, now.textlen)) {
+        /* instruction as it is: write the bytes column */
+        n = (size_t)snprintf(out, sizeof out, ">%s%04x", space, in.addr);
+        for (i = 0; i < in.nbytes && n < sizeof out - 4; i++) {
+            n += (size_t)snprintf(out + n, sizeof out - n, " %02x", in.bytes[i]);
+        }
+    } else {
+        n = (size_t)snprintf(out, sizeof out, "a %s%04x %.*s", space, in.addr,
+                             (int)in.textlen, in.text);
+    }
+    if (n >= sizeof out || n > strlen(line)) {
+        return 0;   /* can't happen: the command is shorter than the line */
+    }
+    strcpy(line, out);
+    return 1;
 }
