@@ -1154,3 +1154,32 @@ program (`vice/out/fitwork/avsync/flashbeep.asm`, `analyze.py`): 2000 frames
 (40 s), none missing, 2880x2160 at 50.125 fps; sound 1.7 ms before the
 picture, drift 0.3 ms/min. A plain recording gives the same (-1.7 ms), so
 the old path is unchanged. DirectX builds, not seen yet.
+
+## 20. Sound: FastSID in warp mode (warp about 75 % faster)
+
+Files: `src/sound.c`, `src/sound.h`, `src/sid/sid.c`,
+`src/arch/gtk3/widgets/settings_sound.c`
+
+**Why:** with reSIDfp the SID emulation is the slowest part of warp. VICE's
+"sound emulation in warp" off makes warp fast, but then the SID isn't run at
+all, so programs that read it (voice 3 oscillator `$D41B` as random numbers,
+envelope `$D41C`) get frozen values.
+
+**What:** new setting "Use the fast FastSID engine in warp mode" on Settings >
+Audio > Sound, resource `SoundWarpFastSID` (`-soundwarpfastsid` /
+`+soundwarpfastsid`), on by default. While warp runs, reSID / reSIDfp are
+replaced by FastSID; when warp ends the chosen engine comes back. The SID
+chips are closed and opened again with the other engine from the registers
+VICE keeps (the same as changing the SidEngine setting does), but the sound
+device stays open. FastSID and hardware engines are not replaced.
+
+At warp end, notes that are still held start their envelope again (no engine
+can take over another's internal state: reSIDfp's state transfer is disabled
+upstream and FastSID's is empty); the sound jumps there anyway.
+
+Tested (headless x64sc, `vice/out/fitwork/warpbench2.py`, 100 M cycles, median
+of 3): reSIDfp in warp 11.1x real time before, 19.6x with FastSID in warp (=
+FastSID chosen, 20.0x); reSID 20.1x. With a noise voice on voice 3 read by a
+C64 loop, `$D41B` keeps changing and `$D41C` stays at sustain before, during
+and after warp; the log shows one switch each way and none with the option off
+(`vice/out/fitwork/montest/warpsidtest.py`).

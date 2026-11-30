@@ -612,6 +612,37 @@ void sid_reset(void)
 
 static int sidengine;
 
+/* FastSID instead of reSID / reSIDfp while warp runs (SoundWarpFastSID) */
+static int sid_warp_light = 0;
+
+/** \brief  Use the light engine (FastSID) for reSID / reSIDfp, or not
+ *
+ * Called by sound.c when warp starts or ends. Only the software engines
+ * that are slow in warp are replaced; hardware engines and FastSID stay.
+ *
+ * \param[in]   light   1 = FastSID while warp runs, 0 = the chosen engine
+ *
+ * \return 1 if the engine changes (the SID chips have to be reopened)
+ */
+int sid_sound_machine_warp_engine(int light)
+{
+    int engine = -1;
+    int replaced;
+
+#ifdef HAVE_FASTSID
+    resources_get_int("SidEngine", &engine);
+    replaced = (engine == SID_ENGINE_RESID || engine == SID_ENGINE_RESIDFP);
+#else
+    replaced = 0;
+    light = 0;
+#endif
+    if ((light ? 1 : 0) == sid_warp_light) {
+        return 0;
+    }
+    sid_warp_light = light ? 1 : 0;
+    return replaced;
+}
+
 bool sid_sound_machine_set_engine_hooks(void)
 {
     sidengine = -1;
@@ -620,6 +651,14 @@ bool sid_sound_machine_set_engine_hooks(void)
     if (resources_get_int("SidEngine", &sidengine) < 0) {
         return false;
     }
+
+#ifdef HAVE_FASTSID
+    /* warp: FastSID instead of reSID / reSIDfp (sound.c, SoundWarpFastSID) */
+    if (sid_warp_light
+        && (sidengine == SID_ENGINE_RESID || sidengine == SID_ENGINE_RESIDFP)) {
+        sidengine = SID_ENGINE_FASTSID;
+    }
+#endif
 
 #ifdef HAVE_FASTSID
     if (sidengine == SID_ENGINE_FASTSID) {

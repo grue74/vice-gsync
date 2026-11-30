@@ -264,6 +264,10 @@ void sound_set_relative_speed(int value);
 double sound_get_emulated_sample_rate(void);
 void sound_set_warp_mode(int value);
 
+/* sid.c: FastSID instead of reSID / reSIDfp while warp runs; returns 1 if
+   the engine changes (the SID chips are reopened then) */
+int sid_sound_machine_warp_engine(int light);
+
 /* Recording limit (VSID tune export): the next recording stops after
    total_seconds of output, the last fade_seconds faded out (recording only,
    sample exact). 0 = no limit. */
