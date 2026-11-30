@@ -1179,7 +1179,11 @@ upstream and FastSID's is empty); the sound jumps there anyway.
 
 Tested (headless x64sc, `vice/out/fitwork/warpbench2.py`, 100 M cycles, median
 of 3): reSIDfp in warp 11.1x real time before, 19.6x with FastSID in warp (=
-FastSID chosen, 20.0x); reSID 20.1x. With a noise voice on voice 3 read by a
+FastSID chosen, 20.0x); reSID 20.1x. x64: about 22x before, 61.3x now. What
+limits warp after this (`vice/out/fitwork/warpbench3.py`): in x64sc its
+cycle exact chip emulation itself (24.8x with no drive and sound off; the
+1541 costs about 17 %, the SID now about 2 %); x64 reaches 107x without drive
+and sound. With a noise voice on voice 3 read by a
 C64 loop, `$D41B` keeps changing and `$D41C` stays at sustain before, during
 and after warp; the log shows one switch each way and none with the option off
 (`vice/out/fitwork/montest/warpsidtest.py`).
