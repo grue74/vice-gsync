@@ -5,7 +5,7 @@ $(error OUT must name an existing artifact directory)
 endif
 
 .PHONY: check metal threads
-check:
+check: threads
 	$(CC) -DOPENGL_PACING_STANDALONE -Wall -Wextra -Werror pacing_sim.c ../opengl_pacing.c -lm -o "$(OUT)/pacing_sim"
 	"$(OUT)/pacing_sim"
 	$(PYTHON) pacing_drift.py

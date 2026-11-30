@@ -58,6 +58,7 @@
 
 #ifndef WINDOWS_COMPILE
 static const vice_gtk3_radiogroup_entry_t doubling_modes[] = {
+    { "Renderer default (OpenGL automatic, Metal off)", 3 },
     { "Off", 0 },
     { "Automatic (display at least 2.2 times the emulated rate)", 1 },
     { "Forced (requires a fast display)", 2 },

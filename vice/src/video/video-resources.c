@@ -687,7 +687,7 @@ static int set_frame_pacing(int val, void *canvas)
 
 static int set_frame_doubling(int val, void *canvas)
 {
-    if (val < 0 || val > 2) {
+    if (val < 0 || val > 3) {
         return -1;
     }
     ((video_canvas_t *)canvas)->videoconfig->frame_doubling = val;
@@ -766,7 +766,7 @@ static resource_int_t resources_chip_gloptions_int[] =
     { NULL, 0                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_monitor, NULL },
     { NULL, 1                     , RES_EVENT_NO, NULL, NULL, set_crt_shader_pal_emulation, NULL },
     { NULL, 1                     , RES_EVENT_NO, NULL, NULL, set_frame_pacing, NULL },
-    { NULL, 1                     , RES_EVENT_NO, NULL, NULL, set_frame_doubling, NULL },
+    { NULL, 3                     , RES_EVENT_NO, NULL, NULL, set_frame_doubling, NULL },
     RESOURCE_INT_LIST_END
 };
 
