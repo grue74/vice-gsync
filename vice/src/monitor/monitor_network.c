@@ -144,6 +144,7 @@ enum {
     KEY_PGDN
 };
 
+static int screen_editor_enabled = 1;   /* resource MonitorScreenEditor */
 static int char_mode = 0;               /* screen editor is on */
 static unsigned char scr[SCR_MAX_ROWS][SCR_MAX_COLS];
 static int scr_cols = 80;
@@ -219,6 +220,9 @@ static void scr_goto(int row, int col)
         col = 0;
     } else if (col >= scr_cols) {
         col = scr_cols - 1;
+    }
+    if (row == scr_row && col == scr_col && !scr_wrap) {
+        return;     /* already there */
     }
     snprintf(seq, sizeof seq, "\033[%d;%dH", row + 1, col + 1);
     scr_raw_str(seq);
@@ -838,6 +842,48 @@ static void scr_check_mode(void)
 
 /* ------------------------------------------------------------------------- */
 
+static void monitor_network_telnet_send(unsigned char cmd, unsigned char option);
+static void monitor_network_telnet_offer(void);
+
+/* Setting changed (resource MonitorScreenEditor). A connected telnet client is
+   switched right away: off = we stop echoing (it edits lines itself again),
+   on = character mode is offered again. */
+void monitor_network_set_screen_editor(int enabled)
+{
+    if (enabled == screen_editor_enabled) {
+        return;
+    }
+    if (!enabled && connected_socket != NULL && telnet_client) {
+        if (telnet_us_echo != TELNET_OPT_NO) {
+            monitor_network_telnet_send(TELNET_WONT, TELOPT_ECHO);
+        }
+        if (telnet_us_sga != TELNET_OPT_NO) {
+            monitor_network_telnet_send(TELNET_WONT, TELOPT_SGA);
+        }
+    }
+    screen_editor_enabled = enabled;
+    if (connected_socket == NULL || !telnet_client) {
+        return;
+    }
+    if (enabled) {
+        int naws = telnet_him_naws;
+
+        monitor_network_telnet_offer();
+        if (naws == TELNET_OPT_YES) {
+            telnet_him_naws = TELNET_OPT_YES;   /* size known, DO NAWS is a no-op */
+        }
+    } else {
+        telnet_us_echo = TELNET_OPT_NO;
+        telnet_us_sga = TELNET_OPT_NO;
+        scr_check_mode();
+        if (prompt_waiting && ed_prompt != NULL) {
+            /* the client edits lines itself again: a fresh prompt for it */
+            monitor_network_transmit("\n", 1);
+            monitor_network_transmit(ed_prompt, strlen(ed_prompt));
+        }
+    }
+}
+
 /* forget everything about the previous connection */
 static void monitor_network_reset_connection_state(void)
 {
@@ -952,6 +998,9 @@ static void monitor_network_telnet_send(unsigned char cmd, unsigned char option)
    window size */
 static void monitor_network_telnet_offer(void)
 {
+    if (!screen_editor_enabled) {
+        return;     /* line mode: every option is refused */
+    }
     monitor_network_telnet_send(TELNET_WILL, TELOPT_ECHO);
     monitor_network_telnet_send(TELNET_WILL, TELOPT_SGA);
     monitor_network_telnet_send(TELNET_DO, TELOPT_SGA);
@@ -964,6 +1013,9 @@ static void monitor_network_telnet_offer(void)
 
 static enum telnet_opt_e *monitor_network_telnet_us(unsigned char option)
 {
+    if (!screen_editor_enabled) {
+        return NULL;
+    }
     switch (option) {
         case TELOPT_ECHO: return &telnet_us_echo;
         case TELOPT_SGA: return &telnet_us_sga;
@@ -973,6 +1025,9 @@ static enum telnet_opt_e *monitor_network_telnet_us(unsigned char option)
 
 static enum telnet_opt_e *monitor_network_telnet_him(unsigned char option)
 {
+    if (!screen_editor_enabled) {
+        return NULL;
+    }
     switch (option) {
         case TELOPT_SGA: return &telnet_him_sga;
         case TELOPT_NAWS: return &telnet_him_naws;
@@ -1553,6 +1608,10 @@ int monitor_network_transmit(const char * buffer, size_t buffer_length)
 int monitor_network_transmit_prompt(const char *prompt)
 {
     return 0;
+}
+
+void monitor_network_set_screen_editor(int enabled)
+{
 }
 
 int monitor_network_get_command_line(char **prompt)

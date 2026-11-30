@@ -1873,9 +1873,30 @@ static int set_monitor_text_column(int val, void *param)
     return 0;
 }
 
+/** \brief  Screen editor (C64 style) in the monitor window and over telnet:
+ *          1 = on, 0 = line editing */
+static int monitorscreeneditor = 1;
+static int set_monitor_screen_editor(int val, void *param)
+{
+    monitorscreeneditor = val ? 1 : 0;
+    monitor_network_set_screen_editor(monitorscreeneditor);
+    return 0;
+}
+
+/** \brief  Directory for files on device 0 (load, save, bload, bsave,
+ *          verify); empty = VICE's current directory */
+static char *monitorfilepath = NULL;
+static int set_monitor_file_path(const char *val, void *param)
+{
+    util_string_set(&monitorfilepath, val != NULL ? val : "");
+    return 0;
+}
+
 static const resource_string_t resources_string[] = {
     { "MonitorLogFileName", "monitor.log", RES_EVENT_NO, NULL,
       &monitorlogfilename, set_monitor_log_filename, (void *)0 },
+    { "MonitorFilePath", "", RES_EVENT_NO, NULL,
+      &monitorfilepath, set_monitor_file_path, NULL },
     RESOURCE_STRING_LIST_END
 };
 
@@ -1896,6 +1917,8 @@ static const resource_int_t resources_int[] = {
       &monitorscrollbacklines, set_monitor_scrollback_lines, NULL },
     { "MonitorTextColumn", MON_TEXT_COLUMN_PETSCII, RES_EVENT_NO, NULL,
       &monitortextcolumn, set_monitor_text_column, NULL },
+    { "MonitorScreenEditor", 1, RES_EVENT_NO, NULL,
+      &monitorscreeneditor, set_monitor_screen_editor, NULL },
     RESOURCE_INT_LIST_END
 };
 
@@ -1913,6 +1936,10 @@ void monitor_resources_shutdown(void)
     if (monitorlogfilename != NULL) {
         lib_free(monitorlogfilename);
         monitorlogfilename = NULL;
+    }
+    if (monitorfilepath != NULL) {
+        lib_free(monitorfilepath);
+        monitorfilepath = NULL;
     }
 }
 
@@ -1954,6 +1981,15 @@ static const cmdline_option_t cmdline_options[] =
     { "-montextcolumn", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "MonitorTextColumn", NULL,
       "<type>", "Text column of memory dumps: 0: PETSCII, 1: screen codes" },
+    { "-monscreeneditor", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, "MonitorScreenEditor", (resource_value_t)1,
+      NULL, "Monitor: C64 style screen editor (window and telnet)" },
+    { "+monscreeneditor", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, "MonitorScreenEditor", (resource_value_t)0,
+      NULL, "Monitor: line editing, Up/Down = command history" },
+    { "-monfilepath", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "MonitorFilePath", NULL,
+      "<Path>", "Directory for monitor files on device 0 (load, save, bload, bsave)" },
 #ifdef FEATURE_CPUMEMHISTORY
     { "-monchislines", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "MonitorChisLines", NULL,

@@ -43,6 +43,7 @@
 #include "montypes.h"
 #include "mon_drive.h"
 #include "mon_util.h"
+#include "resources.h"
 #include "tape.h"
 #include "tapeport.h"
 #include "uimon.h"
@@ -87,7 +88,17 @@ static int mon_file_open(const char *filename,
 
     switch (device) {
         case 0:
-            fp = fopen(filename, (secondary == 0) ? MODE_READ : MODE_WRITE);
+            /* a relative name is in the directory set on Settings > Monitor
+               (MonitorFilePath), if one is set */
+            if (resources_get_string("MonitorFilePath", &fspath) == 0
+                    && fspath != NULL && *fspath != '\0'
+                    && archdep_path_is_relative(filename)) {
+                fullpath = util_join_paths(fspath, filename, NULL);
+                fp = fopen(fullpath, (secondary == 0) ? MODE_READ : MODE_WRITE);
+                lib_free(fullpath);
+            } else {
+                fp = fopen(filename, (secondary == 0) ? MODE_READ : MODE_WRITE);
+            }
             if (fp == NULL) {
                 return -1;
             }

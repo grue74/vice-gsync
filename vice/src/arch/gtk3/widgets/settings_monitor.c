@@ -121,6 +121,13 @@ static void on_c64_font_clicked(GtkButton *button, gpointer font_button)
     }
 }
 
+/** \brief  Values for the "Editing" combo (MonitorScreenEditor) */
+static const vice_gtk3_combo_entry_int_t screen_editor_list[] = {
+    { "Screen editor (C64 style)",          1 },
+    { "Line editing (Up/Down = history)",   0 },
+    { NULL,                                -1 }
+};
+
 /** \brief  Values for the "Memory dump text" combo (MonitorTextColumn) */
 static const vice_gtk3_combo_entry_int_t text_column_list[] = {
     { "PETSCII",        0 },
@@ -178,6 +185,10 @@ GtkWidget *settings_monitor_widget_create(GtkWidget *parent)
     GtkWidget  *c64_font_button;
     GtkWidget  *text_label;
     GtkWidget  *text_combo;
+    GtkWidget  *edit_label;
+    GtkWidget  *edit_combo;
+    GtkWidget  *path_label;
+    GtkWidget  *path_chooser;
     GtkWidget  *colors_label;
     GtkWidget  *colors_wrapper;
     GtkWidget  *bg_button;
@@ -315,6 +326,36 @@ GtkWidget *settings_monitor_widget_create(GtkWidget *parent)
             " PETSCII, or as screen codes (what the bytes show in screen"
             " memory). Monitor command: textmode petscii|screen");
 
+    /* screen editor or line editing (window and telnet) */
+    edit_label = gtk_label_new("Editing");
+    gtk_widget_set_halign(edit_label, GTK_ALIGN_START);
+    gtk_widget_set_margin_top(edit_label, 8);
+    edit_combo = vice_gtk3_resource_combo_int_new("MonitorScreenEditor",
+                                                  screen_editor_list);
+    gtk_widget_set_halign(edit_combo, GTK_ALIGN_START);
+    gtk_widget_set_margin_top(edit_combo, 8);
+    gtk_widget_set_tooltip_text(edit_combo,
+            "Screen editor: Up leaves the prompt, the arrow keys move over the"
+            " screen; type over a line (an m line, say) and press Return to"
+            " send it. Command history on Page Up/Down. Line editing: Up/Down"
+            " go through the command history. Also for telnet clients (PuTTY)"
+            " of the remote monitor.");
+
+    /* directory for files on device 0 */
+    path_label = gtk_label_new("Files on device 0");
+    gtk_widget_set_halign(path_label, GTK_ALIGN_START);
+    gtk_widget_set_margin_top(path_label, 8);
+    path_chooser = vice_gtk3_resource_filechooser_new("MonitorFilePath",
+                                                      GTK_FILE_CHOOSER_ACTION_SELECT_FOLDER);
+    vice_gtk3_resource_filechooser_set_custom_title(path_chooser,
+                                                    "Select the folder for monitor files (device 0)");
+    gtk_widget_set_hexpand(path_chooser, TRUE);
+    gtk_widget_set_margin_top(path_chooser, 8);
+    gtk_widget_set_tooltip_text(path_chooser,
+            "Folder for files the monitor loads and saves on device 0"
+            " (s, l, bs, bl, v with device 0). Empty: VICE's current"
+            " directory (monitor command cd). Full paths are used as given.");
+
     /* Monitor colors */
     colors_label = gtk_label_new("Monitor colors");
     gtk_widget_set_halign(colors_label, GTK_ALIGN_START);
@@ -378,6 +419,12 @@ GtkWidget *settings_monitor_widget_create(GtkWidget *parent)
     row++;
     gtk_grid_attach(GTK_GRID(grid), text_label,     0, row, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), text_combo,     1, row, 2, 1);
+    row++;
+    gtk_grid_attach(GTK_GRID(grid), edit_label,     0, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), edit_combo,     1, row, 2, 1);
+    row++;
+    gtk_grid_attach(GTK_GRID(grid), path_label,     0, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), path_chooser,   1, row, 2, 1);
     row++;
     gtk_grid_attach(GTK_GRID(grid), colors_label,   0, row, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), colors_wrapper, 1, row, 2, 1);
