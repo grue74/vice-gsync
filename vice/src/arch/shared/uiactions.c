@@ -306,6 +306,7 @@ static const ui_action_info_private_t action_info_list[] = {
     { ACTION_SCREENSHOT_QUICKSAVE,      "screenshot-quicksave",     "Quiksave screenshot",              VICE_MACHINE_ALL^VICE_MACHINE_VSID },
     { ACTION_SCREENSHOT_CSDB,           "screenshot-csdb",          "Save CSDb screenshot (unfiltered PNG, normal borders)",
       VICE_MACHINE_C64|VICE_MACHINE_C64SC|VICE_MACHINE_C64DTV|VICE_MACHINE_SCPU64|VICE_MACHINE_C128 },
+    { ACTION_SCREENSHOT_SHADER,         "screenshot-shader",        "Save GPU CRT shader screenshot",   VICE_MACHINE_ALL^VICE_MACHINE_VSID },
 
     /* debug items */
 #ifdef DEBUG

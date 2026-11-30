@@ -1275,6 +1275,14 @@ void mon_screenshot_save(const char *filename, int format)
             }
             lib_free(path);
             return;
+        case 6:
+            /* the GPU CRT shader picture, 1440x1080 PNG */
+            path = mon_file_path(filename);
+            if (screenshot_save_shader("PNG", path, machine_video_canvas_get(0)) < 0) {
+                mon_out("Failed.\n");
+            }
+            lib_free(path);
+            return;
         default:
             drvname = "BMP";
             break;

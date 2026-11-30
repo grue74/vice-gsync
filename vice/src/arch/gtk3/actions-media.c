@@ -74,6 +74,16 @@ static void screenshot_csdb_action(ui_action_map_t *self)
 }
 
 
+/** \brief  Save a GPU CRT shader screenshot (1440x1080 PNG)
+ *
+ * \param[in]   self    action map
+ */
+static void screenshot_shader_action(ui_action_map_t *self)
+{
+    screenshot_ui_shader_screenshot();
+}
+
+
 /** \brief  List of media actions */
 static const ui_action_map_t media_actions[] = {
     {   .action  = ACTION_MEDIA_RECORD,
@@ -94,6 +104,11 @@ static const ui_action_map_t media_actions[] = {
     {   /* Needs to run on the UI thread (calls ui_get_active_canvas()) */
         .action   = ACTION_SCREENSHOT_CSDB,
         .handler  = screenshot_csdb_action,
+        .uithread = true
+    },
+    {   /* Needs to run on the UI thread (calls ui_get_active_canvas()) */
+        .action   = ACTION_SCREENSHOT_SHADER,
+        .handler  = screenshot_shader_action,
         .uithread = true
     },
 

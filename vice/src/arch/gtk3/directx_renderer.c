@@ -104,6 +104,8 @@ static void vice_directx_initialise_canvas(video_canvas_t *canvas)
 
     context->canvas_lock_ptr = &canvas->lock;
     pthread_mutex_init(&context->render_lock, NULL);
+    pthread_mutex_init(&context->capture_lock, NULL);
+    pthread_cond_init(&context->capture_cond, NULL);
     canvas->renderer_context = context;
 
     g_signal_connect (canvas->event_box, "realize", G_CALLBACK (on_widget_realized), canvas);
@@ -124,6 +126,8 @@ static void vice_directx_destroy_context(video_canvas_t *canvas)
             CloseHandle(context->pacing_timer);
         }
         pthread_mutex_destroy(&context->render_lock);
+        pthread_mutex_destroy(&context->capture_lock);
+        pthread_cond_destroy(&context->capture_cond);
         lib_free(context);
         canvas->renderer_context = NULL;
     }
@@ -347,13 +351,63 @@ static void vice_directx_set_palette(video_canvas_t *canvas)
     video_render_initraw(canvas->videoconfig);
 }
 
+/** \brief Draw the GPU shader picture at width x height and read it back
+ *
+ * Asks the render thread for it and waits (up to 2 seconds). Called from the
+ * emulation thread (vsync callback, monitor); the render thread draws even
+ * while the emulation is paused, it is kicked here.
+ *
+ * \return 0 on success, -1 if not possible
+ */
+static int vice_directx_capture_shader(video_canvas_t *canvas, unsigned int width,
+                                       unsigned int height, uint8_t *rgb)
+{
+    context_t *context = canvas->renderer_context;
+    struct timespec deadline;
+    int rc;
+
+    if (!context || canvas->videoconfig->filter != VIDEO_FILTER_GPU) {
+        return -1;
+    }
+
+    pthread_mutex_lock(&context->capture_lock);
+    context->capture_width = width;
+    context->capture_height = height;
+    context->capture_rgb = rgb;
+    context->capture_state = DX_CAPTURE_REQUESTED;
+
+    CANVAS_LOCK();
+    if (context->render_thread) {
+        render_thread_push_job(context->render_thread, render_thread_render);
+    }
+    CANVAS_UNLOCK();
+
+    clock_gettime(CLOCK_REALTIME, &deadline);
+    deadline.tv_sec += 2;
+    while (context->capture_state == DX_CAPTURE_REQUESTED) {
+        if (pthread_cond_timedwait(&context->capture_cond, &context->capture_lock, &deadline) != 0) {
+            break;  /* timed out */
+        }
+    }
+    rc = context->capture_state == DX_CAPTURE_DONE ? 0 : -1;
+    if (rc < 0) {
+        log_error(LOG_DEFAULT, "DirectX: GPU shader capture %s",
+                  context->capture_state == DX_CAPTURE_REQUESTED ? "timed out" : "failed");
+    }
+    context->capture_state = DX_CAPTURE_IDLE;
+    context->capture_rgb = NULL;
+    pthread_mutex_unlock(&context->capture_lock);
+    return rc;
+}
+
 vice_renderer_backend_t vice_directx_backend = {
     vice_directx_initialise_canvas,
     vice_directx_update_context,
     vice_directx_destroy_context,
     vice_directx_refresh_rect,
     vice_directx_on_ui_frame_clock,
-    vice_directx_set_palette
+    vice_directx_set_palette,
+    vice_directx_capture_shader
 };
 
 #endif

@@ -1082,7 +1082,7 @@ static bool shader_create_history(vice_directx_renderer_context_t *context)
 
 /** \brief Fill the constant buffer for both passes */
 static void shader_set_constants(vice_directx_renderer_context_t *context, video_canvas_t *canvas,
-                                 int flipidx, bool interlaced)
+                                 int flipidx, bool interlaced, const float *capture_rect)
 {
     D3D11_MAPPED_SUBRESOURCE mapped;
     shader_constants_t *constants;
@@ -1099,7 +1099,15 @@ static void shader_set_constants(vice_directx_renderer_context_t *context, video
     }
     constants = (shader_constants_t *)mapped.pData;
 
-    picture_rect_pixels(context, flipidx, constants->rect);
+    if (capture_rect) {
+        /* shader capture: the picture in the capture texture */
+        constants->rect[0] = capture_rect[0];
+        constants->rect[1] = capture_rect[1];
+        constants->rect[2] = capture_rect[2];
+        constants->rect[3] = capture_rect[3];
+    } else {
+        picture_rect_pixels(context, flipidx, constants->rect);
+    }
     constants->bg[0] = context->render_bg_colour.r;
     constants->bg[1] = context->render_bg_colour.g;
     constants->bg[2] = context->render_bg_colour.b;
@@ -1135,8 +1143,15 @@ static void shader_set_constants(vice_directx_renderer_context_t *context, video
     if (constants->sharpness < 1.0f) {
         constants->sharpness = 1.0f;
     }
+    /* a capture (1080 lines) gets a 3 pixel RGB triad unless a size is set:
+       "auto" would pick the 2 pixel magenta/green mask there */
     crt_shader_mask_params(mono ? 0 : config->crt_shader_mask_type, config->crt_shader_mask,
-                           config->crt_shader_mask_size, config->crt_shader_bloom,
+                           capture_rect && config->crt_shader_mask_size != 2
+                               && config->crt_shader_mask_size != 3
+                               && config->crt_shader_mask_size != 4
+                               && config->crt_shader_mask_size != 6
+                           ? 3 : config->crt_shader_mask_size,
+                           config->crt_shader_bloom,
                            constants->rect[3] - constants->rect[1], &mask);
     constants->mask_type = mask.type;
     constants->mask_size = mask.size;
@@ -1237,19 +1252,151 @@ static void shader_glow_passes(vice_directx_renderer_context_t *context)
 }
 
 /** \brief Screen pass: draw the afterglow result into the target with the CRT look */
-static void shader_screen_pass(vice_directx_renderer_context_t *context, ID3D11RenderTargetView *target)
+static void shader_screen_pass_size(vice_directx_renderer_context_t *context, ID3D11RenderTargetView *target,
+                                    unsigned int width, unsigned int height)
 {
-    DXGI_SWAP_CHAIN_DESC1 swap_desc;
     ID3D11ShaderResourceView *inputs[4] = { NULL, NULL, NULL, NULL };
 
     inputs[2] = context->shader_history_srv[context->shader_history_current];
     inputs[3] = context->shader_glow_srv[1];
 
-    context->d3d_swap_chain->GetDesc1(&swap_desc);
-    shader_begin_pass(context, target, swap_desc.Width, swap_desc.Height, context->shader_screen_ps);
+    shader_begin_pass(context, target, width, height, context->shader_screen_ps);
     context->d3d_device_context->PSSetShaderResources(0, 4, inputs);
     context->d3d_device_context->Draw(3, 0);
     shader_end_pass(context);
+}
+
+/** \brief Screen pass at the swap chain size */
+static void shader_screen_pass(vice_directx_renderer_context_t *context, ID3D11RenderTargetView *target)
+{
+    DXGI_SWAP_CHAIN_DESC1 swap_desc;
+
+    context->d3d_swap_chain->GetDesc1(&swap_desc);
+    shader_screen_pass_size(context, target, swap_desc.Width, swap_desc.Height);
+}
+
+/** \brief Release the shader capture textures */
+static void shader_capture_destroy(vice_directx_renderer_context_t *context)
+{
+    DX_RELEASE(context->capture_rtv);
+    DX_RELEASE(context->capture_texture);
+    DX_RELEASE(context->capture_staging);
+    context->capture_texture_width = 0;
+    context->capture_texture_height = 0;
+}
+
+/**
+ * \brief Draw the screen pass into the capture texture and read it back
+ *
+ * The picture keeps the window's aspect ratio, centred in width x height.
+ * Uses the afterglow (and halation) results of the current frame. Leaves the
+ * window's constants set again afterwards.
+ */
+static bool shader_capture(vice_directx_renderer_context_t *context, video_canvas_t *canvas,
+                           int flipidx, bool interlaced, unsigned int width, unsigned int height,
+                           unsigned char *rgb)
+{
+    D3D11_TEXTURE2D_DESC desc;
+    D3D11_MAPPED_SUBRESOURCE mapped;
+    HRESULT result = S_OK;
+    float rect[4];
+    float pic_w = context->render_dest_rect.right - context->render_dest_rect.left;
+    float pic_h = context->render_dest_rect.bottom - context->render_dest_rect.top;
+    float aspect = (pic_w > 0.0f && pic_h > 0.0f) ? pic_w / pic_h : 4.0f / 3.0f;
+    unsigned int x;
+    unsigned int y;
+
+    if (context->capture_texture_width != width || context->capture_texture_height != height) {
+        shader_capture_destroy(context);
+        ZeroMemory(&desc, sizeof(desc));
+        desc.Width            = width;
+        desc.Height           = height;
+        desc.MipLevels        = 1;
+        desc.ArraySize        = 1;
+        desc.Format           = DXGI_FORMAT_B8G8R8A8_UNORM;
+        desc.SampleDesc.Count = 1;
+        desc.Usage            = D3D11_USAGE_DEFAULT;
+        desc.BindFlags        = D3D11_BIND_RENDER_TARGET;
+        result = context->d3d_device->CreateTexture2D(&desc, NULL, &context->capture_texture);
+        if (SUCCEEDED(result)) {
+            result = context->d3d_device->CreateRenderTargetView(context->capture_texture, NULL,
+                                                                &context->capture_rtv);
+        }
+        if (SUCCEEDED(result)) {
+            desc.Usage          = D3D11_USAGE_STAGING;
+            desc.BindFlags      = 0;
+            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+            result = context->d3d_device->CreateTexture2D(&desc, NULL, &context->capture_staging);
+        }
+        if (FAILED(result)) {
+            vice_directx_impl_log_windows_error("GPU CRT shader capture texture");
+            shader_capture_destroy(context);
+            return false;
+        }
+        context->capture_texture_width = width;
+        context->capture_texture_height = height;
+    }
+
+    /* the picture as large as fits, centred */
+    if (aspect > (float)width / (float)height) {
+        rect[0] = 0.0f;
+        rect[2] = (float)width;
+        rect[1] = ((float)height - (float)width / aspect) * 0.5f;
+        rect[3] = rect[1] + (float)width / aspect;
+    } else {
+        rect[1] = 0.0f;
+        rect[3] = (float)height;
+        rect[0] = ((float)width - (float)height * aspect) * 0.5f;
+        rect[2] = rect[0] + (float)height * aspect;
+    }
+
+    shader_set_constants(context, canvas, flipidx, interlaced, rect);
+    shader_screen_pass_size(context, context->capture_rtv, width, height);
+    context->d3d_device_context->CopyResource(context->capture_staging, context->capture_texture);
+    /* the window's constants again (a repeated present draws once more) */
+    shader_set_constants(context, canvas, flipidx, interlaced, NULL);
+
+    result = context->d3d_device_context->Map(context->capture_staging, 0, D3D11_MAP_READ, 0, &mapped);
+    if (FAILED(result)) {
+        vice_directx_impl_log_windows_error("GPU CRT shader capture readback");
+        return false;
+    }
+    for (y = 0; y < height; y++) {
+        const unsigned char *src = (const unsigned char *)mapped.pData + (size_t)y * mapped.RowPitch;
+        unsigned char *dst = rgb + (size_t)y * width * 3;
+
+        for (x = 0; x < width; x++) {
+            /* B8G8R8A8 -> RGB */
+            dst[x * 3]     = src[x * 4 + 2];
+            dst[x * 3 + 1] = src[x * 4 + 1];
+            dst[x * 3 + 2] = src[x * 4];
+        }
+    }
+    context->d3d_device_context->Unmap(context->capture_staging, 0);
+    return true;
+}
+
+/**
+ * \brief Do a shader capture if one was asked for (render thread)
+ *
+ * \param[in]   possible    the GPU shader drew this frame; else the
+ *                          request fails at once
+ */
+static void shader_capture_if_requested(vice_directx_renderer_context_t *context, video_canvas_t *canvas,
+                                        int flipidx, bool interlaced, bool possible)
+{
+    bool ok;
+
+    pthread_mutex_lock(&context->capture_lock);
+    if (context->capture_state == DX_CAPTURE_REQUESTED) {
+        ok = possible && context->capture_rgb != NULL
+             && shader_capture(context, canvas, flipidx, interlaced,
+                               context->capture_width, context->capture_height,
+                               context->capture_rgb);
+        context->capture_state = ok ? DX_CAPTURE_DONE : DX_CAPTURE_FAILED;
+        pthread_cond_broadcast(&context->capture_cond);
+    }
+    pthread_mutex_unlock(&context->capture_lock);
 }
 
 /** \brief Make sure the render targets of the screen pass exist */
@@ -1879,6 +2026,7 @@ static void destroy_size_dependent_resources(vice_directx_renderer_context_t *co
 
 static void destroy_device_dependent_resources(vice_directx_renderer_context_t *context)
 {
+    shader_capture_destroy(context);
     crt_destroy_shaders(context);
     context->crt_failed = false;
     shader_destroy(context);
@@ -2187,7 +2335,7 @@ void vice_directx_impl_async_render(void *job_data, void *pool_data)
     if (gpu_shader) {
         if (shader_create_shaders(context) && shader_create_targets(context)
             && context->shader_frame_texture[0] && shader_create_history(context)) {
-            shader_set_constants(context, canvas, flipidx, interlaced);
+            shader_set_constants(context, canvas, flipidx, interlaced, NULL);
             if (new_frame) {
                 shader_afterglow_pass(context);
             }
@@ -2205,9 +2353,15 @@ draw_frame:
         }
         shader_screen_pass(context, crt_subframe_count ? context->shader_crt_source_rtv
                                                        : context->crt_backbuffer_rtv);
+        if (!showing_repeat) {
+            shader_capture_if_requested(context, canvas, flipidx, interlaced, true);
+        }
         result = S_OK;
         goto frame_drawn;
     }
+
+    /* no GPU shader picture this frame: a capture request fails */
+    shader_capture_if_requested(context, canvas, flipidx, interlaced, false);
 
     /*
      * Each frame, set the backbuffer bitmap as the Direct2D render target.

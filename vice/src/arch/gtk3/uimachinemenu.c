@@ -614,6 +614,10 @@ static ui_menu_item_t snapshot_menu[] = {
         .type     = UI_MENU_TYPE_ITEM_ACTION,
         .action   = ACTION_SCREENSHOT_QUICKSAVE
     },
+    {   .label    = "Save GPU CRT shader screenshot (1440x1080)",
+        .type     = UI_MENU_TYPE_ITEM_ACTION,
+        .action   = ACTION_SCREENSHOT_SHADER
+    },
     UI_MENU_TERMINATOR
 };
 

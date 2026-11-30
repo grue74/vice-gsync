@@ -801,7 +801,8 @@ static const mon_cmds_t mon_cmd_array[] = {
       "\"<filename>\" [<Format>]",
       "Take a screenshot. Format is:"
       " default = BMP, 1 = PCX, 2 = PNG, 3 = GIF, 4 = IFF,"
-      " 5 = CSDb (unfiltered PNG with normal borders, 384x272 on a PAL C64).",
+      " 5 = CSDb (unfiltered PNG with normal borders, 384x272 on a PAL C64),"
+      " 6 = GPU CRT shader picture (1440x1080 PNG, needs that render filter).",
       FILENAME_ARG
     },
 

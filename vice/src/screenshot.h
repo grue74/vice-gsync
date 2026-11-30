@@ -159,6 +159,21 @@ int screenshot_resources_init(void);
 int screenshot_cmdline_options_init(void);
 void screenshot_ui_auto_screenshot(void);
 int screenshot_save_csdb(const char *filename, struct video_canvas_s *canvas);
+
+/* GPU CRT shader capture: fixed size of shader screenshots and videos */
+#define SCREENSHOT_SHADER_WIDTH     1440
+#define SCREENSHOT_SHADER_HEIGHT    1080
+
+/** \brief  Draw the GPU CRT shader picture of a canvas at width x height
+ *          into rgb (RGB24, width * height * 3 bytes); 0 on success.
+ *          Set by UIs with a GPU shader (GTK3); NULL elsewhere. */
+typedef int (*screenshot_shader_capture_t)(struct video_canvas_s *canvas,
+                                           unsigned int width, unsigned int height,
+                                           uint8_t *rgb);
+void screenshot_set_shader_capture(screenshot_shader_capture_t func);
+int screenshot_save_shader(const char *drvname, const char *filename,
+                           struct video_canvas_s *canvas);
+void screenshot_ui_shader_screenshot(void);
 void screenshot_ui_csdb_screenshot(void);
 
 #ifdef FEATURE_CPUMEMHISTORY
