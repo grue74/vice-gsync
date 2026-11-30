@@ -452,6 +452,12 @@ reSIDfp used one value for both capacitors.
   long to be usable and ignored every newer tunable.
 - VSID: the SID panel scrolls, and the window is made lower and moved up when
   it opens taller than the screen's work area (it didn't fit on a laptop).
+- VSID: the player column (tune info, controls, SID panel) and the STIL /
+  playlist side are split by a divider that can be dragged, so the sliders
+  and the curve graph can be made wider. The width is kept in the new
+  resource `VSIDPlayerWidth` (pixels, 0 = natural width; saved with the
+  other settings); without a saved width the column opens 100 px wider than
+  its natural width, and the window grows by the same amount.
 
 **Measured** (voice 3 white noise through the lowpass at resonance 15,
 recorded to wav, 2-pole fit of the spectrum; repeat runs agree within 0.2 %):
