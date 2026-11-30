@@ -21,28 +21,40 @@ SHADER = {
 VISUAL = {
     "renderer": (["-VICIIfilter", "1"],
         "Check the startup log says Metal on macOS (or names the OpenGL initialization failure). "
-        "In Settings > GPU CRT shader, enable GPU CRT shader without restarting. "
+        "In Settings > Display > GPU CRT shader, enable GPU CRT shader without restarting. "
         "The picture must gain curvature/scanlines and the log must say enabled live, using OpenGL. "
-        "Toggle it off/on repeatedly; the emulator must continue running. OpenGL stays selected for this session."),
+        "Repeat while paused or in the monitor: the current picture must remain visible and gain the shader "
+        "without resuming. Toggle it off/on repeatedly; the emulator must continue running. "
+        "OpenGL stays selected for this session."),
     "shader": (["-VICIIfilter", "3"],
-        "In Settings > GPU CRT shader, toggle the shader off/on. Move curvature, scanlines, mask, "
+        "In Settings > Display > GPU CRT shader, toggle the shader off/on. Move curvature, scanlines, mask, "
         "halation, afterglow and monitor-type controls. Each must change the picture immediately. "
-        "Try Settings > GPU CRT shader controls too; Reset to defaults must restore the default look. "
+        "Try the Settings menu > GPU CRT shader controls... too; Reset to defaults must restore the default look. "
         "Afterglow needs moving content; supply --program with a scrolling demo."),
     "pacing": (["-VICIIvsync", "-VICIIframepacing", "-VICIIframedoubling", "0"],
-        "In Settings > Host > Display > Synchronization, toggle steady frame pacing and VSync "
+        "In Settings > Display > Host display > Synchronization, toggle steady frame pacing and VSync "
         "while a scrolling program runs. Compare smoothness; no restart or hang. "
-        "Try warp on/off: normal speed and pacing must return after warp."),
+        "Try warp on/off: normal speed and pacing must return after warp. "
+        "For a quantitative comparison, leave controls unchanged in the arrival and steady captures. "
+        "PASS: dropped 0, late 0; steady new-frame interval sd and mean interval/nominal no worse than arrival. "
+        "On Metal require actual presentation coverage of every row and compare actual interval sd."),
     "doubling": (["-VICIIvsync", "-VICIIframepacing", "-VICIIframedoubling", "1"],
-        "On a 120 Hz+ display switch Frame doubling Off / Automatic / Forced live. "
+        "In Settings > Display > Host display > Synchronization, switch Frame doubling Off / Automatic / Forced live. "
         "Automatic repeats only above 2.2 times the emulated rate; Forced requests repeats regardless. "
-        "Close the emulator and inspect the captured CSV: R rows are repeats, N rows are new content. "
+        "Then measure each mode unchanged for at least 30 seconds; each gets its own capture. "
+        "PASS in the analyzer: Off repeat 0; Automatic repeat approximately equals new on a display at least "
+        "2.2 times the emulated rate (PAL: at least 110 Hz); dropped 0 and late 0; "
+        "new-frame interval sd and mean interval/nominal no worse than Off. "
+        "Metal must report every row presented with full actual coverage; compare actual interval sd. "
+        "Renderer default keeps Metal doubling off until Automatic or Forced is explicitly selected. "
         "Repeat with the GPU shader selected to compare OpenGL with Metal."),
     "vrr": (["-VICIIvsync", "-VICIIframepacing", "-VICIIframedoubling", "1"],
         "Enable Variable refresh rate in macOS Displays on an Adaptive-Sync monitor. "
         "Focus the emulator, compare windowed/fullscreen scrolling, then repeat at fixed refresh. "
         "Use the monitor's refresh-rate OSD if available. CPU OpenGL timestamps cannot prove scanout or G-Sync. "
-        "Metal presented_ms is actual presentation feedback when available; inspect coverage in the analyzer."),
+        "Metal presented_ms is actual presentation feedback when available. "
+        "PASS: dropped 0 and late 0; full actual coverage on Metal; Variable interval sd and mean "
+        "interval/nominal no worse than Fixed. Physical VRR also needs the monitor OSD or a visual judgment."),
 }
 
 
@@ -73,6 +85,7 @@ def automatic(binary, data, output):
             raise RuntimeError(f"missing option {option}")
     print("STEP shader, pacing and doubling command-line resource round trips")
     profiles = [
+        ("defaults", [], {"VICIIFramePacing": 1, "VICIIFrameDoubling": 3}),
         ("arrival", ["+VICIIframepacing", "+VICIIvsync", "-VICIIfilter", "0"],
             {"VICIIFramePacing": 0, "VICIIVSync": 0, "VICIIFilter": 0}),
         ("paced", ["-VICIIframepacing", "-VICIIvsync", "-VICIIframedoubling", "0"],
@@ -95,17 +108,19 @@ def automatic(binary, data, output):
             if actual.get(resource) != str(value):
                 raise RuntimeError(f"{name}: {resource}: expected {value}, got {actual.get(resource)}")
     print("STEP saved configuration reload")
-    reloaded = output / "reloaded.ini"
-    run(base + ["-config", str(output / "shader.ini"), "-sounddev", "dummy", "-limitcycles", "1000",
-                "-dumpconfig", str(reloaded)], output / "reload.log", expected_exit=1)
-    loaded = read_resources(reloaded)
-    for resource, value in read_resources(output / "shader.ini").items():
-        if resource.startswith("VICII") and loaded.get(resource) != value:
-            raise RuntimeError(f"saved resource {resource} did not survive reload")
+    for profile in ("arrival", "forced"):
+        saved = output / f"{profile}.ini"
+        reloaded = output / f"reloaded-{profile}.ini"
+        run(base + ["-config", str(saved), "-sounddev", "dummy", "-limitcycles", "1000",
+                    "-dumpconfig", str(reloaded)], output / f"reload-{profile}.log", expected_exit=1)
+        loaded = read_resources(reloaded)
+        for resource, value in read_resources(saved).items():
+            if resource.startswith("VICII") and loaded.get(resource) != value:
+                raise RuntimeError(f"saved resource {resource} did not survive reload")
     print("STEP live resource callbacks in one console session (no renderer)")
     commands, expected = [], []
     values = {"VICIIFilter": (3, 0, 3, 1), "VICIIVSync": (0, 1),
-              "VICIIFramePacing": (0, 1, 0, 1), "VICIIFrameDoubling": (0, 2, 1, 0)}
+              "VICIIFramePacing": (0, 1, 0, 1), "VICIIFrameDoubling": (0, 2, 1, 3, 0)}
     values.update({"VICIICRTShader" + name: pair for name, pair in SHADER.items()})
     for resource, choices in values.items():
         for value in choices:
@@ -129,26 +144,38 @@ def automatic(binary, data, output):
 
 
 def visual(binary, data, output, program, step, dry_run):
+    variants = {
+        "pacing": [("arrival", ["+VICIIframepacing"]), ("steady", ["-VICIIframepacing"])],
+        "doubling": [("off", ["-VICIIframedoubling", "0"]),
+                     ("automatic", ["-VICIIframedoubling", "1"]),
+                     ("forced", ["-VICIIframedoubling", "2"])],
+        "vrr": [("fixed", []), ("variable", [])],
+    }
     for name, (options, instructions) in VISUAL.items():
         if step and name != step:
             continue
-        stats = output / f"visual-{name}.csv"
-        command = [str(binary), "-default", "-directory", str(data)] + options
-        if program:
-            command += ["-autostart", str(program)]
-        print(f"\nSTEP {name}: {instructions}\nClose the emulator to finish this step.")
-        print(f"VICE_PRESENT_STATS={shlex.quote(str(stats))} {shlex.join(command)}")
-        if not dry_run:
-            input("Press Enter to launch this visual step, or Ctrl-C to stop: ")
-            env = dict(os.environ, VICE_PRESENT_STATS=str(stats))
-            with (output / f"visual-{name}.log").open("w") as log:
-                subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
-            files = sorted(output.glob(stats.name + "*"))
-            if files:
-                run([sys.executable, str(ROOT / "vice/src/arch/gtk3/present_stats.py")]
-                    + list(map(str, files)), output / f"visual-{name}-analysis.log")
-            else:
-                raise RuntimeError(f"no present statistics produced for {name}")
+        for variant, extra in variants.get(name, [("", [])]):
+            capture = f"{name}-{variant}" if variant else name
+            stats = output / f"visual-{capture}.csv"
+            command = [str(binary), "-default", "-directory", str(data)] + options + extra
+            if program:
+                command += ["-autostart", str(program)]
+            print(f"\nSTEP {capture}: {instructions}")
+            if name == "vrr":
+                print(f"Set macOS Displays to {variant} refresh before launching this capture.")
+            print("Keep the window focused for at least 30 seconds; close the emulator to finish.")
+            print(f"VICE_PRESENT_STATS={shlex.quote(str(stats))} {shlex.join(command)}")
+            if not dry_run:
+                input("Press Enter to launch this visual step, or Ctrl-C to stop: ")
+                env = dict(os.environ, VICE_PRESENT_STATS=str(stats))
+                with (output / f"visual-{capture}.log").open("w") as log:
+                    subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+                files = sorted(output.glob(stats.name + "*"))
+                if files:
+                    print(run([sys.executable, str(ROOT / "vice/src/arch/gtk3/present_stats.py")]
+                        + list(map(str, files)), output / f"visual-{capture}-analysis.log"))
+                else:
+                    raise RuntimeError(f"no present statistics produced for {capture}")
 
 
 def main():
