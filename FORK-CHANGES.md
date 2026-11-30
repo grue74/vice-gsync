@@ -596,9 +596,11 @@ came.
 
 **What:**
 - A connection that sends an IAC byte is treated as telnet. Its telnet commands
-  are filtered out and every option is refused, so the client keeps its default
-  mode (local echo and line editing, whole lines sent). Output to it gets CR LF
-  line ends and a 0xff byte is sent twice.
+  are filtered out and answered. Output to it gets CR LF line ends and a 0xff
+  byte is sent twice. Since section 18, VICE offers character mode and runs a
+  screen editor for the client; a client that refuses keeps its default mode
+  (local echo and line editing, whole lines sent), which was the only mode
+  before.
 - Plain clients never send IAC, so their output is unchanged.
 - NUL bytes are dropped, and CR LF / CR NUL is one line end even when split
   across two packets.
@@ -959,6 +961,7 @@ before the merge. Not tested with a unit yet.
 ## 18. Monitor: screen editor, C64 font, PETSCII or screen code text
 
 Files: `src/monitor/mon_memory.c`, `src/monitor/mon_memory.h`,
+`src/monitor/monitor_network.c`, `src/monitor/monitor_network.h`, `src/monitor/mon_util.c`,
 `src/monitor/monitor.c`, `src/monitor/mon_lex.l`, `src/monitor/mon_parse.y`,
 `src/monitor/mon_command.c`, `src/arch/gtk3/uimon.c`,
 `src/arch/gtk3/widgets/settings_monitor.c`,
@@ -983,6 +986,22 @@ the cursor up to a line, type over the bytes and press Return.
   Command history is on Page Up / Page Down (and Ctrl+P / Ctrl+N), since the
   arrow keys move the cursor now. The cursor position linenoise expects is kept
   with the terminal's saved cursor and restored before any monitor output.
+- The same screen editor over telnet (PuTTY), in `monitor_network.c`. On the
+  client's first telnet command VICE offers WILL ECHO and WILL/DO SGA and asks
+  DO NAWS (window size). Once the client agrees to both and sends its size, it
+  is in character mode: VICE clears its screen, echoes and edits itself, and
+  keeps a copy of the client's screen. Every byte sent goes through that copy,
+  the cursor is placed with absolute moves, and wrapping follows xterm/PuTTY (a
+  character in the last column wraps only when the next one comes). At the
+  prompt the keys edit the command line (Left/Right, Home/End, Backspace,
+  Delete, Ctrl+A/E/K/U/L, history on Page Up/Down and Ctrl+P/N). Up leaves the
+  prompt and works as in the window; Insert also moves the rest of the row
+  right. A window resize redraws the screen from the copy, and so does Ctrl+L.
+  Keys typed ahead (a paste) run line by line, each after its own prompt. In
+  character mode any key stops a running machine (before, the first line did).
+  Anything but printable ASCII is sent as `.`, so every cell is one column on a
+  UTF-8 terminal. A client that refuses ECHO or SGA, or sends no window size,
+  stays in line mode as before; plain clients (no IAC) are not affected.
 - Text column of memory dumps: PETSCII (as before) or screen codes, resource
   `MonitorTextColumn` (`-montextcolumn 0|1`), monitor command
   `textmode [petscii|screen]`, and "Memory dump text" on Settings > Monitor.
@@ -995,4 +1014,10 @@ the cursor up to a line, type over the bytes and press Return.
 Tested: the `>` cut and `textmode` through the remote monitor of a headless
 x64sc (`vice/out/fitwork/montest/montest.py`, 14 checks); the bundled Pet Me
 64 has a glyph for every code point the monitor uses. The screen editor in the
-window is not tested yet. The telnet (PuTTY) screen editor is not done.
+window is not tested yet. The telnet screen editor: 40 checks with a client
+that negotiates byte for byte like PuTTY (captured from plink) and shows the
+output in the pyte terminal emulator; Ctrl+L redraws from VICE's copy, which
+must give the same screen (`vice/out/fitwork/montest/telnettest.py`), covering
+line and screen editing, 80-column and wrapped lines, scrolling, a split
+escape sequence, a paste, resizes, and a client that refuses character mode.
+Not yet tried in PuTTY itself.
