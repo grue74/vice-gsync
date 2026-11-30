@@ -1244,3 +1244,17 @@ exist yet, `vice/out/fitwork/montest/soundretrytest.py`): the folder appearing
 after 3 s gives two retries, then the device opens and sound stays on; a
 folder that never appears gives five retries 1..5 s apart and then the old
 "giving up". Builds on Linux (WSL).
+
+**Windows too (2026-11-30):** `vice\build\windows\build.cmd` finds MSYS2
+(`C:\msys64` or `MSYS2_ROOT`) and runs `vice/build/windows/build.sh` in its
+MINGW64 shell: `--deps` installs the MSYS2 packages (pacman), then the same
+autogen / configure (the release options) / build steps in `vice\out\windows`,
+and `make bindist` to a ready-to-run folder `GTK3VICE-3.10-local-win64`
+(`--name`, `--no-dist`, `--clean`). README: "Build on Windows".
+A committed `.gitattributes` now keeps every clone LF, whatever
+`core.autocrlf` says: Git for Windows checks out CRLF by default, and VICE's
+build then fails ("generated infocontrib.h contains content that is not valid
+iso-8859-x"); `*.cmd`/`*.bat` get CRLF; the 69 files upstream keeps as CRLF
+are left alone. Tested from a fresh clone with Git for Windows' defaults:
+first run 8.5 min, second run 18 s, the folder has the same 1226 files as the
+release zip and x64sc starts.
