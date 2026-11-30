@@ -58,8 +58,9 @@ The vendor's driver has to go, and WinUSB takes its place, once per model
    "Replace Driver" (or "Install Driver").
 3. Plug the unit out and in.
 
-Programs that use the vendor's `hardsid.dll` (and VICE's older "HardSID"
-engine) no longer see the unit then; programs that use WinUSB (VICE's
+Programs that use the vendor's `hardsid.dll` no longer see the unit then
+(VICE's old "HardSID" engine, which used that DLL, is gone from the Windows
+build); programs that use WinUSB (VICE's
 "HardSID USB" engine, ACID64, flipSID) do. Zadig can put the vendor's driver
 back the same way.
 

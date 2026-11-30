@@ -968,6 +968,14 @@ bind **WinUSB** to "HardSID 4U" (USB ID 6581:8580) with Zadig, replug, then
 choose the "HardSID USB" engine. Programs that use `hardsid.dll` won't see
 the unit after that (Zadig can put the vendor driver back).
 
+**Old hardsid.dll driver removed (Windows, 2026-11-30):** VICE's old
+"HardSID" engine on Windows only loaded the vendor's `hardsid.dll`; with WinUSB
+bound for "HardSID USB" that DLL can't reach the unit, so the driver
+(`hardsid-win32-drv.c`, `hs-win32-dll.c`, `hs-win32.h`) is gone and configure
+no longer defines `HAVE_HARDSID` on Windows. The "HardSID" engine is no longer
+listed there; a saved `SidEngine` of it falls back to the default engine. The
+Linux "HardSID" engine (old ISA/PCI cards through the kernel driver) stays.
+
 Tested: the merged tree builds (MinGW64, the release options), x64sc lists the
 engine and its options, and the CPU/Lorenz tests give the same results as
 before the merge. Tested on real hardware on Windows by a user (reported

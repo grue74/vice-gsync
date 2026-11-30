@@ -846,10 +846,8 @@ if test x"$is_win32" = "xyes" -o x"$is_win32_gtk3" = "xyes"; then
     AC_MSG_RESULT([no (USBSID-Pico disabled)])
   fi
 
-  if test x"$enable_hardsid" != "xno"; then
-    AC_DEFINE(HAVE_HARDSID,,[Support for HardSID.])
-    HAVE_HARDSID_SUPPORT="yes"
-  fi
+  dnl HardSID on Windows: the "HardSID USB" engine (--enable-hardsidusb, below);
+  dnl the old driver through the vendor's hardsid.dll was removed (vice-gsync).
   if test x"$enable_parsid" = "xyes"; then
     AC_DEFINE(HAVE_PARSID,,[Support for ParSID.])
     AM_CONDITIONAL(HAVE_PARSID, true)
