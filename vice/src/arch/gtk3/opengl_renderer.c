@@ -60,6 +60,11 @@
 
 log_t opengl_log = LOG_DEFAULT;
 
+#define GL_CAPTURE_IDLE         0
+#define GL_CAPTURE_REQUESTED    1
+#define GL_CAPTURE_DONE         2
+#define GL_CAPTURE_FAILED       3
+
 #define CANVAS_LOCK() pthread_mutex_lock(&canvas->lock)
 #define CANVAS_UNLOCK() pthread_mutex_unlock(&canvas->lock)
 #define RENDER_LOCK() pthread_mutex_lock(&context->render_lock)
@@ -138,6 +143,8 @@ static void vice_opengl_initialise_canvas(video_canvas_t *canvas)
 
     context->canvas_lock_ptr = &canvas->lock;
     pthread_mutex_init(&context->render_lock, NULL);
+    pthread_mutex_init(&context->capture_lock, NULL);
+    pthread_cond_init(&context->capture_cond, NULL);
     context->render_queue = render_queue_create();
 
     canvas->renderer_context = context;
@@ -162,6 +169,8 @@ static void vice_opengl_destroy_context(video_canvas_t *canvas)
     context->render_queue = NULL;
 
     pthread_mutex_destroy(&context->render_lock);
+    pthread_mutex_destroy(&context->capture_lock);
+    pthread_cond_destroy(&context->capture_cond);
 
     lib_free(context);
 
@@ -222,6 +231,10 @@ static void on_widget_realized(GtkWidget *widget, gpointer data)
     context->crt_history_width = 0;
     context->crt_history_height = 0;
     context->crt_failed = false;
+    context->capture_fbo = 0;
+    context->capture_texture = 0;
+    context->capture_texture_width = 0;
+    context->capture_texture_height = 0;
 
     vice_opengl_renderer_clear_current(context);
 
@@ -1052,17 +1065,13 @@ static void crt_glow_passes(context_t *context)
 }
 
 /** \brief Screen pass: draw the afterglow result with the CRT look (viewport already set) */
-static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float scale_x, float scale_y)
+static void crt_screen_pass_rect(video_canvas_t *canvas, context_t *context, float left, float top,
+                                 float pic_w, float pic_h, float view_h, bool capture)
 {
     GLuint program = context->crt_program_screen;
     video_render_config_t *config = canvas->videoconfig;
-    float view_w = (float)context->gl_backing_layer_width;
-    float view_h = (float)context->gl_backing_layer_height;
-    float pic_w = view_w * scale_x;
-    float pic_h = view_h * scale_y;
-    float left = (view_w - pic_w) * 0.5f;
-    float top = (view_h - pic_h) * 0.5f;
     float sharpness = pic_w / (float)context->crt_history_width * 0.5f;
+    int mask_size = config->crt_shader_mask_size;
     float beam_dark;
     float beam_bright;
     crt_shader_mask_t mask;
@@ -1074,8 +1083,13 @@ static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float sc
     crt_bind_texture(program, "history", 0, context->crt_history_texture[context->crt_history_current]);
     crt_bind_texture(program, "glow", 1, context->crt_glow_texture[1]);
     glUniform4f(glGetUniformLocation(program, "rect"), left, top, left + pic_w, top + pic_h);
-    glUniform4f(glGetUniformLocation(program, "bg"),
-                context->native_view_bg_r, context->native_view_bg_g, context->native_view_bg_b, 1.0f);
+    if (capture) {
+        /* a screenshot is black around the tube, whatever the window's colour */
+        glUniform4f(glGetUniformLocation(program, "bg"), 0.0f, 0.0f, 0.0f, 1.0f);
+    } else {
+        glUniform4f(glGetUniformLocation(program, "bg"),
+                    context->native_view_bg_r, context->native_view_bg_g, context->native_view_bg_b, 1.0f);
+    }
     glUniform2f(glGetUniformLocation(program, "frame"),
                 (float)context->crt_history_width, (float)context->crt_history_height);
     glUniform2f(glGetUniformLocation(program, "flip"),
@@ -1091,8 +1105,13 @@ static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float sc
                            &beam_dark, &beam_bright);
     glUniform1f(glGetUniformLocation(program, "beam_dark"), beam_dark);
     glUniform1f(glGetUniformLocation(program, "beam_bright"), beam_bright);
+    /* a capture (1080 lines) gets a 3 pixel RGB triad unless a size is set:
+       "auto" would pick the 2 pixel magenta/green mask there */
+    if (capture && mask_size != 2 && mask_size != 3 && mask_size != 4 && mask_size != 6) {
+        mask_size = 3;
+    }
     crt_shader_mask_params(mono ? 0 : config->crt_shader_mask_type, config->crt_shader_mask,
-                           config->crt_shader_mask_size, config->crt_shader_bloom, pic_h, &mask);
+                           mask_size, config->crt_shader_bloom, pic_h, &mask);
     glUniform1f(glGetUniformLocation(program, "mask_type"), mask.type);
     glUniform1f(glGetUniformLocation(program, "mask_size"), mask.size);
     glUniform1f(glGetUniformLocation(program, "mask_dark"), mask.dark);
@@ -1110,6 +1129,126 @@ static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float sc
 
     crt_unbind_textures();
     glUseProgram(0);
+}
+
+/** \brief Screen pass into the window, the picture scaled by scale_x/y */
+static void crt_screen_pass(video_canvas_t *canvas, context_t *context, float scale_x, float scale_y)
+{
+    float view_w = (float)context->gl_backing_layer_width;
+    float view_h = (float)context->gl_backing_layer_height;
+    float pic_w = view_w * scale_x;
+    float pic_h = view_h * scale_y;
+
+    crt_screen_pass_rect(canvas, context, (view_w - pic_w) * 0.5f, (view_h - pic_h) * 0.5f,
+                         pic_w, pic_h, view_h, false);
+}
+
+/**
+ * \brief Draw the screen pass into the capture framebuffer and read it back
+ *
+ * The picture keeps the window's aspect ratio (aspect), centred in width x
+ * height. Uses the afterglow (and halation) results of the current frame.
+ * Leaves the window's framebuffer bound again.
+ */
+static bool crt_capture(video_canvas_t *canvas, context_t *context, float aspect,
+                        unsigned int width, unsigned int height, unsigned char *rgb)
+{
+    unsigned char *rows;
+    float pic_w;
+    float pic_h;
+    unsigned int x;
+    unsigned int y;
+    bool ok = true;
+
+    if (context->capture_texture_width != width || context->capture_texture_height != height) {
+        if (!context->capture_fbo) {
+            glGenFramebuffers(1, &context->capture_fbo);
+        }
+        if (!context->capture_texture) {
+            glGenTextures(1, &context->capture_texture);
+        }
+        glBindTexture(GL_TEXTURE_2D, context->capture_texture);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, (GLsizei)width, (GLsizei)height, 0,
+                     GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        context->capture_texture_width = width;
+        context->capture_texture_height = height;
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, context->capture_fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                           context->capture_texture, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) {
+        log_error(opengl_log, "GPU CRT shader capture framebuffer is not complete");
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        return false;
+    }
+    glViewport(0, 0, (GLsizei)width, (GLsizei)height);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+
+    /* the picture as large as fits, centred */
+    if (aspect > (float)width / (float)height) {
+        pic_w = (float)width;
+        pic_h = (float)width / aspect;
+    } else {
+        pic_h = (float)height;
+        pic_w = (float)height * aspect;
+    }
+    crt_screen_pass_rect(canvas, context, ((float)width - pic_w) * 0.5f, ((float)height - pic_h) * 0.5f,
+                         pic_w, pic_h, (float)height, true);
+
+    /* read back: GL rows go bottom up */
+    rows = lib_malloc((size_t)width * height * 4);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glReadPixels(0, 0, (GLsizei)width, (GLsizei)height, GL_RGBA, GL_UNSIGNED_BYTE, rows);
+    if (glGetError() != GL_NO_ERROR) {
+        log_error(opengl_log, "GPU CRT shader capture readback failed");
+        ok = false;
+    } else {
+        for (y = 0; y < height; y++) {
+            const unsigned char *src = rows + (size_t)(height - 1 - y) * width * 4;
+            unsigned char *dst = rgb + (size_t)y * width * 3;
+
+            for (x = 0; x < width; x++) {
+                dst[x * 3]     = src[x * 4];
+                dst[x * 3 + 1] = src[x * 4 + 1];
+                dst[x * 3 + 2] = src[x * 4 + 2];
+            }
+        }
+    }
+    lib_free(rows);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    vice_opengl_renderer_set_viewport(context);
+    return ok;
+}
+
+/**
+ * \brief Do a shader capture if one was asked for (render thread)
+ *
+ * \param[in]   possible    the GPU shader drew this frame; else the
+ *                          request fails at once
+ */
+static void crt_capture_if_requested(video_canvas_t *canvas, context_t *context,
+                                     float scale_x, float scale_y, bool possible)
+{
+    float aspect = ((float)context->gl_backing_layer_width * scale_x)
+                   / ((float)context->gl_backing_layer_height * scale_y);
+    bool ok;
+
+    pthread_mutex_lock(&context->capture_lock);
+    if (context->capture_state == GL_CAPTURE_REQUESTED) {
+        ok = possible && context->capture_rgb != NULL
+             && crt_capture(canvas, context, aspect > 0.0f ? aspect : 4.0f / 3.0f,
+                            context->capture_width, context->capture_height,
+                            context->capture_rgb);
+        context->capture_state = ok ? GL_CAPTURE_DONE : GL_CAPTURE_FAILED;
+        pthread_cond_broadcast(&context->capture_cond);
+    }
+    pthread_mutex_unlock(&context->capture_lock);
 }
 
 static void legacy_render(video_canvas_t *canvas, float scale_x, float scale_y)
@@ -1473,10 +1612,20 @@ draw_frame:
     /* Invoke the appropriate renderer */
     if (gpu_shader) {
         crt_screen_pass(canvas, context, scale_x, scale_y);
+#ifndef MACOS_COMPILE
+        if (!showing_repeat)
+#endif
+        {
+            crt_capture_if_requested(canvas, context, scale_x, scale_y, true);
+        }
     } else if (context->gl_context_is_legacy) {
         legacy_render(canvas, scale_x, scale_y);
     } else {
         modern_render(canvas, scale_x, scale_y);
+    }
+    if (!gpu_shader) {
+        /* no GPU shader picture: a capture request fails */
+        crt_capture_if_requested(canvas, context, scale_x, scale_y, false);
     }
 
 #ifndef MACOS_COMPILE
@@ -1675,11 +1824,61 @@ static GLuint create_shader_program(char *vertex_shader_filename, char *fragment
 
 /******/
 
+/** \brief Draw the GPU shader picture at width x height and read it back
+ *
+ * Asks the render thread for it and waits (up to 2 seconds). Called from the
+ * emulation thread (vsync callback, monitor); the render thread is kicked, so
+ * it also works while the emulation is paused.
+ *
+ * \return 0 on success, -1 if not possible
+ */
+static int vice_opengl_capture_shader(video_canvas_t *canvas, unsigned int width,
+                                      unsigned int height, uint8_t *rgb)
+{
+    context_t *context = canvas->renderer_context;
+    struct timespec deadline;
+    int rc;
+
+    if (!context || canvas->videoconfig->filter != VIDEO_FILTER_GPU) {
+        return -1;
+    }
+
+    pthread_mutex_lock(&context->capture_lock);
+    context->capture_width = width;
+    context->capture_height = height;
+    context->capture_rgb = rgb;
+    context->capture_state = GL_CAPTURE_REQUESTED;
+
+    CANVAS_LOCK();
+    if (context->render_thread) {
+        render_thread_push_job(context->render_thread, render_thread_render);
+    }
+    CANVAS_UNLOCK();
+
+    clock_gettime(CLOCK_REALTIME, &deadline);
+    deadline.tv_sec += 2;
+    while (context->capture_state == GL_CAPTURE_REQUESTED) {
+        if (pthread_cond_timedwait(&context->capture_cond, &context->capture_lock, &deadline) != 0) {
+            break;  /* timed out */
+        }
+    }
+    rc = context->capture_state == GL_CAPTURE_DONE ? 0 : -1;
+    if (rc < 0) {
+        log_error(opengl_log, "GPU shader capture %s",
+                  context->capture_state == GL_CAPTURE_REQUESTED ? "timed out" : "failed");
+    }
+    context->capture_state = GL_CAPTURE_IDLE;
+    context->capture_rgb = NULL;
+    pthread_mutex_unlock(&context->capture_lock);
+    return rc;
+}
+
 vice_renderer_backend_t vice_opengl_backend = {
     vice_opengl_initialise_canvas,
     vice_opengl_update_context,
     vice_opengl_destroy_context,
     vice_opengl_refresh_rect,
     vice_opengl_on_ui_frame_clock,
-    vice_opengl_set_palette
+    vice_opengl_set_palette,
+    vice_opengl_capture_shader
 };

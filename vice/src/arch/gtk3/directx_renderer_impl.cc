@@ -1108,9 +1108,10 @@ static void shader_set_constants(vice_directx_renderer_context_t *context, video
     } else {
         picture_rect_pixels(context, flipidx, constants->rect);
     }
-    constants->bg[0] = context->render_bg_colour.r;
-    constants->bg[1] = context->render_bg_colour.g;
-    constants->bg[2] = context->render_bg_colour.b;
+    /* a capture is black around the tube, whatever the window's colour */
+    constants->bg[0] = capture_rect ? 0.0f : context->render_bg_colour.r;
+    constants->bg[1] = capture_rect ? 0.0f : context->render_bg_colour.g;
+    constants->bg[2] = capture_rect ? 0.0f : context->render_bg_colour.b;
     constants->bg[3] = 1.0f;
     constants->frame[0] = (float)context->shader_history_width;
     constants->frame[1] = (float)context->shader_history_height;

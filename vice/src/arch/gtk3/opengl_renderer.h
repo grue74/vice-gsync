@@ -200,6 +200,26 @@ typedef struct vice_opengl_renderer_context_s {
     /** \brief the shaders could not be created, don't try again */
     bool crt_failed;
 
+    /*
+     * GPU shader capture (screenshots, videos): another thread asks for it
+     * (capture_state = 1), the render thread draws the screen pass once more
+     * into capture_texture at capture_width x capture_height, reads it back
+     * into capture_rgb and sets capture_state to 2 (done) or 3 (failed).
+     * capture_lock is held by the render thread for the whole capture.
+     */
+    pthread_mutex_t capture_lock;
+    pthread_cond_t capture_cond;
+    int capture_state;
+    unsigned int capture_width;
+    unsigned int capture_height;
+    unsigned char *capture_rgb;
+
+    /** \brief capture framebuffer and its texture, 0 = not created */
+    GLuint capture_fbo;
+    GLuint capture_texture;
+    unsigned int capture_texture_width;
+    unsigned int capture_texture_height;
+
 #ifndef MACOS_COMPILE
     /** \brief frame pacing with VSync on (see opengl_pacing.c) */
     opengl_pacing_t pacing;

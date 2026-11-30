@@ -1061,20 +1061,20 @@ border mode, so with Full or Debug borders it is not the usual 384x272.
 - Monitor: `scrsh "file" 5` saves a CSDb screenshot (into the monitor file
   folder of section 18 if one is set).
 
-GPU CRT shader screenshot (DirectX, Windows):
+GPU CRT shader screenshot (DirectX on Windows, OpenGL on Linux/macOS):
 - "Save GPU CRT shader screenshot (1440x1080)" in the Snapshot menu, action
   `screenshot-shader`, monitor `scrsh "file" 6`. Saves `vice-crt-<date>.png`:
   the picture as the GPU CRT shader draws it (scanlines, mask, curvature,
   afterglow, halation), 1440x1080, the picture centred with the window's
-  aspect ratio.
+  aspect ratio, black around the tube.
 - The render thread draws the shader's screen pass once more into its own
-  1440x1080 texture and reads it back; the window, G-Sync pacing and the beam
+  1440x1080 texture (DirectX) or framebuffer (OpenGL, glReadPixels) and reads
+  it back; the window, G-Sync pacing and the beam
   simulation don't change it. While paused or in the monitor it is drawn from
   the current afterglow picture. The requester waits up to 2 seconds.
 - "Auto" mask size gives a 3 pixel R/G/B triad in the capture (auto would
   pick the 2 pixel magenta/green mask at 1080 lines); a set size is kept.
-- Needs render filter "GPU CRT shader"; else VICE says so. OpenGL (Linux,
-  macOS) doesn't have it yet.
+- Needs render filter "GPU CRT shader"; else VICE says so.
 - Next: video recording of the shader picture (keeps the 2x pixel doubling:
   measured, a 3 pixel RGB mask keeps only 25 % of its colour in plain 4:2:0
   H.264 at 1440x1080, 99 % after doubling).
@@ -1083,7 +1083,9 @@ Tested: headless x64sc (PAL and NTSC) and x64: the CSDb screenshot is the
 same picture as a normal screenshot with normal borders, also with Full and
 Debug borders; with no borders it is refused
 (`vice/out/fitwork/montest/csdbtest.py`).
-The shader screenshot builds, but is not tried on screen yet: GUI windows
-started by the test tools here get no visible desktop (no swap chain).
-`vice/out/fitwork/montest/crtshottest.py <GUI x64sc.exe>` checks it (size,
-centring, R/G/B stripes, mask off, refused without the shader).
+Shader screenshot: tested with the OpenGL renderer (Linux build in WSLg,
+`vice/out/fitwork/montest/crtshottest.py wsl:<x64sc>`): 1440x1080, black
+around the tube, picture centred, R/G/B mask stripes 1 pixel each, no stripes
+with the mask off, refused without the shader. The DirectX path builds but is
+not tried on screen yet (the Windows session was locked:
+`crtshottest.py <GUI x64sc.exe>` checks it).
