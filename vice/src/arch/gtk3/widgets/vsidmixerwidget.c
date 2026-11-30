@@ -26,6 +26,8 @@
  * $VICERES SidResid6581OpampGain   vsid
  * $VICERES SidResid6581ResonanceQ  vsid
  * $VICERES SidResid6581WaveOffset  vsid
+ * $VICERES SidResid6581VoiceRange  vsid
+ * $VICERES SidResid6581SummerSpread  vsid
  * $VICERES SidFilters              vsid
  * $VICERES SidEngine               vsid
  * $VICERES SidModel                vsid
@@ -223,6 +225,22 @@ static const mixer_scale_t fp_scales_6581[] = {
       " the filter working point, so the filter distortion changes, and"
       " sets how loud volume register writes (digis, clicks) are."
       " Applies while playing." },
+    { "Voice range", "SidResid6581VoiceRange", "\xc3\x97%1.2f",
+      RESIDFP_6581_VOICE_RANGE_MIN, RESIDFP_6581_VOICE_RANGE_MAX,
+      (double)RESIDFP_6581_VOICE_RANGE_MIN / RESIDFP_6581_VOICE_RANGE_ONE,
+      (double)RESIDFP_6581_VOICE_RANGE_MAX / RESIDFP_6581_VOICE_RANGE_ONE, 0.01,
+      "Swing of the voice signals going into the 6581 filter and mixer"
+      " (x1.00 = reSIDfp's 1.5 V). More drives the filter harder: earlier"
+      " distortion and saturation. Applies while playing." },
+    { "Summer spread", "SidResid6581SummerSpread", "%1.2f",
+      RESIDFP_6581_SUMMER_SPREAD_MIN, RESIDFP_6581_SUMMER_SPREAD_MAX,
+      (double)RESIDFP_6581_SUMMER_SPREAD_MIN / RESIDFP_6581_SUMMER_SPREAD_ONE,
+      (double)RESIDFP_6581_SUMMER_SPREAD_MAX / RESIDFP_6581_SUMMER_SPREAD_ONE, 0.01,
+      "The 6581 filter input (summer) has one transistor per input; reSIDfp"
+      " treats them as one fed the average (0.00). Higher lets each conduct on"
+      " its own: extra distortion that grows with how different the inputs"
+      " are, so with several voices through the filter. 0.73 fits real 6581R4"
+      " chips driven hard (6581R4 Distorted). Applies while playing." },
     { NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL }
 };
 

@@ -350,6 +350,13 @@ void FilterModelConfig6581::setResonanceStrength(double strength)
     buildResonance();
 }
 
+void FilterModelConfig6581::setVoiceRange(double scale)
+{
+    if (scale < 0.25) scale = 0.25;
+    if (scale > 4.0) scale = 4.0;
+    voice_voltage_range = voice_voltage_range_nominal * scale;
+}
+
 void FilterModelConfig6581::setOpampGain(double gain)
 {
     if (gain < 0.25) gain = 0.25;

@@ -52,6 +52,8 @@
  * $VICERES SidResid6581OpampGain       all
  * $VICERES SidResid6581ResonanceQ      all
  * $VICERES SidResid6581WaveOffset      all
+ * $VICERES SidResid6581VoiceRange      all
+ * $VICERES SidResid6581SummerSpread    all
  * $VICERES SidResidResonanceStrength   all
  *
  * These are related to USBSID
@@ -210,6 +212,14 @@ static const slider_t fp_sliders_6581[] = {
     { "6581 wave offset", "SidResid6581WaveOffset",          "%.0f",
       RESIDFP_6581_WAVE_OFFSET_MIN, RESIDFP_6581_WAVE_OFFSET_MAX,
       RESIDFP_6581_WAVE_OFFSET_MIN, RESIDFP_6581_WAVE_OFFSET_MAX, 1.0f },
+    { "6581 voice range", "SidResid6581VoiceRange",          "\xc3\x97%1.2f",
+      (double)RESIDFP_6581_VOICE_RANGE_MIN / RESIDFP_6581_VOICE_RANGE_ONE,
+      (double)RESIDFP_6581_VOICE_RANGE_MAX / RESIDFP_6581_VOICE_RANGE_ONE,
+      RESIDFP_6581_VOICE_RANGE_MIN, RESIDFP_6581_VOICE_RANGE_MAX, 0.01f },
+    { "6581 summer spread", "SidResid6581SummerSpread",      "%1.2f",
+      (double)RESIDFP_6581_SUMMER_SPREAD_MIN / RESIDFP_6581_SUMMER_SPREAD_ONE,
+      (double)RESIDFP_6581_SUMMER_SPREAD_MAX / RESIDFP_6581_SUMMER_SPREAD_ONE,
+      RESIDFP_6581_SUMMER_SPREAD_MIN, RESIDFP_6581_SUMMER_SPREAD_MAX, 0.01f },
     { NULL,            NULL,                     NULL,          0,    0, 0,    0, 0 }
 };
 
@@ -1248,7 +1258,8 @@ typedef struct {
 static const char * const profile_resources[] = {
     "SidResid6581FilterCurve", "SidResid6581FilterRange", "SidResid6581DacRatio",
     "SidResid6581Snake", "SidResid6581OpampGain", "SidResid6581ResonanceQ",
-    "SidResid6581WaveOffset", "SidResidResonanceStrength",
+    "SidResid6581WaveOffset", "SidResid6581VoiceRange", "SidResid6581SummerSpread",
+    "SidResidResonanceStrength",
     "SidResidCombinedWaveformStrength", "SidResidFilterC1", "SidResidFilterC2",
     "SidResid6581CurveK0", "SidResid6581CurveK1", "SidResid6581CurveK2",
     "SidResid6581CurveK3", "SidResid6581CurveK4", "SidResid6581CurveK5",
@@ -1285,6 +1296,17 @@ static const chip_profile_t chip_profiles[] = {
       "SidResid6581FilterCurve=57;SidResid6581FilterRange=749;SidResid6581DacRatio=2250;"
       "SidResid6581Snake=778;SidResid6581OpampGain=816;SidResid6581ResonanceQ=1277;"
       "SidResid6581WaveOffset=768" },
+    /* 6581R4 with a filter driven hard (several voices through it, resonance
+     * 15): Anal'ogue, Ode to C64 (Jeff), Gloria (Mitch & Dane). Fitted with
+     * the summer spread and voice range: score 2.569 vs 2.903 without them
+     * and 3.156 with "6581R4" */
+    { "6581R4 Distorted",
+      "SidResid6581FilterCurve=57;SidResid6581FilterRange=749;SidResid6581DacRatio=2400;"
+      "SidResid6581Snake=724;SidResid6581OpampGain=932;SidResid6581ResonanceQ=914;"
+      "SidResid6581WaveOffset=864;SidResid6581CurveK1=200;SidResid6581CurveK2=200;"
+      "SidResid6581CurveK3=100;SidResid6581CurveK4=75;SidResid6581CurveK5=-12;"
+      "SidResid6581CurveK6=-100;SidResid6581CurveK8=25;SidResid6581VoiceRange=788;"
+      "SidResid6581SummerSpread=725" },
     { NULL, NULL }
 };
 

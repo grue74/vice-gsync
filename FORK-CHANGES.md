@@ -368,6 +368,34 @@ reSIDfp used one value for both capacitors.
   rebuilds the waveform DAC table only when the value changes. Sliders on
   the VSID panel, Settings > Audio > SID and the status-bar mixer; saved
   in own filter settings.
+- **6581 summer spread** (distortion with several voices in the filter):
+  the filter's input op-amp (the summer) has one input transistor per
+  input (each filtered voice, the lowpass and the resonance feedback), and
+  each conducts about (Vddt - v_k)^2. reSIDfp's summer table treats them
+  as one transistor fed the average input, but sum (b - v_k)^2 =
+  n (b - avg)^2 + sum (v_k - avg)^2: the spread of the inputs is missing,
+  and it grows with the number of different voices in the filter.
+  `Filter::spreadSummerIndex` adds it back per sample (the effective input
+  vi' with (b - vi')^2 = (b - avg)^2 + strength * spread / n, then the
+  existing table). Resource `SidResid6581SummerSpread` (x1000, 0..2000,
+  default 0 = the classic model, bit-identical; option
+  `-resid6581summerspread`), per chip and live. Found with a 6581R4
+  recording of Gloria (Mitch & Dane): all three voices through the
+  bandpass at resonance 15, where the real chip got 2-4 dB quieter than
+  reSIDfp at a high cutoff and louder at a low one; its one-voice lowpass
+  part matched already. Without the spread the fit could only follow it
+  by moving the wave offset to its limit (1784), which broke the tunes
+  with fewer filtered voices.
+- **6581 voice range**: the swing of the voice signals at the filter
+  summer and the mixer, as a multiple of reSIDfp's 1.5 V (its source says
+  "FIXME should theoretically be ~3,571V"). Resource
+  `SidResid6581VoiceRange` (x1000, 500..3000, default 1000; option
+  `-resid6581voicerange`), shared by all chips, live (per sample, no
+  tables); voice voltages are now clamped to the op-amp range so a large
+  swing clips instead of wrapping around the tables. The fits want less,
+  not more: x0.79. Both new settings have sliders on the VSID panel and
+  Settings > Audio > SID, and are saved in own filter settings and set by
+  the profiles.
 - **6581 cutoff curve shape, with a graph**: nine knots that move the
   cutoff DAC voltage at FC 0, 256, ..., 1792, 2047 (linear in between, in
   mV; positive raises the cutoff there), on top of the model's curve, so
@@ -411,7 +439,12 @@ reSIDfp used one value for both capacitors.
   to x0.50), **6581R3 Spijkerhoek** (fitted to a 6581R1 recording of Edwin
   van Santen's Spijkerhoek alone: score 2.17 against 2.30 for 6581R3 and
   2.64 for the defaults), **6581R4** (fitted to Hard Track, Dune's K Remix
-  and BMX Kidz #4) and **6581R4 Hard Track**. A profile sets every reSIDfp 6581 filter
+  and BMX Kidz #4), **6581R4 Hard Track** and **6581R4 Distorted**
+  (a filter driven hard: Anal'ogue and Ode to C64 by Jeff, Gloria by Mitch &
+  Dane; summer spread 0.73, voice range x0.79: score 2.57 against 2.90 for
+  the best fit without the two new settings and 3.16 for 6581R4. On Hard
+  Track, Dune and BMX the spread doesn't help, so it is a profile of its
+  own, not a new 6581R4). A profile sets every reSIDfp 6581 filter
   value (curve, range, DAC kink, snake, op-amp gain, resonance Q and
   strength, wave offset, combined waveforms, C1/C2, curve knots); values it
   doesn't name go to their defaults. Not the 8580 or reSID values. The
