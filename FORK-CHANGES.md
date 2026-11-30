@@ -1221,3 +1221,26 @@ instructions get `--with-fastsid` (FastSID in warp, HardSID USB reads).
 Tested in WSL (Ubuntu 24.04) from a fresh clone: first run 1 min 45 s
 (autogen, configure, build, install), second run 5 s (nothing to regenerate);
 the installed x64sc runs with the GPU shader and FastSID in warp.
+
+## 22. Sound: retry a failing sound device instead of switching sound off
+
+Files: `src/sound.c`
+
+**Why:** a Linux user had no sound after a fresh start until they went to the
+sound settings: "Enable sound emulation" was unticked. VICE switches sound off
+for good (and unticks it) on any sound device error; at startup PulseAudio /
+PipeWire may not take the stream yet, so one early failure was enough.
+
+**What:** errors of the playback device (opening, writing, flushing) close it
+and VICE tries again 1, 2, 3, 4 and 5 s later, with sound left on; the log
+says so ("Trying again in 2 s (2 of 5)", then "The sound device works
+again"). Only after 5 failed retries does it give up as before (dialog, sound
+off). After 10 s of working sound, or when the user switches sound on, the
+count starts over. A device that doesn't exist, SID engine errors and the
+recording device are handled as before.
+
+Tested (headless x64sc, the WAV file device pointed into a folder that doesn't
+exist yet, `vice/out/fitwork/montest/soundretrytest.py`): the folder appearing
+after 3 s gives two retries, then the device opens and sound stays on; a
+folder that never appears gives five retries 1..5 s apart and then the old
+"giving up". Builds on Linux (WSL).

@@ -621,12 +621,15 @@ static int set_sound_emulation_enabled_on_warp(int value, void *param)
     return 0;
 }
 
+static void sound_retry_reset(void);
+
 static int set_playback_enabled(int value, void *param)
 {
     int val = value ? 1 : 0;
 
     playback_enabled = val;
     sound_machine_enable(playback_enabled);
+    sound_retry_reset();
     return 0;
 }
 
@@ -991,6 +994,41 @@ static int sound_error(const char *msg)
     return 1;
 }
 
+/* A sound device that fails (opening, writing, flushing) is tried again a few
+   times before VICE gives up as sound_error() does: at startup PulseAudio /
+   PipeWire may not take the stream yet, and sound used to be switched off for
+   good then ("Enable sound emulation" unticked) until the user ticked it
+   again. Retries 1, 2, 3, 4, 5 s apart; after 10 s of working sound the count
+   starts over. */
+#define SOUND_DEVICE_RETRIES    5
+
+static int sound_retry_count = 0;
+static tick_t sound_retry_at = 0;       /* 0: no retry waiting */
+static tick_t sound_opened_at = 0;
+
+static int sound_device_error(const char *msg)
+{
+    if (sound_retry_count >= SOUND_DEVICE_RETRIES) {
+        log_error(sound_log, "%s Giving up after %d retries.", msg, SOUND_DEVICE_RETRIES);
+        sound_retry_count = 0;
+        sound_retry_at = 0;
+        return sound_error(msg);
+    }
+    sound_close();
+    sound_retry_count++;
+    sound_retry_at = tick_now() + tick_per_second() * (tick_t)sound_retry_count;
+    log_warning(sound_log, "%s Trying again in %d s (%d of %d).",
+                msg, sound_retry_count, sound_retry_count, SOUND_DEVICE_RETRIES);
+    return 1;
+}
+
+/* the user changed something: a device error counts from the start again */
+static void sound_retry_reset(void)
+{
+    sound_retry_count = 0;
+    sound_retry_at = 0;
+}
+
 #if 0
 /* close sid device and show error dialog */
 static int sound_error_log_only(const char *msg)
@@ -1054,7 +1092,7 @@ static void fill_buffer(int size, int rise)
 
     i = snddata.playdev->write(p, size * snddata.sound_output_channels);
     if (i) {
-        sound_error("write to sound device failed.");
+        sound_device_error("write to sound device failed.");
     }
 }
 
@@ -1274,7 +1312,7 @@ int sound_open(void)
             channels_cap = channels;
             if (pdev->init(playparam, &speed, &fragsize, &fragnr, &channels_cap)) {
                 err = lib_msprintf("initialization failed for device `%s'.", pdev->name);
-                sound_error(err);
+                sound_device_error(err);
                 lib_free(err);
                 return 1;
             }
@@ -1315,6 +1353,11 @@ int sound_open(void)
                     (1000.0 * snddata.bufsize / speed),
                     snddata.sound_output_channels > 1 ? ", stereo" : "");
         sample_rate = speed;
+        sound_opened_at = tick_now();
+        if (sound_retry_at) {
+            log_message(sound_log, "The sound device works again.");
+            sound_retry_at = 0;
+        }
 
         if (sid_open() != 0 || sid_init() != 0) {
             return 1;
@@ -1444,6 +1487,9 @@ static int sound_run_sound(void)
     }
 
     if (!snddata.playdev) {
+        if (sound_retry_at && tick_now() < sound_retry_at) {
+            return 1;   /* the device failed: next try later */
+        }
         i = sound_open();
         if (i) {
             return i;
@@ -1705,7 +1751,7 @@ bool sound_flush(void)
         i = snddata.playdev->flush(state);
         lib_free(state);
         if (i) {
-            sound_error("cannot flush.");
+            sound_device_error("cannot flush.");
             goto done;
         }
     }
@@ -1728,7 +1774,7 @@ bool sound_flush(void)
     if (warp_mode_enabled) {
         if (!snddata.playdev->is_timing_source && snddata.playdev->write
             && snddata.playdev->write(snddata.buffer, nr * snddata.sound_output_channels)) {
-            sound_error("write to sound device failed.");
+            sound_device_error("write to sound device failed.");
             goto done;
         }
         if (snddata.recdev
@@ -1759,13 +1805,19 @@ bool sound_flush(void)
 
             /* Flush buffer, all channels are already mixed into it. */
             if (snddata.playdev->write(snddata.buffer, nr * snddata.sound_output_channels)) {
-                sound_error("write to sound device failed.");
+                sound_device_error("write to sound device failed.");
 
                 mainlock_yield_end();
                 goto done;
             }
 
             mainlock_yield_end();
+
+            /* sound works: after 10 s a later failure gets all retries again */
+            if (sound_retry_count
+                && tick_now() - sound_opened_at > tick_per_second() * 10) {
+                sound_retry_count = 0;
+            }
 
             /* The recording device is written with the mainlock held: the UI
                thread can stop a recording (and free its buffers) while this
