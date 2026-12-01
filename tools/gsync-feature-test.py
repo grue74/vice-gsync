@@ -20,6 +20,9 @@ SHADER = {
 }
 VISUAL = {
     "renderer": (["-VICIIfilter", "1"],
+        "Exploratory run, not a quantitative capture: before enabling the shader, use "
+        "Display > Host display > Synchronization to toggle VSync, pacing and doubling live, "
+        "and try warp on/off. Nothing should hang or require restart. Restore Renderer default. "
         "Check the startup log says Metal on macOS (or names the OpenGL initialization failure). "
         "In Settings > Display > GPU CRT shader, enable GPU CRT shader without restarting. "
         "The picture must gain curvature/scanlines and the log must say enabled live, using OpenGL. "
@@ -32,17 +35,16 @@ VISUAL = {
         "Try the Settings menu > GPU CRT shader controls... too; Reset to defaults must restore the default look. "
         "Afterglow needs moving content; supply --program with a scrolling demo."),
     "pacing": (["-VICIIvsync", "-VICIIframepacing", "-VICIIframedoubling", "0"],
-        "In Settings > Display > Host display > Synchronization, toggle steady frame pacing and VSync "
-        "while a scrolling program runs. Compare smoothness; no restart or hang. "
-        "Try warp on/off: normal speed and pacing must return after warp. "
-        "For a quantitative comparison, leave controls unchanged in the arrival and steady captures. "
+        "Use the renderer step for exploratory live toggles and warp. For these quantitative "
+        "arrival and steady captures, leave all controls unchanged while a scrolling program runs. "
         "PASS: dropped 0, late 0; steady new-frame interval sd and mean interval/nominal no worse than arrival. "
         "On Metal require actual presentation coverage of every row and compare actual interval sd."),
     "doubling": (["-VICIIvsync", "-VICIIframepacing", "-VICIIframedoubling", "1"],
-        "In Settings > Display > Host display > Synchronization, switch Frame doubling Off / Automatic / Forced live. "
+        "Use the renderer step to try live changes first. Leave controls unchanged in these captures. "
         "Automatic repeats only above 2.2 times the emulated rate; Forced requests repeats regardless. "
-        "Then measure each mode unchanged for at least 30 seconds; each gets its own capture. "
-        "PASS in the analyzer: Off repeat 0; Automatic repeat approximately equals new on a display at least "
+        "Measure each mode unchanged for at least 30 seconds; each gets its own capture. "
+        "PASS in the analyzer: Metal Renderer default and Off repeat 0; "
+        "Automatic (and OpenGL Renderer default) repeat approximately equals new on a display at least "
         "2.2 times the emulated rate (PAL: at least 110 Hz); dropped 0 and late 0; "
         "new-frame interval sd and mean interval/nominal no worse than Off. "
         "Metal must report every row presented with full actual coverage; compare actual interval sd. "
@@ -146,7 +148,8 @@ def automatic(binary, data, output):
 def visual(binary, data, output, program, step, dry_run):
     variants = {
         "pacing": [("arrival", ["+VICIIframepacing"]), ("steady", ["-VICIIframepacing"])],
-        "doubling": [("off", ["-VICIIframedoubling", "0"]),
+        "doubling": [("default", ["-VICIIframedoubling", "3"]),
+                     ("off", ["-VICIIframedoubling", "0"]),
                      ("automatic", ["-VICIIframedoubling", "1"]),
                      ("forced", ["-VICIIframedoubling", "2"])],
         "vrr": [("fixed", []), ("variable", [])],
