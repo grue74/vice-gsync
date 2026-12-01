@@ -254,6 +254,9 @@ static const char * const cname_chip_gloptions[] =
     "-", "crtshadermonitor", "CRTShaderMonitor",
     "-", "crtshaderpalemulation", "CRTShaderPALEmulation",
     "+", "crtshaderpalemulation", "CRTShaderPALEmulation",
+    "-", "framepacing", "FramePacing",
+    "+", "framepacing", "FramePacing",
+    "-", "framedoubling", "FrameDoubling",
     NULL
 };
 #endif
@@ -363,6 +366,15 @@ static cmdline_option_t cmdline_options_chip_gloptions[] =
     { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
       NULL, NULL, NULL, (resource_value_t)0,
       NULL, "GPU CRT shader (filter 3): the plain palette colours under the shader" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, NULL, (resource_value_t)1,
+      NULL, "Enable steady frame pacing (OpenGL/Metal, requires VSync)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, NULL, (resource_value_t)0,
+      NULL, "Present frames on arrival (OpenGL/Metal)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<0-3>", "Frame doubling (OpenGL/Metal): 0 = off, 1 = automatic, 2 = forced, 3 = renderer default (OpenGL automatic, Metal off); requires pacing and VSync" },
     CMDLINE_LIST_END
 };
 #endif

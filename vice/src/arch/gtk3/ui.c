@@ -2196,6 +2196,11 @@ void ui_create_main_window(video_canvas_t *canvas)
 }
 
 
+static void canvas_queue_redraw(GdkFrameClock *clock, video_canvas_t *canvas)
+{
+    canvas->renderer_backend->queue_redraw(clock, canvas);
+}
+
 /** \brief  Makes a main window visible once it's been initialized
  *
  * \param[in]   index   which window to display
@@ -2234,7 +2239,7 @@ void ui_display_main_window(int index)
     if (canvas->event_box) {
         /* no canvas for vsid */
         frame_clock = gdk_window_get_frame_clock(gtk_widget_get_window(window));
-        g_signal_connect_unlocked(frame_clock, "update", G_CALLBACK(canvas->renderer_backend->queue_redraw), canvas);
+        g_signal_connect_unlocked(frame_clock, "update", G_CALLBACK(canvas_queue_redraw), canvas);
         gdk_frame_clock_begin_updating(frame_clock);
     }
 
@@ -3093,6 +3098,4 @@ gboolean ui_fullscreen_has_decorations(void)
 {
     return fullscreen_has_decorations ? TRUE : FALSE;
 }
-
-
 

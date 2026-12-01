@@ -56,6 +56,15 @@
 
 #include "canvasrendervsyncwidget.h"
 
+#ifndef WINDOWS_COMPILE
+static const vice_gtk3_radiogroup_entry_t doubling_modes[] = {
+    { "Renderer default (OpenGL automatic, Metal off)", 3 },
+    { "Off", 0 },
+    { "Automatic (display at least 2.2 times the emulated rate)", 1 },
+    { "Forced (requires a fast display)", 2 },
+    { NULL, -1 }
+};
+#endif
 
 /** \brief  Create widget to select the Gtk vsync method
  *
@@ -81,6 +90,26 @@ GtkWidget *canvas_render_vsync_widget_create(const char *chip)
                                                                "VSync",
                                                                chip);
     gtk_grid_attach(GTK_GRID(grid), vsync_widget, 0, 1, 1, 1);
+
+#ifndef WINDOWS_COMPILE
+    {
+        GtkWidget *pacing = vice_gtk3_resource_check_button_new_sprintf(
+                "%sFramePacing", "Steady frame pacing (requires VSync)", chip);
+        GtkWidget *doubling = vice_gtk3_resource_radiogroup_new_sprintf(
+                "%sFrameDoubling", doubling_modes, GTK_ORIENTATION_VERTICAL, chip);
+        GtkWidget *heading = gtk_label_new("Frame doubling (requires pacing and VSync)");
+        gtk_widget_set_tooltip_text(pacing,
+                "Apply immediately. Off presents each new frame as it arrives; "
+                "on smooths audio-driven bursts. Warp bypasses pacing and doubling.");
+        gtk_widget_set_tooltip_text(doubling,
+                "Apply immediately. Repeats each frame halfway to the next one to stay "
+                "above a VRR panel's minimum refresh rate. Forced mode can stutter on slow displays.");
+        gtk_widget_set_halign(heading, GTK_ALIGN_START);
+        gtk_grid_attach(GTK_GRID(grid), pacing, 0, 2, 1, 1);
+        gtk_grid_attach(GTK_GRID(grid), heading, 0, 3, 1, 1);
+        gtk_grid_attach(GTK_GRID(grid), doubling, 0, 4, 1, 1);
+    }
+#endif
 
 #ifdef WINDOWS_COMPILE
     /* only the DirectX renderer implements this so far */

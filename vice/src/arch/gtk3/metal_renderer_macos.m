@@ -199,6 +199,7 @@ static double metal_now(void)
 #include "lib.h"
 #include "log.h"
 #include "machine.h"
+#include "mainlock.h"
 #include "monitor.h"
 #include "palette.h"
 #include "render_queue.h"
@@ -261,6 +262,22 @@ static void metal_flush_stats(metal_context *context, BOOL final)
     if (context->stats) fflush(context->stats);
 }
 
+static ViceMetalSubmission *metal_submit(metal_context *context, ViceMetalFrame frame,
+                                         CAMetalLayer *layer)
+{
+    ViceMetalSubmission *record = [context->renderer presentFrame:frame layer:layer target:frame.target];
+    ViceMetalSubmission *submitted = record;
+    if (!record && context->stats) {
+        record = [[[ViceMetalSubmission alloc] init] autorelease];
+        record->frame = frame;
+        record->frame.pixels = NULL;
+        record->submitted = record->returned = metal_now();
+        record->gpuDone = record->presentationDone = record->unavailable = YES;
+    }
+    if (record && context->stats) [context->pending addObject:record];
+    return submitted;
+}
+
 static void metal_worker(void *job_data, void *pool_data)
 {
     metal_context *context = pool_data;
@@ -315,7 +332,9 @@ static void metal_worker(void *job_data, void *pool_data)
         context->frame_width = buffer->width;
         double refresh = vsync_get_refresh_frequency();
         frame.nominal = refresh > 1 ? 1000 / refresh : 20;
-        BOOL paced = canvas->videoconfig->vsync && !vsync_get_warp_mode();
+        BOOL paced = canvas->videoconfig->vsync && canvas->videoconfig->frame_pacing
+                     && !vsync_get_warp_mode();
+        int doubling = canvas->videoconfig->frame_doubling;
         float vw = context->width, vh = context->height;
         if (canvas->videoconfig->aspect_mode != VIDEO_ASPECT_MODE_NONE && vw > 0 && vh > 0) {
             float viewport = frame.rotate ? vh / vw : vw / vh;
@@ -338,16 +357,18 @@ static void metal_worker(void *job_data, void *pool_data)
         } else {
             opengl_pacing_stop(&context->pacing);
         }
-        ViceMetalSubmission *record = [context->renderer presentFrame:frame layer:layer target:frame.target];
+        ViceMetalSubmission *record = metal_submit(context, frame, layer);
         context->feedback = [record retain];
-        if (!record && context->stats) {
-            record = [[[ViceMetalSubmission alloc] init] autorelease];
-            record->frame = frame;
-            record->frame.pixels = NULL;
-            record->submitted = record->returned = metal_now();
-            record->gpuDone = record->presentationDone = record->unavailable = YES;
+        if (is_new && paced && doubling != 3
+            && opengl_pacing_should_double(&context->pacing, doubling)) {
+            frame.kind = 'R';
+            frame.target += context->pacing.period_ms * 0.5;
+            frame.planned = 0;
+            if (metal_now() < frame.target) {
+                frame.presentID = ++context->present_id;
+                metal_submit(context, frame, layer);
+            }
         }
-        if (record && context->stats) [context->pending addObject:record];
         [layer release];
     }
 }
@@ -387,7 +408,7 @@ static void metal_realize(GtkWidget *widget, gpointer data)
     [device release];
     context->layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
     context->layer.framebufferOnly = YES;
-    context->layer.maximumDrawableCount = 2;
+    context->layer.maximumDrawableCount = 3;
     CGColorSpaceRef colorspace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     context->layer.colorspace = colorspace;
     CGColorSpaceRelease(colorspace);
@@ -506,10 +527,30 @@ static void metal_refresh(video_canvas_t *canvas, unsigned int xs, unsigned int 
 
 static void metal_redraw(GdkFrameClock *clock, video_canvas_t *canvas)
 {
+    if (canvas->videoconfig->filter == VIDEO_FILTER_GPU) {
+        mainlock_obtain();
+        gtk_widget_unrealize(canvas->event_box);
+        canvas->renderer_backend->destroy_context(canvas);
+        canvas->renderer_backend = &vice_opengl_backend;
+        canvas->renderer_backend->initialise(canvas);
+        video_canvas_resize(canvas, 0);
+        gtk_widget_realize(canvas->event_box);
+        gtk_widget_map(canvas->event_box);
+        video_canvas_refresh_all(canvas);
+        log_message(LOG_DEFAULT, "GPU CRT shader enabled live; using OpenGL for this session");
+        mainlock_release();
+        vice_opengl_backend.queue_redraw(clock, canvas);
+        return;
+    }
     ui_update_statusbars();
     pthread_mutex_lock(&canvas->lock);
     metal_context *context = canvas->renderer_context;
     if (context && context->layer) context->layer.displaySyncEnabled = canvas->videoconfig->vsync && !vsync_get_warp_mode();
+    if (@available(macOS 12.0, *)) {
+        if (context && context->view.window.screen) {
+            context->pacing.display_hz = (int)context->view.window.screen.maximumFramesPerSecond;
+        }
+    }
     if (context && context->thread && !context->stopping && !context->redraw &&
         (ui_pause_active() || monitor_is_inside_monitor() || machine_is_jammed())) {
         context->redraw = YES;

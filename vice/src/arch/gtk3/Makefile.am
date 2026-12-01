@@ -151,6 +151,7 @@ EXTRA_DIST = \
 	tests/metal_pixels.m \
 	tests/metal_fallback.ts \
 	tests/pacing_sim.c \
+	tests/render_thread_test.c \
 	tests/pacing_drift.py \
 	tests/pacing.expected.diff \
 	tests/present_stats_test.py \
