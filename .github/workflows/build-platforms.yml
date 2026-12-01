@@ -23,6 +23,7 @@ jobs:
       - run: actionlint
       - run: python3 tools/check-fork-topics.py
       - run: python3 -m unittest discover -s vice/build/github-actions -p 'test_*.py'
+      - run: python3 -m unittest discover -s vice/build/macOS -p 'test_*.py'
 
   macos:
     if: github.repository == 'muhmi/vice-gsync' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
