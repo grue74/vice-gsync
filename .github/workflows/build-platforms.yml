@@ -5,6 +5,9 @@ on:
       ref:
         type: string
         default: ''
+      check_topics:
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -21,7 +24,8 @@ jobs:
           fetch-depth: 0
       - run: brew install actionlint shellcheck
       - run: actionlint
-      - run: python3 tools/check-fork-topics.py
+      - if: inputs.check_topics
+        run: python3 tools/check-fork-topics.py
       - run: python3 -m unittest discover -s vice/build/github-actions -p 'test_*.py'
       - run: python3 -m unittest discover -s vice/build/macOS -p 'test_*.py'
 
