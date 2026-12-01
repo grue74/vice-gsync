@@ -1,0 +1,106 @@
+name: Mini GTK3 packages
+on:
+  workflow_call:
+    inputs:
+      ref:
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  actionlint:
+    if: github.repository == 'muhmi/vice-gsync' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: [self-hosted, macOS, ARM64, mac-mini]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ inputs.ref }}
+      - run: brew install actionlint shellcheck
+      - run: actionlint
+      - run: python3 -m unittest discover -s vice/build/github-actions -p 'test_*.py'
+
+  macos:
+    if: github.repository == 'muhmi/vice-gsync' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    name: macOS arm64 GTK3
+    runs-on: [self-hosted, macOS, ARM64, mac-mini]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ inputs.ref }}
+      - run: python3 vice/build/github-actions/package-gtk3.py dist --install-deps --jobs 2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: vice-gsync-macos-arm64
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  linux-arm64:
+    if: github.repository == 'muhmi/vice-gsync' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    name: Linux arm64 GTK3
+    runs-on: [self-hosted, Linux, ARM64, mac-mini]
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ inputs.ref }}
+      - run: python3 vice/build/github-actions/package-gtk3.py dist --install-deps --jobs 2
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: vice-gsync-linux-arm64
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  linux-amd64:
+    if: github.repository == 'muhmi/vice-gsync' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    name: Linux amd64 GTK3 (Mini Rosetta)
+    runs-on: [self-hosted, macOS, ARM64, mac-mini]
+    timeout-minutes: 120
+    steps:
+      - name: Remove containers from completed build attempts
+        shell: python3 {0}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          import json
+          import os
+          import re
+          import subprocess
+
+          names = subprocess.check_output(["container", "ls", "--all", "--quiet"], text=True)
+          for name in names.splitlines():
+              match = re.fullmatch(r"vgs-ci-(\d+)-(\d+)", name)
+              if match is None:
+                  continue
+              run_id, attempt = match.groups()
+              endpoint = f"repos/{os.environ['GH_REPO']}/actions/runs/{run_id}/attempts/{attempt}"
+              state = json.loads(subprocess.check_output(["gh", "api", endpoint], text=True))
+              if state["status"] == "completed":
+                  subprocess.run(["container", "rm", "--force", name], check=True)
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          ref: ${{ inputs.ref }}
+      - name: Build in amd64 Debian under Rosetta
+        env:
+          CONTAINER_NAME: vgs-ci-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          command -v container
+          trap 'container rm --force "$CONTAINER_NAME"' EXIT
+          container run --name "$CONTAINER_NAME" --arch amd64 --rosetta \
+            --cpus 2 --memory 4G --volume "$GITHUB_WORKSPACE:/workspace" \
+            --workdir /workspace --env TMPDIR=/work-temp --tmpfs /work-temp \
+            debian:bookworm-slim sh -ec '
+              apt-get -o Acquire::Retries=3 update
+              apt-get -o DPkg::Lock::Timeout=300 install -y --no-install-recommends python3 git ca-certificates
+              git config --global --add safe.directory /workspace
+              python3 vice/build/github-actions/package-gtk3.py dist --install-deps --jobs 2
+            '
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: vice-gsync-linux-amd64
+          path: dist/*.tar.gz
+          if-no-files-found: error

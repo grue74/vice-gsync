@@ -35,7 +35,7 @@ jobs:
 
     steps:
       - name: Checkout Source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Install Source Dependencies
         shell: bash
@@ -71,12 +71,14 @@ jobs:
         run: |
           cd vice
           make -j2 -s --no-print-directory dist
-          echo "tarball=$(basename vice-*.tar.gz)" >> $GITHUB_OUTPUT
-          echo "tardir=$(basename -s .tar.gz vice-*.tar.gz)" >> $GITHUB_OUTPUT
-          echo "artifact_name=$(basename -s .tar.gz vice-*.tar.gz)-${{ matrix.source.name }}.tar.gz" >> $GITHUB_OUTPUT
+          {
+            echo "tarball=$(basename vice-*.tar.gz)"
+            echo "tardir=$(basename -s .tar.gz vice-*.tar.gz)"
+            echo "artifact_name=$(basename -s .tar.gz vice-*.tar.gz)-${{ matrix.source.name }}.tar.gz"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Upload Artifact
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         # This makes sure we only upload artifacts for the different configure
         # options used when creating the tarballs, not every combination of
         # source and target:
@@ -97,8 +99,8 @@ jobs:
         shell: bash
         run: |
           BUILDDIR=${{ matrix.target.name }}-build
-          echo "builddir=${BUILDDIR}" >> $GITHUB_OUTPUT
-          mkdir ${BUILDDIR} && cd ${BUILDDIR}
+          echo "builddir=${BUILDDIR}" >> "$GITHUB_OUTPUT"
+          mkdir "${BUILDDIR}" && cd "${BUILDDIR}"
           tar -xzf ../vice/${{ steps.make_dist.outputs.tarball }}
           cd ${{ steps.make_dist.outputs.tardir }}
           ./configure --enable-option-checking=fatal ${{matrix.target.conf }} \
@@ -137,10 +139,10 @@ jobs:
 
     steps:
       - name: Checkout Source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Download Dist Tarballs
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
           # we don't specify an artifact name or download path so we download
           # all artifacts to the current working directory
 
