@@ -18,8 +18,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           ref: ${{ inputs.ref }}
+          fetch-depth: 0
       - run: brew install actionlint shellcheck
       - run: actionlint
+      - run: python3 tools/check-fork-topics.py
       - run: python3 -m unittest discover -s vice/build/github-actions -p 'test_*.py'
 
   macos:
