@@ -206,6 +206,11 @@ bool opengl_pacing_should_double(opengl_pacing_t *pacing, int mode)
     return twice;
 }
 
+unsigned int opengl_pacing_metal_drawable_count(opengl_pacing_t *pacing, int mode, bool enabled)
+{
+    return enabled && mode != 3 && opengl_pacing_should_double(pacing, mode) ? 3 : 2;
+}
+
 
 /**
  * \brief Decide when to present a new frame

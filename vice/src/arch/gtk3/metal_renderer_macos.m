@@ -357,10 +357,14 @@ static void metal_worker(void *job_data, void *pool_data)
         } else {
             opengl_pacing_stop(&context->pacing);
         }
+        unsigned int drawable_count = opengl_pacing_metal_drawable_count(
+            &context->pacing, doubling, is_new && paced);
+        if (layer.maximumDrawableCount != drawable_count) {
+            layer.maximumDrawableCount = drawable_count;
+        }
         ViceMetalSubmission *record = metal_submit(context, frame, layer);
         context->feedback = [record retain];
-        if (is_new && paced && doubling != 3
-            && opengl_pacing_should_double(&context->pacing, doubling)) {
+        if (drawable_count == 3) {
             frame.kind = 'R';
             frame.target += context->pacing.period_ms * 0.5;
             frame.planned = 0;
@@ -408,7 +412,7 @@ static void metal_realize(GtkWidget *widget, gpointer data)
     [device release];
     context->layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
     context->layer.framebufferOnly = YES;
-    context->layer.maximumDrawableCount = 3;
+    context->layer.maximumDrawableCount = 2;
     CGColorSpaceRef colorspace = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
     context->layer.colorspace = colorspace;
     CGColorSpaceRelease(colorspace);

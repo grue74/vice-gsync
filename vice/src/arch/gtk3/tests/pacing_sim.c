@@ -17,14 +17,26 @@ int main(void)
     assert(!opengl_pacing_should_double(&p, 0));
     assert(opengl_pacing_should_double(&p, 1));
     assert(opengl_pacing_should_double(&p, 3));
+    assert(opengl_pacing_metal_drawable_count(&p, 3, true) == 2);
+    assert(opengl_pacing_metal_drawable_count(&p, 0, true) == 2);
+    assert(opengl_pacing_metal_drawable_count(&p, 1, true) == 3);
+    assert(opengl_pacing_metal_drawable_count(&p, 2, true) == 3);
+    for (int mode = 0; mode <= 3; mode++) {
+        assert(opengl_pacing_metal_drawable_count(&p, mode, false) == 2);
+    }
     p.display_hz = 60;
     assert(!opengl_pacing_should_double(&p, 1));
     assert(!opengl_pacing_should_double(&p, 3));
     assert(opengl_pacing_should_double(&p, 2));
+    assert(opengl_pacing_metal_drawable_count(&p, 1, true) == 2);
+    assert(opengl_pacing_metal_drawable_count(&p, 2, true) == 3);
     p.display_hz = 0;
     assert(!opengl_pacing_should_double(&p, 1));
     assert(opengl_pacing_should_double(&p, 2));
     assert(!opengl_pacing_should_double(&p, 0));
+    assert(opengl_pacing_metal_drawable_count(&p, 1, true) == 2);
+    assert(opengl_pacing_metal_drawable_count(&p, 2, true) == 3);
+    assert(opengl_pacing_metal_drawable_count(&p, 3, true) == 2);
     opengl_pacing_init(&p);
     double previous = 0;
     for (int i = 0; i < 3000; i++) {

@@ -109,8 +109,8 @@ Command-line options: `-/+VICIIframepacing`, `-VICIIframedoubling 0|1|2|3`.
 Pacing and doubling require VSync and are bypassed during warp. Automatic
 doubling requires a display at least 2.2 times the emulated frame rate;
 forced doubling requests repeats even when the display rate is unknown.
-Metal uses three drawables; doubling on Metal requires explicitly choosing
-Automatic or Forced.
+Metal uses two drawables normally and three while frame doubling is active;
+doubling on Metal requires explicitly choosing Automatic or Forced.
 
 `VICE_PRESENT_STATS=<file>` writes Metal CSVs to `<file>.canvas<N>.csv`, with
 frame/present IDs, GPU completion, actual `presentedTime` and explicit
