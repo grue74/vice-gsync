@@ -45,8 +45,15 @@ int32_t Integrator6581::solve(int32_t vi) const
     const uint32_t Vgst_2 = Vgst * Vgst;
     const uint32_t Vgdt_2 = Vgdt * Vgdt;
 
-    // "Snake" current, scaled by (1/m)*2^13*m*2^16*m*2^16*2^-15 = m*2^30
-    const int32_t n_I_snake = fmc.getNormalizedCurrentFactor<13>(wlSnake) * (static_cast<int32_t>(Vgst_2 - Vgdt_2) >> 15);
+    // "Snake" current, scaled by (1/m)*2^13*m*2^16*m*2^16*2^-15 = m*2^30.
+    // The current factor is taken with 6 more bits (2^19, then >> 6): at
+    // 2^13 it is only ~19 and truncated to an integer, so the snake current
+    // (and with it FilterRange and the snake scale) moved in ~5 % steps.
+    // 2^19 keeps it below 65536 (uint16) even at uCox 40, 330 pF caps and
+    // snake x10 (~29000); the product needs 64 bits (~2^32).
+    const int64_t n_I_snake64 = static_cast<int64_t>(fmc.getNormalizedCurrentFactor<19>(wlSnake))
+        * (static_cast<int32_t>(Vgst_2 - Vgdt_2) >> 15);
+    const int32_t n_I_snake = static_cast<int32_t>(n_I_snake64 >> 6);
 
     // VCR gate voltage.       // Scaled by m*2^16
     // Vg = Vddt - sqrt(((Vddt - Vw)^2 + Vgdt^2)/2)

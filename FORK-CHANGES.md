@@ -318,6 +318,18 @@ reSIDfp used one value for both capacitors.
   181 / 322 / 600 / 1113 Hz at FC 0 and 16.1 / 16.2 / 16.4 / 16.8 kHz at
   FC 1920. Library: `Integrator6581::setSnakeScale`,
   `SID::setFilter6581SnakeScale`.
+- **Snake current without integer steps** (2026-12-01): the snake current
+  factor (`getNormalizedCurrentFactor<13>`) was only ~18-19 and truncated to
+  an integer, so the snake current moved in ~5 % steps; FilterRange (which
+  sets uCox) and the snake scale changed the sound in jumps (18 -> 19
+  exactly between FilterRange 459 and 460: 0.109 dB on the filter test's
+  cutoff steps against 0.015 per 2 units elsewhere). Now the factor is taken
+  at 2^19 (below 65536 even at uCox 40, 330 pF caps and snake x10) with a
+  64-bit product, shifted back by 6 (`Integrator6581::solve`). Measured on
+  the filter test: the change per FilterRange unit is even (+0.004 to
+  +0.006 dB), and known changes are recovered to 0.1 unit; warp speed
+  unchanged (16.2x vs 16.3x). The sound at a given setting moves by up to one
+  old step, so fitted profiles are within that of their old values.
 - **Resonance strength** (both models): the resonance ladder gain (1/Q) is
   divided by it. Resource `SidResidResonanceStrength` (x1000, 250..4000,
   default 1000; option `-residresonancestrength`). Measured: 8580 Q scales
