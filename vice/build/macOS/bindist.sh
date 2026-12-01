@@ -74,14 +74,12 @@ function notarise {
 #
 
 BUILD_FLAGS=(
-    --enable-option-checking=fatal \
     --disable-arch \
     --disable-html-docs \
     --enable-cpuhistory \
     --enable-ethernet \
     --enable-midi \
     --enable-parsid \
-    --disable-pdf-docs \
     --with-fastsid \
     --with-flac \
     --with-gif \
@@ -92,6 +90,11 @@ BUILD_FLAGS=(
     --with-vorbis \
     --enable-macos-minimum-version=12.0
 )
+if $AD_HOC; then
+    BUILD_FLAGS+=(--enable-option-checking=fatal --disable-pdf-docs)
+else
+    BUILD_FLAGS+=(--enable-option-checking --enable-pdf-docs)
+fi
 
 THREADS=${BUILD_JOBS:-$(sysctl -n hw.ncpu)}
 
