@@ -3,6 +3,7 @@ import argparse
 import re
 import subprocess
 import sys
+from collections import Counter
 
 ROW = re.compile(r"^\| `(upstream/[^`]+)` \| `([0-9a-f]{10,40})` \|")
 
@@ -19,8 +20,10 @@ def main():
                   "refs/remotes/origin/upstream/").stdout.split()
     tips = dict(zip(listing[::2], listing[1::2]))
     record = git("show", f"{args.rev}:FORK-CHANGES.md").stdout
-    rows = dict(m.groups() for m in map(ROW.match, record.splitlines()) if m)
-    errors = []
+    matches = [m.groups() for m in map(ROW.match, record.splitlines()) if m]
+    rows = dict(matches)
+    errors = [f"FORK-CHANGES.md has {count} rows for {branch}"
+              for branch, count in sorted(Counter(b for b, _ in matches).items()) if count > 1]
     if not tips:
         errors.append("no origin/upstream/* branches fetched")
     for branch, tip in sorted(tips.items()):
