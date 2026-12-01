@@ -29,17 +29,13 @@
 
 #include "vice.h"
 
-#ifndef MACOS_COMPILE
 /*
- * The DirectX renderer and the OpenGL renderer on X11 pace presents with
- * VSync on: frames wait a few ms for their turn while the emulator, driven by
+ * The DirectX and OpenGL renderers pace presents with VSync on: frames wait
+ * a few ms for their turn while the emulator, driven by
  * the audio device, may already deliver the next ones in a burst. Room for
  * those, or they would be dropped.
  */
 #define RENDER_QUEUE_MAX_BACKBUFFERS 4
-#else
-#define RENDER_QUEUE_MAX_BACKBUFFERS 2
-#endif
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -53,6 +49,7 @@ typedef struct {
     unsigned int height;
     float pixel_aspect_ratio;
     double completed_time_ms;   /**< when the emulator finished the frame (renderer clock, used for frame pacing) */
+    uint64_t sequence;
     uint64_t frame_tag;         /**< emulated frame number (screenshot_frame_counter()), for shader videos */
 } backbuffer_t;
 

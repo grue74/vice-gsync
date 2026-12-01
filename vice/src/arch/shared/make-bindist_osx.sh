@@ -66,7 +66,7 @@ BUILD_DIR=$(echo "vice-$CPU_ARCH-$UI_TYPE-$VICE_VERSION" | tr '[:upper:]' '[:low
 
 if [[ ! -z "${GITHUB_REF_NAME:-}" ]]; then
   #GitHub Actions build
-  BUILD_DIR="$BUILD_DIR-$GITHUB_REF_NAME"
+  BUILD_DIR="$BUILD_DIR-${GITHUB_REF_NAME//\//-}"
 else
   SVN_VERSION=$(svn info --show-item revision "$TOP_DIR" 2>/dev/null || true)
   if [[ ! -z "$SVN_VERSION" ]]; then
@@ -738,6 +738,8 @@ if [ "$UI_TYPE" = "GTK3" ]; then
 
   # --- copy GLSL shaders ---
   mkdir -p "$APP_GLSL"
+  mkdir -p "$APP_SHARE/vice/Metal"
+  cp "$TOP_DIR/data/Metal/nearest.metal" "$APP_SHARE/vice/Metal/"
   for shader in $(find "$TOP_DIR/data/GLSL/" -type f -name '*.vert' -or -name '*.frag'); do
     cp "$shader" "$APP_GLSL/"
   done

@@ -13,6 +13,27 @@ work, such as the x64 CPU turbo, is committed on `main` directly):
 
 To update from upstream: `git fetch upstream && git merge upstream/main`.
 
+### Topic sets in `muhmi/vice-gsync`
+
+`muhmi/vice-gsync` `main` is all of `grue74/vice-gsync` `main` plus these
+topic sets, each based on grue74 `main` and merged into fork `main` at the
+commit shown.
+`python3 tools/check-fork-topics.py` (run in CI) fails when an
+`origin/upstream/*` branch tip is not merged into the checked commit or this
+table does not match those branches and tips.
+
+| Branch | Merged commit | Change | Upstream |
+|---|---|---|---|
+| `upstream/macos-build` | `1ad5130649` | macOS build installs and selects Homebrew bison | not offered |
+| `upstream/repo-hygiene` | `deeedf4155` | Ignore in-tree configure and make output | not offered |
+| `upstream/ci` | `bdaaa045ed` | Lint fixes for the existing workflows, actions pinned to revisions | not offered |
+| `upstream/macos-packaging` | `a2adcc9de3` | Headless ad-hoc signed GTK3 macOS bindist; slash-safe Git ref directory names | not offered |
+| `upstream/macos-pacing` | `f5380dece8` | macOS OpenGL frame pacing, doubling and `VICE_PRESENT_STATS` logging | not offered |
+| `upstream/metal-renderer` | `f032931212` | Native macOS Metal renderer and presentation tracer (on macos-pacing) | not offered |
+| `upstream/macos-crt-selection` | `1fb38d2db1` | GPU CRT shader selects OpenGL instead of Metal (on metal-renderer) | not offered |
+| `upstream/live-preferences` | `25085b95a6` | Live shader, pacing and doubling preferences (on macos-crt-selection) | not offered |
+| `upstream/feature-test` | `575b014363` | `tools/gsync-feature-test.py` resource checks and guided visual captures (on live-preferences) | not offered |
+
 ---
 
 ## 1. GTK3 / DirectX: smooth video for VRR (G-Sync) and CRT beam simulation
@@ -68,14 +89,126 @@ driver delivers frames more evenly than `dx`, so it needs less latency.
 **Linux (and other X11 systems), new and less tested:** the frame pacing and
 frame doubling now also exist in the OpenGL renderer
 (`src/arch/gtk3/opengl_pacing.c/.h`, used by `opengl_renderer.c`; the render
-queue has 4 backbuffers on all platforms except macOS). It is the same
+queue has 4 backbuffers on X11 and macOS). It is the same
 method as on Windows, with POSIX timers; the display refresh rate comes from
 GTK. Built and run under WSL (WSLg, 60 Hz, no real VSync): presents were
 spread by ±0.18 ms instead of ±5.8 ms without pacing, for about 9 ms more
 latency. Not yet tried on a real Linux desktop or with VRR there, so it
 should work on Linux now, but isn't confirmed. VRR on Linux usually needs
 fullscreen and driver/compositor support. CRT beam simulation is still
-Windows only, and macOS is unchanged.
+Windows only.
+
+**macOS:** `./configure --enable-gtk3ui` selects the native Metal renderer
+(`vice/src/arch/gtk3/metal_renderer_macos.m`) by default, without a backend
+configure option. CPU palette and video-filter rendering feed an RGBA8 nearest
+pipeline loaded from the installed `Metal/nearest.metal` resource. Aspect,
+mirroring, clockwise rotation and backing-pixel layout are per canvas. Metal
+scaling is nearest-neighbor; GL's bicubic and interlaced scaler paths are not
+Metal shader modes. The GPU CRT shader (section 13) exists only in the GL
+renderer, so selecting the GPU CRT shader uses OpenGL, paced and doubled like
+the reference below. Selecting it while running replaces Metal with OpenGL
+without restarting emulation. OpenGL remains selected for that session, so
+subsequent shader on/off changes require no backend replacement.
+
+Metal initialization checks the device, command queue, bundled shader and
+pipelines. Any initialization failure selects the existing OpenGL backend and
+logs one line naming the failure and that OpenGL is used. GL/GLEW remain build
+dependencies. A nil drawable is transient unavailability, not a fallback
+trigger. GPU-owned uploads and callback-owned submission records outlive CPU
+backbuffer reuse and canvas teardown.
+
+The four-buffer FIFO assigns monotonically increasing frame IDs. Metal uses
+the same `opengl_pacing.c` scheduler as GL, with explicit clock, nominal period
+and queue capacity; GPU readiness returns to the worker with that submission's
+planned, completion and draw times. Timed whole-frame presents use Mach host
+seconds; no progressive frames are blended. Both Metal and OpenGL support
+live frame pacing and doubling controls in Settings > Display > Host display:
+`<CHIP>FramePacing` (0 = arrival, 1 = paced, default 1) and
+`<CHIP>FrameDoubling` (0 = off, 1 = automatic, 2 = forced,
+3 = renderer default: OpenGL automatic, Metal off; default 3).
+Command-line options: `-/+VICIIframepacing`, `-VICIIframedoubling 0|1|2|3`.
+Pacing and doubling require VSync and are bypassed during warp. Automatic
+doubling requires a display at least 2.2 times the emulated frame rate;
+forced doubling requests repeats even when the display rate is unknown.
+Metal uses two drawables normally and three while frame doubling is active;
+doubling on Metal requires explicitly choosing Automatic or Forced.
+
+`VICE_PRESENT_STATS=<file>` writes Metal CSVs to `<file>.canvas<N>.csv`, with
+frame/present IDs, GPU completion, actual `presentedTime` and explicit
+unavailable, unpresented or unresolved statuses. Positive actual timestamps
+are distinct from submit returns. The analyzer prints actual coverage and
+mean new-frame interval divided by nominal; `--max-interval-ratio` makes that
+comparison an acceptance check. Repeats do not count as new content and redraws
+reset interval tracking.
+
+**macOS OpenGL fallback/reference:** pacing and doubling are always included,
+as on Windows DirectX and X11, with 4 backbuffers and no configure option.
+Pacing and doubling run with VSync on, outside warp mode. The
+wait is `mach_wait_until()` without spinning, as Apple asks of real-time
+threads ([TN2169](https://developer.apple.com/library/archive/technotes/tn2169/_index.html));
+the refresh rate is `NSScreen.maximumFramesPerSecond` (macOS 12+).
+
+**Present stats, all OpenGL builds:** with `VICE_PRESENT_STATS=<file>` set,
+every present is logged to `<file>` as CSV and a 5 s summary goes to the
+VICE log; `src/arch/gtk3/present_stats.py <file> [<file> ...]` prints the
+interval statistics and a histogram:
+
+    VICE_PRESENT_STATS=paced.csv x64sc -VICIIvsync -autostart scroll.prg
+    python3 src/arch/gtk3/present_stats.py --display-hz 144 paced.csv
+
+Measured windowed on an M5 Pro MacBook Pro and Samsung Odyssey G70D
+(3840x2160, maximum 144 Hz), VSync on, a PAL program scrolling every frame.
+Three runs per build, first 10 s skipped. The historical fixed-144 Hz CSVs
+retain 50.3–50.5 s each; Variable-refresh runs retain 60.1–60.3 s each.
+Ranges below cover all three runs, including the fixed-rate background-load
+outlier. "Arrival" is the previous default, without pacing; "paced" includes
+doubling.
+
+| Display / build | Call interval p1–p99 (ms) | Call sd (ms) | Return sd (ms) | Mean latency (ms) |
+|---|---|---|---|---|
+| Fixed 144 Hz / arrival | 18.87–20.96 | 0.308–0.453 | 0.704–1.017 | 1.04–1.17 |
+| Fixed 144 Hz / paced | 13.89–25.63 | 0.041–1.184 | 1.034–1.689 | 3.00–4.29 |
+| Variable / arrival | 18.83–21.00 | 0.367–0.439 | 0.833–0.989 | 1.11–1.21 |
+| Variable / paced | 19.944–20.045 | 0.046–0.050 | 0.641–0.830 | 2.99–3.68 |
+| Variable / paced, doubling disabled control | 19.944–20.334 | 0.045–0.051 | 0.578–0.792 | 3.13–3.61 |
+
+Variable-refresh paced return intervals average 19.954–19.955 ms; their
+p1–p99 envelope is 16.721–23.018 ms. They cluster near the PAL period rather
+than a 13.89/20.83 ms two/three-refresh grid. Arrival-mode returns also
+average near 19.95 ms, and historical fixed-rate returns were not locked to
+that grid either. These are CPU-side `flushBuffer` + `glFinish` returns,
+not scanout timestamps: NSOpenGL cannot establish whether the panel follows
+the paced cadence. Adaptive-Sync requirements are described by
+[Apple](https://support.apple.com/en-us/102144).
+
+All retained Variable-refresh runs have zero late (>1.5 PAL frames) or dropped
+frames. Pacing tightens call timing and reduces return jitter here, at the
+cost of about 2 ms latency. Doubling adds one repeat per new frame but has
+no demonstrated benefit in these measurements: return jitter is slightly
+higher than the no-doubling control, with overlapping latency ranges. Panel
+low-framerate compensation and actual motion smoothness remain unmeasured.
+
+Display rate selects doubling, not emulation speed:
+`opengl_pacing_schedule()` uses `vsync_get_refresh_frequency()` (the machine
+rate, supplied by its caller) and completed-frame timestamps. `vsync_set_machine_parameter()` and
+`vsync_do_end_of_line()` in `src/vsync.c` keep emulated cycles and audio
+timing independent of the display. Completed-frame rates are
+50.113–50.114 Hz in the fixed-rate data and 50.113–50.114 Hz with Variable
+refresh, with the same 48 kHz CoreAudio configuration. The status-bar FPS
+and audible output were not independently captured.
+
+Native GPU pixel/lifetime tests and the plain-C scheduler simulation run with
+`SDKROOT="$(xcrun --show-sdk-path)" make -C vice/src/arch/gtk3/tests OUT="$(tmx artifact path evidence metal-tests)" metal`.
+The `check` target runs the off-platform simulation, DX/GL expected-diff check
+and real-time analyzer regressions, plus the `threads` target's two-canvas
+worker-replacement regression after configuring the GTK3 build.
+`python3 tools/gsync-feature-test.py` checks video resources and saved settings
+without a window; `--visual` guides on-screen shader, pacing and VRR checks.
+A fork build compiled with
+`CFLAGS=-DVICE_RENDERER_TEST OBJCFLAGS=-DVICE_RENDERER_TEST` supports
+`bun vice/src/arch/gtk3/tests/metal_fallback.ts <binary> <installed-data>`:
+each injected initialization failure must select GL and pass exact RGBA
+readback through the existing GL upload/draw functions.
 
 ---
 

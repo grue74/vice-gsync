@@ -1,0 +1,18 @@
+name: GTK3 CI
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: gtk3-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  packages:
+    if: github.repository == 'muhmi/vice-gsync'
+    uses: ./.github/workflows/build-platforms.yml

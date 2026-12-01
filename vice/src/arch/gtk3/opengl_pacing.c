@@ -1,10 +1,10 @@
 /** \file   opengl_pacing.c
- * \brief   Frame pacing for the OpenGL renderer on X11 (Linux, BSD)
+ * \brief   Frame pacing for the OpenGL renderer on X11 (Linux, BSD) and macOS
  *
  * With VSync on, presents follow a steady clock at the emulated frame rate
  * instead of the bursty, audio-driven frame delivery of the emulator. This is
  * the same method as the Windows DirectX renderer uses (see
- * directx_renderer_impl.cc), with POSIX timing.
+ * directx_renderer_impl.cc), with POSIX timing, or Mach timing on macOS.
  */
 
 /*
@@ -28,7 +28,10 @@
  *
  */
 
+#ifndef OPENGL_PACING_STANDALONE
 #include "vice.h"
+#include "log.h"
+#endif
 
 #include <errno.h>
 #include <math.h>
@@ -38,10 +41,9 @@
 #ifdef LINUX_COMPILE
 #include <sys/prctl.h>
 #endif
-
-#include "log.h"
-#include "render_queue.h"
-#include "vsync.h"
+#if defined(MACOS_COMPILE) || defined(__APPLE__)
+#include <mach/mach_time.h>
+#endif
 
 #include "opengl_pacing.h"
 
@@ -87,12 +89,21 @@
 #define PACING_SPIN_MS              0.5
 
 
-/** \brief Current time of the pacing clock (CLOCK_MONOTONIC, ms) */
+/**
+ * \brief Current time of the pacing clock (ms)
+ *
+ * On macOS CLOCK_UPTIME_RAW, the clock of mach_absolute_time() that
+ * mach_wait_until() sleeps on. Ref: man 3 clock_gettime (macOS)
+ */
 double opengl_pacing_now_ms(void)
 {
     struct timespec now;
 
+#if defined(MACOS_COMPILE) || defined(__APPLE__)
+    clock_gettime(CLOCK_UPTIME_RAW, &now);
+#else
     clock_gettime(CLOCK_MONOTONIC, &now);
+#endif
     return (double)now.tv_sec * 1000.0 + (double)now.tv_nsec / 1000000.0;
 }
 
@@ -136,6 +147,21 @@ void opengl_pacing_wait_until(double target_ms)
         return;
     }
 
+#if defined(MACOS_COMPILE) || defined(__APPLE__)
+    {
+        /* A real-time thread sleeps on mach_wait_until(), which is precise
+         * enough without spinning, and must not spin.
+         * Ref: https://developer.apple.com/library/archive/technotes/tn2169/_index.html
+         */
+        static mach_timebase_info_data_t timebase;
+
+        if (timebase.denom == 0) {
+            mach_timebase_info(&timebase);
+        }
+        mach_wait_until(mach_absolute_time()
+                        + (uint64_t)(remaining * 1000000.0 * timebase.denom / timebase.numer));
+    }
+#else
     if (remaining > PACING_SPIN_MS) {
         double wake_ms = target_ms - PACING_SPIN_MS;
         struct timespec wake;
@@ -156,24 +182,33 @@ void opengl_pacing_wait_until(double target_ms)
     while (opengl_pacing_now_ms() < target_ms) {
         sched_yield();
     }
+#endif
 }
 
 
 /** \brief Should each frame be presented twice (see PACING_DOUBLE_MIN_RATIO) */
-bool opengl_pacing_should_double(opengl_pacing_t *pacing)
+bool opengl_pacing_should_double(opengl_pacing_t *pacing, int mode)
 {
     int hz = pacing->display_hz;
-    bool twice = hz > 1 && hz * pacing->period_ms >= 1000.0 * PACING_DOUBLE_MIN_RATIO;
+    bool twice = mode == 2 || ((mode == 1 || mode == 3) && hz > 1
+                              && hz * pacing->period_ms >= 1000.0 * PACING_DOUBLE_MIN_RATIO);
 
     if (hz != pacing->logged_display_hz) {
         pacing->logged_display_hz = hz;
+#ifndef OPENGL_PACING_STANDALONE
         if (hz > 1) {
             log_message(LOG_DEFAULT, "OpenGL: display refresh %d Hz, frame pacing presents each frame %s",
                         hz, twice ? "twice" : "once");
         }
+#endif
     }
 
     return twice;
+}
+
+unsigned int opengl_pacing_metal_drawable_count(opengl_pacing_t *pacing, int mode, bool enabled)
+{
+    return enabled && mode != 3 && opengl_pacing_should_double(pacing, mode) ? 3 : 2;
 }
 
 
@@ -201,10 +236,9 @@ bool opengl_pacing_should_double(opengl_pacing_t *pacing)
  *
  * \return  time to present the frame at (ms)
  */
-double opengl_pacing_schedule(opengl_pacing_t *pacing, double completed_ms, unsigned int queued)
+double opengl_pacing_schedule(opengl_pacing_t *pacing, double completed_ms, unsigned int queued,
+                             double now_ms, double nominal, unsigned int capacity)
 {
-    double refresh = vsync_get_refresh_frequency();
-    double nominal = refresh > 1.0 ? 1000.0 / refresh : 20.0;
     double planned;
     double target;
     double slack;
@@ -248,7 +282,7 @@ double opengl_pacing_schedule(opengl_pacing_t *pacing, double completed_ms, unsi
     }
 
     planned = pacing->next_ms;
-    pacing->dequeued_ms = opengl_pacing_now_ms();
+    pacing->dequeued_ms = now_ms;
     slack = planned - completed_ms;
     target = planned;
 
@@ -266,10 +300,10 @@ double opengl_pacing_schedule(opengl_pacing_t *pacing, double completed_ms, unsi
     }
     pacing->planned_ms = planned;
 
-    if (queued + 1 >= RENDER_QUEUE_MAX_BACKBUFFERS) {
+    if (queued + 1 >= capacity) {
         /* Queue about to overflow (emulator ran ahead): show it now, or frames get dropped */
-        if (target > opengl_pacing_now_ms()) {
-            target = opengl_pacing_now_ms();
+        if (target > now_ms) {
+            target = now_ms;
         }
     } else if (queued >= 2 && pacing->adjust_ms > -pacing->period_ms * 0.5) {
         /* More latency than needed: trim it, faster than usual but still gradually */
@@ -330,9 +364,9 @@ double opengl_pacing_schedule(opengl_pacing_t *pacing, double completed_ms, unsi
  *
  * \param[in,out]   pacing  pacing state
  */
-void opengl_pacing_ready(opengl_pacing_t *pacing)
+void opengl_pacing_ready(opengl_pacing_t *pacing, double planned_ms,
+                         double completed_ms, double draw_ms)
 {
-    double draw_ms;
     double slack;
 
     if (pacing->frames < PACING_WARMUP_FRAMES) {
@@ -340,8 +374,7 @@ void opengl_pacing_ready(opengl_pacing_t *pacing)
     }
 
     /* as if the frame had arrived that much later: when it was finished plus how long drawing it took */
-    draw_ms = opengl_pacing_now_ms() - pacing->dequeued_ms;
-    slack = pacing->planned_ms - (pacing->last_completed_ms + draw_ms);
+    slack = planned_ms - (completed_ms + draw_ms);
 
     if (slack < 0.0 && pacing->adjust_ms < PACING_MARGIN_MS - slack) {
         pacing->adjust_ms = PACING_MARGIN_MS - slack;

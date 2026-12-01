@@ -1,48 +1,57 @@
 #!/bin/bash
-set -o errexit
+set -euo pipefail
 
 function err {
-    >&2 echo -e $@
+    >&2 echo -e "$@"
     >&2 echo
     exit 1
 }
 
-if [ $# != 1 ]; then
-    err "Usage:\n\t$(basename $0) <path to VICE source>"
+if [ "$#" -lt 1 ] || [ "$#" -gt 2 ]; then
+    err "Usage:\n\t$(basename "$0") <path to VICE source> [--ad-hoc]"
 fi
 
 SOURCE="$1"
+AD_HOC=false
+if [ "$#" -eq 2 ]; then
+    [ "$2" = --ad-hoc ] || err "Unknown option: $2"
+    AD_HOC=true
+fi
 
 if [ ! -d "$SOURCE" ]; then
     err "$SOURCE is not a directory"
 fi
-if [ -z "$DEPS_PREFIX" ]; then
+if [ -z "${DEPS_PREFIX:-}" ]; then
     err "Missing env DEPS_PREFIX. Set to something like /opt/homebrew, /usr/local, or /opt/local"
 fi
-if [ -z "$CODE_SIGN_ID" ]; then
+if $AD_HOC; then
+    export CODE_SIGN_ID="-"
+elif [ -z "${CODE_SIGN_ID:-}" ]; then
     err "Missing env CODE_SIGN_ID. Set to something like 'Developer ID Application: <NAME> (<ID>)', try $ security find-identity -v -p codesigning"
 fi
-if [ -z "$APPLE_ID_EMAIL" ]; then
+if ! $AD_HOC && [ -z "${APPLE_ID_EMAIL:-}" ]; then
     err "Missing env APPLE_ID_EMAIL. Set to your apple ID email address"
 fi
-if [ -z "$APPLE_TEAM_ID" ]; then
+if ! $AD_HOC && [ -z "${APPLE_TEAM_ID:-}" ]; then
     err "Missing env APPLE_TEAM_ID. Get it from https://developer.apple.com/account#MembershipDetailsCard"
 fi
-if [ -z "$APPLE_NOTARISATION_PASSWORD" ]; then
+if ! $AD_HOC && [ -z "${APPLE_NOTARISATION_PASSWORD:-}" ]; then
     err "Missing env APPLE_NOTARISATION_PASSWORD. NOT YOUR APPLE ID PASSWORD. Refer to https://support.apple.com/en-us/102654"
 fi
 
-set -o nounset
-
 cd "$SOURCE"
 SOURCE="$(pwd)"
+OUTPUT_DIR="${BINDIST_OUTPUT_DIR:-$SOURCE}"
+mkdir -p "$OUTPUT_DIR"
+OUTPUT_DIR=$(cd "$OUTPUT_DIR" && pwd)
 
 if [ ! -f configure ]; then
     ./autogen.sh
 fi
 
 BUILD_DIR=$(mktemp -d)
-cd $BUILD_DIR
+trap 'rm -rf "$BUILD_DIR"' EXIT
+cd "$BUILD_DIR"
 echo "Build Dir: $BUILD_DIR"
 
 #
@@ -50,14 +59,12 @@ echo "Build Dir: $BUILD_DIR"
 #
 
 function notarise {
-    OUTPUT="$(mktemp)"
     xcrun notarytool submit \
         --apple-id "$APPLE_ID_EMAIL" \
         --password "$APPLE_NOTARISATION_PASSWORD" \
         --team-id "$APPLE_TEAM_ID" \
         --wait \
-        "$1" \
-        2>&1 | tee "$OUTPUT"
+        "$1"
 
     xcrun stapler staple "$1"
 }
@@ -66,15 +73,13 @@ function notarise {
 # Build flags
 #
 
-BUILD_FLAGS="\
-    --enable-option-checking \
+BUILD_FLAGS=(
     --disable-arch \
     --disable-html-docs \
     --enable-cpuhistory \
     --enable-ethernet \
     --enable-midi \
     --enable-parsid \
-    --enable-pdf-docs \
     --with-fastsid \
     --with-flac \
     --with-gif \
@@ -83,15 +88,15 @@ BUILD_FLAGS="\
     --with-png \
     --with-resid \
     --with-vorbis \
-    "
-
-if [ "$(uname -m)" == "x86_64" ]; then
-    BUILD_FLAGS="$BUILD_FLAGS --enable-macos-minimum-version=12.0"
+    --enable-macos-minimum-version=12.0
+)
+if $AD_HOC; then
+    BUILD_FLAGS+=(--enable-option-checking=fatal --disable-pdf-docs)
 else
-    BUILD_FLAGS="$BUILD_FLAGS --enable-macos-minimum-version=12.0"
+    BUILD_FLAGS+=(--enable-option-checking --enable-pdf-docs)
 fi
 
-THREADS=$(sysctl -n hw.ncpu)
+THREADS=${BUILD_JOBS:-$(sysctl -n hw.ncpu)}
 
 #
 # GTK3 build
@@ -100,33 +105,34 @@ THREADS=$(sysctl -n hw.ncpu)
 mkdir gtk3
 cd gtk3
 
-"$SOURCE/configure" --enable-gtk3ui $BUILD_FLAGS
+"$SOURCE/configure" --enable-gtk3ui "${BUILD_FLAGS[@]}"
 
-make -j $THREADS
+make -j "$THREADS"
 make bindistzip
-notarise *.dmg
-mv *.dmg "$SOURCE"
+if ! $AD_HOC; then
+    notarise ./*.dmg
+fi
+mv ./*.dmg "$OUTPUT_DIR"
 cd ..
 
 #
 # SDL2 build
 #
 
-mkdir sdl2
-cd sdl2
+if ! $AD_HOC; then
+    mkdir sdl2
+    cd sdl2
 
-"$SOURCE/configure" --enable-sdl2ui $BUILD_FLAGS
+    "$SOURCE/configure" --enable-sdl2ui "${BUILD_FLAGS[@]}"
 
-make -j $THREADS
-make bindistzip
-notarise *.dmg
-mv *.dmg "$SOURCE"
-cd ..
+    make -j "$THREADS"
+    make bindistzip
+    notarise ./*.dmg
+    mv ./*.dmg "$OUTPUT_DIR"
+    cd ..
+fi
 
 echo
 echo "Looks like it worked."
 
 cd "$SOURCE"
-rm -rf "$BUILD_DIR"
-open .
-

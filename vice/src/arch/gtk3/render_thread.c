@@ -64,15 +64,23 @@ render_thread_t render_thread_create(render_thread_callback_t callback, void *th
 
     render_log = log_open("Render thread");
 
-    if (thread_count == RENDER_THREAD_MAX) {
+    for (thread = threads; thread < threads + thread_count; thread++) {
+        if (thread->is_shut_down) {
+            break;
+        }
+    }
+    if (thread == threads + RENDER_THREAD_MAX) {
         log_error(render_log, "Reach maximum render thread count (%d), cannot create another", RENDER_THREAD_MAX);
         UNLOCK();
         archdep_vice_exit(-1);
     }
 
-    thread = threads + thread_count;
+    int index = (int)(thread - threads);
+    if (index == thread_count) {
+        thread_count++;
+    }
     memset(thread, 0, sizeof(struct render_thread_s));
-    thread->index = thread_count++;
+    thread->index = index;
 
     thread->executor = g_thread_pool_new(callback, thread_context, 1, TRUE, NULL);
 
@@ -106,10 +114,15 @@ void render_thread_initiate_shutdown(render_thread_t thread)
 
 void render_thread_join(render_thread_t thread)
 {
+    LOCK();
+    if (thread->is_shut_down) {
+        UNLOCK();
+        return;
+    }
+    UNLOCK();
     log_verbose(render_log, "Joining render thread %d ...", thread->index);
 
-    /* TODO: We should block until all jobs are done - but there's a race condition deadlock outcome here. Fix needed */
-    g_thread_pool_free(thread->executor, TRUE, TRUE);
+    g_thread_pool_free(thread->executor, FALSE, TRUE);
 
     LOCK();
     thread->is_shut_down = true;

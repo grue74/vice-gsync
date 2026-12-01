@@ -138,9 +138,10 @@ static void vice_opengl_initialise_canvas(video_canvas_t *canvas)
     /* First initialise the context_t that we'll need everywhere */
     context = lib_calloc(1, sizeof(context_t));
     context->cached_vsync_resource = -1;
-#ifndef MACOS_COMPILE
+#ifdef OPENGL_PACING
     opengl_pacing_init(&context->pacing);
 #endif
+    opengl_present_stats_init(&context->present_stats);
 
     context->canvas_lock_ptr = &canvas->lock;
     pthread_mutex_init(&context->render_lock, NULL);
@@ -384,6 +385,7 @@ static void vice_opengl_refresh_rect(video_canvas_t *canvas,
     backbuffer = render_queue_get_from_pool(context->render_queue, pixel_data_size_bytes);
 
     if (!backbuffer) {
+        context->dropped_frames++;
         CANVAS_UNLOCK();
         return;
     }
@@ -398,9 +400,7 @@ static void vice_opengl_refresh_rect(video_canvas_t *canvas,
     CANVAS_UNLOCK();
 
     video_canvas_render(canvas, backbuffer->pixel_data, w, h, xs, ys, xi, yi, backbuffer->width * 4);
-#ifndef MACOS_COMPILE
     backbuffer->completed_time_ms = opengl_pacing_now_ms();
-#endif
 
     CANVAS_LOCK();
     if (context->render_thread) {
@@ -514,14 +514,17 @@ static void vice_opengl_on_ui_frame_clock(GdkFrameClock *clock, video_canvas_t *
         render_thread_push_job(context->render_thread, render_thread_render);
     }
 
-#ifndef MACOS_COMPILE
+#ifdef OPENGL_PACING
     /*
      * Refresh rate of the monitor showing the window, for frame pacing. GDK
-     * may only be used on this thread, so the render thread reads the value
-     * stored here. Checked now and then, the window may move to another
-     * monitor or the mode may change.
+     * (and AppKit) may only be used on this thread, so the render thread
+     * reads the value stored here. Checked now and then, the window may move
+     * to another monitor or the mode may change.
      */
     if (--context->display_check <= 0) {
+#ifdef MACOS_COMPILE
+        int hz = vice_opengl_renderer_get_display_hz(context);
+#else
         GdkWindow *window = gtk_widget_get_window(canvas->event_box);
         int hz = 0;
 
@@ -531,6 +534,7 @@ static void vice_opengl_on_ui_frame_clock(GdkFrameClock *clock, video_canvas_t *
                 hz = (gdk_monitor_get_refresh_rate(monitor) + 500) / 1000; /* mHz */
             }
         }
+#endif
         context->pacing.display_hz = hz;
         context->display_check = 60;
     }
@@ -1473,6 +1477,55 @@ static void modern_render(video_canvas_t *canvas, float scale_x, float scale_y)
     glUseProgram(0);
 }
 
+#ifdef VICE_RENDERER_TEST
+static void opengl_test_fixture(video_canvas_t *canvas)
+{
+    context_t *live = canvas->renderer_context;
+    context_t context = *live;
+    video_canvas_t fixture_canvas = *canvas;
+    video_render_config_t config = *canvas->videoconfig;
+    unsigned char pixels[] = {
+        255, 0, 0, 255, 0, 255, 0, 128, 0, 0, 255, 64,
+        11, 22, 33, 0, 44, 55, 66, 200, 77, 88, 99, 255
+    };
+    unsigned char actual[sizeof(pixels)];
+    GLuint framebuffer, output;
+    backbuffer_t buffer = {0};
+    fixture_canvas.renderer_context = &context;
+    fixture_canvas.videoconfig = &config;
+    config.glfilter = VIDEO_GLFILTER_NEAREST;
+    config.rotate = config.flipx = config.flipy = 0;
+    context.native_view_width = 3;
+    context.native_view_height = 2;
+    context.current_interlace_field = 0;
+    buffer.width = 3;
+    buffer.height = 2;
+    buffer.pixel_data = pixels;
+    glGenTextures(1, &context.current_frame_texture);
+    update_frame_textures(&context, &buffer);
+    glGenTextures(1, &output);
+    glBindTexture(GL_TEXTURE_2D, output);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, 3, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glGenFramebuffers(1, &framebuffer);
+    glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, output, 0);
+    if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) archdep_vice_exit(1);
+    glViewport(0, 0, 3, 2);
+    modern_render(&fixture_canvas, 1, 1);
+    glReadPixels(0, 0, 3, 2, GL_RGBA, GL_UNSIGNED_BYTE, actual);
+    if (memcmp(actual, pixels + 12, 12) != 0 || memcmp(actual + 12, pixels, 12) != 0) {
+        log_error(LOG_DEFAULT, "OpenGL fixture: RGBA pixel mismatch");
+        archdep_vice_exit(1);
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    glDeleteFramebuffers(1, &framebuffer);
+    glDeleteTextures(1, &output);
+    glDeleteTextures(1, &context.current_frame_texture);
+    glViewport(0, 0, live->gl_backing_layer_width, live->gl_backing_layer_height);
+    log_message(LOG_DEFAULT, "OpenGL fixture: exact RGBA pixels passed");
+}
+#endif
+
 static void render(void *job_data, void *pool_data)
 {
     render_job_t job = (render_job_t)vice_ptr_to_int(job_data);
@@ -1484,15 +1537,26 @@ static void render(void *job_data, void *pool_data)
     float scale_y = 1.0f;
     bool new_frame = false;
     bool gpu_shader;
-#ifndef MACOS_COMPILE
     double present_at_ms = 0.0;
-    double repeat_at_ms = 0.0;
     bool showing_repeat = false;
+    double completed_ms = 0.0;
+    unsigned int queued = 0;
+    unsigned int dropped;
+    double ready_ms;
+#ifdef OPENGL_PACING
+    double repeat_at_ms = 0.0;
 #endif
 
     if (job == render_thread_init) {
         archdep_thread_init();
-#ifndef MACOS_COMPILE
+#ifdef VICE_RENDERER_TEST
+        if (getenv("VICE_RENDERER_FIXTURE")) {
+            vice_opengl_renderer_make_current(context);
+            opengl_test_fixture(canvas);
+            vice_opengl_renderer_clear_current(context);
+        }
+#endif
+#ifdef OPENGL_PACING
         opengl_pacing_thread_init();
 #endif
 
@@ -1516,6 +1580,11 @@ static void render(void *job_data, void *pool_data)
 
     CANVAS_LOCK();
     backbuffer = render_queue_dequeue_for_display(context->render_queue);
+    dropped = context->dropped_frames;
+    if (backbuffer) {
+        completed_ms = backbuffer->completed_time_ms;
+        queued = render_queue_length(context->render_queue);
+    }
 
     if (context->render_skip) {
         if (backbuffer) {
@@ -1529,18 +1598,20 @@ static void render(void *job_data, void *pool_data)
 
     vice_opengl_renderer_make_current(context);
 
-#ifndef MACOS_COMPILE
+#ifdef OPENGL_PACING
     /*
      * Frame pacing (VSync on): each new emulated frame is presented on a
      * steady clock instead of whenever the emulator, driven by the audio
      * device, happens to deliver it. Redraws without a new frame (paused,
      * monitor, resizing) are shown at once and don't touch the pacing.
      */
-    if (backbuffer && canvas->videoconfig->vsync && !vsync_get_warp_mode()) {
-        present_at_ms = opengl_pacing_schedule(&context->pacing,
-                                               backbuffer->completed_time_ms,
-                                               render_queue_length(context->render_queue));
-        if (opengl_pacing_should_double(&context->pacing)) {
+    if (backbuffer && canvas->videoconfig->vsync && canvas->videoconfig->frame_pacing
+        && !vsync_get_warp_mode()) {
+        double refresh = vsync_get_refresh_frequency();
+        present_at_ms = opengl_pacing_schedule(&context->pacing, completed_ms, queued,
+            opengl_pacing_now_ms(), refresh > 1.0 ? 1000.0 / refresh : 20.0,
+            RENDER_QUEUE_MAX_BACKBUFFERS);
+        if (opengl_pacing_should_double(&context->pacing, canvas->videoconfig->frame_doubling)) {
             repeat_at_ms = present_at_ms + context->pacing.period_ms * 0.5;
         }
     } else if (backbuffer) {
@@ -1627,7 +1698,7 @@ static void render(void *job_data, void *pool_data)
         context->cached_vsync_resource = vsync;
     }
 
-#ifndef MACOS_COMPILE
+#ifdef OPENGL_PACING
 draw_frame:
 #endif
     /* Begin with a cleared framebuffer */
@@ -1656,21 +1727,30 @@ draw_frame:
         crt_capture_if_requested(canvas, context, scale_x, scale_y, false);
     }
 
-#ifndef MACOS_COMPILE
+#ifdef OPENGL_PACING
     if (present_at_ms > 0.0) {
         /* Frame pacing: draw it completely, then show it on the steady clock */
         glFinish();
         if (!showing_repeat) {
-            opengl_pacing_ready(&context->pacing);
+            opengl_pacing_ready(&context->pacing, context->pacing.planned_ms, completed_ms,
+                opengl_pacing_now_ms() - context->pacing.dequeued_ms);
         }
         opengl_pacing_wait_until(present_at_ms);
     }
 #endif
 
+    ready_ms = context->present_stats.file ? opengl_pacing_now_ms() : 0.0;
     vice_opengl_renderer_present_backbuffer(context);
     glFinish();
+    if (context->present_stats.file) {
+        opengl_present_stats_record(&context->present_stats,
+                                    showing_repeat ? OPENGL_PRESENT_REPEAT
+                                    : backbuffer ? OPENGL_PRESENT_NEW : OPENGL_PRESENT_REDRAW,
+                                    completed_ms, present_at_ms, ready_ms, opengl_pacing_now_ms(),
+                                    queued, dropped);
+    }
 
-#ifndef MACOS_COMPILE
+#ifdef OPENGL_PACING
     /*
      * Show the same frame again half a frame later on a fast display (keeps a
      * VRR display well above its minimum refresh rate), unless running late

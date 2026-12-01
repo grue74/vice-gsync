@@ -227,6 +227,8 @@ struct video_render_config_s {
     int filter;                    /* VIDEO_FILTER_NONE, _CRT, _SCALE2X or _GPU */
     int glfilter;                  /* <CHIP>GLFilter */
     int vsync;                     /* <CHIP>VSync */
+    int frame_pacing;
+    int frame_doubling;
     int crt_beam_sim;              /* <CHIP>CRTBeamSim */
     int crt_beam_persistence;      /* <CHIP>CRTBeamPersistence, 0..100 % */
     int crt_beam_decay;            /* <CHIP>CRTBeamDecay, 0..100 % */

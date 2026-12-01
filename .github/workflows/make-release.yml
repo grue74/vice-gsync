@@ -2,7 +2,7 @@ name: Make Release
 on:
   push:
     tags:
-    - '[0-9]+\.[0-9]+\.[0-9]+' # any tag that looks like a release version, ex. 3.6.0
+    - '[0-9]+.[0-9]+.[0-9]+' # any tag that looks like a release version, ex. 3.6.0
 concurrency: 
   group: Release Build
   cancel-in-progress: true
@@ -17,7 +17,7 @@ jobs:
     steps:
       - name: Create Release
         id: create_release
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         env:
           TAG_NAME: ${{ github.ref }}
           RELEASE_NAME: ${{ github.ref }}
@@ -48,7 +48,7 @@ jobs:
         run: git config --global core.autocrlf input
 
       - name: Checkout Source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Install Dependencies
         shell: bash
@@ -66,11 +66,11 @@ jobs:
           ./configure --with-resid --disable-pdf-docs --enable-headlessui --without-pulse --without-alsa --without-png
           make dist
           TARBALL=$(ls vice-*.tar.gz)
-          echo "tarball_path=$(pwd)/${TARBALL}" >> $GITHUB_OUTPUT
-          echo "tarball_name=${TARBALL}"        >> $GITHUB_OUTPUT
+          echo "tarball_path=$(pwd)/${TARBALL}" >> "$GITHUB_OUTPUT"
+          echo "tarball_name=${TARBALL}"        >> "$GITHUB_OUTPUT"
 
       - name: Upload Artifact Tarball
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: vice-tarball
           path: ${{ steps.build.outputs.tarball_path }}
@@ -78,7 +78,7 @@ jobs:
 
       - name: Upload Release Tarball
         id: upload
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         env:
           UPLOAD_URL: ${{ needs.create_release.outputs.upload_url }}
           ASSET_PATH: ${{ steps.build.outputs.tarball_path }}
@@ -110,7 +110,7 @@ jobs:
         run: git config --global core.autocrlf input
 
       - name: Download Tarball
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: vice-tarball
 
@@ -152,10 +152,10 @@ jobs:
                       --without-png \
                       --without-pulse
           make -j2
-          echo "pdf_path=$(echo $(pwd)/doc/vice.pdf)" >> $GITHUB_OUTPUT
+          echo "pdf_path=$(pwd)/doc/vice.pdf" >> "$GITHUB_OUTPUT"
 
       - name: Upload
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
         with:
           name: vice-pdf
           path: ${{ steps.build.outputs.pdf_path }}
@@ -176,22 +176,28 @@ jobs:
         shell: bash
 
       - name: Checkout Source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Extract Github Actions Build Script
         shell: bash
         run: |
           mv vice/build/github-actions/build-msys2.sh .
           mv vice/build/github-actions/build-shared.sh .
-          ls -A1 | grep -v 'build-.*\.sh' | xargs rm -rf
+          shopt -s dotglob
+          for entry in *; do
+            case "$entry" in
+              build-*.sh) ;;
+              *) rm -rf -- "$entry" ;;
+            esac
+          done
 
       - name: Download Documentation
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: vice-pdf
 
       - name: Download Tarball
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: vice-tarball
 
@@ -208,7 +214,7 @@ jobs:
 
       - name: Install GTK3 Dependencies if Applicable
         if: ${{ matrix.ui == 'GTK3' }}
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
         with:
           msystem: ${{ matrix.arch.msystem }}
           update: true
@@ -244,7 +250,7 @@ jobs:
 
       - name: Install SDL2 Dependencies if Applicable
         if: ${{ matrix.ui == 'SDL2' }}
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@3c51bf698df1e37b2261f53cb67797b97761185c
         with:
           msystem: ${{ matrix.arch.msystem }}
           update: true
@@ -307,7 +313,7 @@ jobs:
 
       - name: Upload Zip
         id: upload-zip
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         env:
           UPLOAD_URL: ${{ needs.create_release.outputs.upload_url }}
           ASSET_PATH: ${{ steps.build.outputs.zip_path }}
@@ -331,7 +337,7 @@ jobs:
 
       - name: Upload 7Zip
         id: upload-7zip
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         env:
           UPLOAD_URL: ${{ needs.create_release.outputs.upload_url }}
           ASSET_PATH: ${{ steps.build.outputs.seven_zip_path }}
@@ -378,10 +384,10 @@ jobs:
         run: git config --global core.autocrlf input
 
       - name: Checkout Source
-        uses: actions/checkout@v6
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
 
       - name: Download Documentation
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
           name: vice-pdf
           path: vice/doc/
@@ -455,7 +461,7 @@ jobs:
                       --with-vorbis
           make -j2 -s --no-print-directory
           # Use install-strip, we want stripped binaries for point releases
-          make DESTDIR=$HOME/build install-strip
+          make DESTDIR="$HOME/build" install-strip
 
       - name: Make Deb
         id: make_deb
@@ -464,7 +470,7 @@ jobs:
 
       - name: Upload Deb
         id: upload_deb
-        uses: actions/github-script@v8
+        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         env:
           UPLOAD_URL: ${{ needs.create_release.outputs.upload_url }}
           ASSET_PATH: ${{ steps.make_deb.outputs.deb_path }}
@@ -491,7 +497,7 @@ jobs:
     needs: [create_release, build]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/github-script@v8
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         with:
           github-token: ${{secrets.GITHUB_TOKEN}}
           retries: 3

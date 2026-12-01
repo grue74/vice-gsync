@@ -1,5 +1,5 @@
 /** \file   opengl_pacing.h
- * \brief   Frame pacing for the OpenGL renderer on X11 (Linux, BSD)
+ * \brief   Frame pacing for the OpenGL renderer on X11 (Linux, BSD) and macOS
  */
 
 /*
@@ -87,9 +87,12 @@ typedef struct opengl_pacing_s {
 double opengl_pacing_now_ms(void);
 void   opengl_pacing_init(opengl_pacing_t *pacing);
 void   opengl_pacing_stop(opengl_pacing_t *pacing);
-double opengl_pacing_schedule(opengl_pacing_t *pacing, double completed_ms, unsigned int queued);
-void   opengl_pacing_ready(opengl_pacing_t *pacing);
-bool   opengl_pacing_should_double(opengl_pacing_t *pacing);
+double opengl_pacing_schedule(opengl_pacing_t *pacing, double completed_ms, unsigned int queued,
+                             double now_ms, double nominal_ms, unsigned int capacity);
+void   opengl_pacing_ready(opengl_pacing_t *pacing, double planned_ms,
+                          double completed_ms, double draw_ms);
+bool   opengl_pacing_should_double(opengl_pacing_t *pacing, int mode);
+unsigned int opengl_pacing_metal_drawable_count(opengl_pacing_t *pacing, int mode, bool enabled);
 void   opengl_pacing_wait_until(double target_ms);
 void   opengl_pacing_thread_init(void);
 
