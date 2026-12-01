@@ -13,6 +13,27 @@ work, such as the x64 CPU turbo, is committed on `main` directly):
 
 To update from upstream: `git fetch upstream && git merge upstream/main`.
 
+### Topic sets in `muhmi/vice-gsync`
+
+`muhmi/vice-gsync` `main` is all of `grue74/vice-gsync` `main` plus these
+topic sets, each based on grue74 `main` and merged into fork `main` at the
+commit shown.
+`python3 tools/check-fork-topics.py` (run in CI) fails when an
+`origin/upstream/*` branch tip is not merged into the checked commit or this
+table does not match those branches and tips.
+
+| Branch | Merged commit | Change | Upstream |
+|---|---|---|---|
+| `upstream/macos-build` | `1ad5130649` | macOS build installs and selects Homebrew bison | not offered |
+| `upstream/repo-hygiene` | `deeedf4155` | Ignore in-tree configure and make output | not offered |
+| `upstream/ci` | `bdaaa045ed` | Lint fixes for the existing workflows, actions pinned to revisions | not offered |
+| `upstream/macos-packaging` | `a2adcc9de3` | Headless ad-hoc signed GTK3 macOS bindist; slash-safe Git ref directory names | not offered |
+| `upstream/macos-pacing` | `f5380dece8` | macOS OpenGL frame pacing, doubling and `VICE_PRESENT_STATS` logging | not offered |
+| `upstream/metal-renderer` | `f032931212` | Native macOS Metal renderer and presentation tracer (on macos-pacing) | not offered |
+| `upstream/macos-crt-selection` | `1fb38d2db1` | GPU CRT shader selects OpenGL instead of Metal (on metal-renderer) | not offered |
+| `upstream/live-preferences` | `25085b95a6` | Live shader, pacing and doubling preferences (on macos-crt-selection) | not offered |
+| `upstream/feature-test` | `575b014363` | `tools/gsync-feature-test.py` resource checks and guided visual captures (on live-preferences) | not offered |
+
 ---
 
 ## 1. GTK3 / DirectX: smooth video for VRR (G-Sync) and CRT beam simulation
