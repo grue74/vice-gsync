@@ -871,6 +871,12 @@ CI builds the pinned source compilers, checks generated output, tests the
 prebuilt library and includes it in the macOS package. Source/hash mismatches
 and missing generated files fail the build.
 
+The opt-in [WebAssembly build](wasm/README.md) consumes those generated GLSL ES
+300 passes directly, including both glow directions, with WebGL2 uniform-block
+reflection. Its build checks the same source/output hashes. Headless Playwright
+compares fixed frames against the pre-switch WASM renderer extracted from an
+immutable revision, with maximum RGB byte error 3/255 and mean 0.25/255.
+
 `make -C vice/src/arch/gtk3/tests OUT="$(tmx artifact path evidence crt-test)" crt`
 compares deterministic frames through native offscreen Metal and OpenGL,
 including afterglow, halation, masks, flips, monochrome and interlacing.

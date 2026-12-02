@@ -1,8 +1,8 @@
+#version 300 es
 /*
  * SPDX-License-Identifier: GPL-2.0-or-later
  * GPU CRT shader by Jarkko Lehti, part of VICE.
  */
-#version 300 es
 
 layout(std140) uniform params
 {

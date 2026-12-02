@@ -12,14 +12,18 @@ if (pacing.status !== 1 || !pacing.stdout.includes('automatic doubling repeats e
 }
 console.log('Disabled automatic-doubling mutant killed by controlled callbacks.');
 
-for (const [mutant, assertion] of [
+for (const [mutant, assertion, spec = 'emulator.spec.js'] of [
+  ['reference', 'frame 0 maximum byte error', 'crt-reference.spec.js'],
   ['1', 'scanline parameter changes pixels'],
   ['audio', 'nonzero PCM reaches the live WebAudio output'],
   ['disconnect', 'nonzero PCM reaches the live WebAudio output'],
   ['tap-dest', 'nonzero PCM reaches the live WebAudio output'],
   ['glow', 'normalized glow preserves uniform-region brightness'],
 ]) {
-  const result = spawnSync(process.execPath, ['node_modules/@playwright/test/cli.js', 'test', '--reporter=json'], {
+  const build = spawnSync(process.execPath, ['build.mjs', '--shell'], { cwd: import.meta.dirname, stdio: 'inherit' });
+  if (build.error) throw build.error;
+  if (build.status !== 0) throw Error('Cannot rebuild dist before mutant');
+  const result = spawnSync(process.execPath, ['node_modules/@playwright/test/cli.js', 'test', spec, '--reporter=json'], {
     cwd: import.meta.dirname,
     env: { ...process.env, VICE_WASM_MUTANT: mutant, VICE_WASM_EMULATOR: 'x64' },
     encoding: 'utf8',

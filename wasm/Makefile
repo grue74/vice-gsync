@@ -11,13 +11,13 @@ setup:
 	$(NODE) node_modules/@playwright/test/cli.js install chromium
 build:
 	. ./.tools/emsdk/emsdk_env.sh && $(NODE) build.mjs
-test: test-pacing
+test: build test-pacing
 	$(NODE) node_modules/@playwright/test/cli.js test
 test-pacing:
 	$(NODE) --test tests/pacing.mjs
-test-sc:
+test-sc: build
 	VICE_WASM_EMULATOR=x64sc $(NODE) node_modules/@playwright/test/cli.js test
-mutant:
+mutant: build
 	$(NODE) mutant.mjs
 serve:
 	$(NODE) server.mjs

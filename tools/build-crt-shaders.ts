@@ -26,7 +26,9 @@ function run(command: string[]) {
 }
 if (!run([glslang, "--version"]).includes("16.7.0")) throw new Error("glslang 16.7.0 required");
 function emit(name: string, text: string) {
-    if (/\.(metal|glsl|h)$/.test(name)) text = notice + text.trimEnd() + "\n";
+    if (name.endsWith('.es.glsl')) {
+        text = text.replace(/^(#version[^\n]*\n)/, `$1${notice}`).trimEnd() + "\n";
+    } else if (/\.(metal|glsl|h)$/.test(name)) text = notice + text.trimEnd() + "\n";
     hashes[name] = hash(text);
     const path = resolve(generated, name);
     if (check) {

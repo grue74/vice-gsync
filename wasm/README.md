@@ -20,8 +20,12 @@ confirming pass. Boot and PRG loading use warp; cadence checks use normal speed.
 Open <http://127.0.0.1:8765>. Fast `x64` is selected by default. Choose an emulator, click the canvas to type,
 or load a PRG/D64. Audio starts after **Enable audio**. CRT controls cover
 the native shader's parameters; WebGL2 and `EXT_color_buffer_float` are required.
-The shader passes are derived from `crt_*_source` in
-[`opengl_renderer.c`](../vice/src/arch/gtk3/opengl_renderer.c); uniform conversion
+The shader passes come from the GLSL ES 3.00 files in
+[`Metal/generated`](../vice/data/Metal/generated), generated from the canonical
+[`crt.hlsl`](../vice/data/Metal/crt.hlsl) by glslang 16.7.0 and SPIRV-Cross
+1.4.363.0 through [`build-crt-shaders.ts`](../tools/build-crt-shaders.ts).
+The build verifies the source/output hash manifest and rejects missing or stale
+shaders. WebGL reflects the generated uniform block layout; parameter conversion
 uses [`crt_shader_params.h`](../vice/src/arch/gtk3/crt_shader_params.h).
 
 Pacing follows `requestAnimationFrame`. Automatic doubling needs a measured
@@ -36,6 +40,14 @@ disconnected source/destination paths, skipped glow and disabled automatic doubl
 respective assertions. Audio is sampled from an analyser in the destination path;
 live connect/disconnect edges are checked at the same sample. Glow must preserve
 brightness in a uniform screen region.
+
+Test targets rebuild `dist` before Playwright runs; each browser mutant also
+restages the shell and shaders. The fixed-frame pixel test compares the generated
+passes against the pre-switch WASM renderer from `730c15bfd1f71727dd441626e8ccdfb8c89093c3`
+and native GLSL from `190f09653b0726135a6d6de583fd981bfa23fff5` (both available in
+a full clone). Four deterministic frames cover history, glow, mask variants and mono,
+with maximum RGB byte error 3/255 and mean error 0.25/255. An ignored-vignette
+mutant must fail this comparison.
 
 `build.mjs` stages tracked VICE sources in `.build`, adapts platform callbacks,
 and calculates reSIDfp tables sequentially. Native source and build inputs are

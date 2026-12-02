@@ -4,6 +4,7 @@ export class CRTRenderer {
     const gl = this.gl = canvas.getContext('webgl2', { antialias: false, preserveDrawingBuffer: true });
     if (!gl || !gl.getExtension('EXT_color_buffer_float')) throw Error('WebGL2 with EXT_color_buffer_float required');
     this.programs = {};
+    this.blocks = {};
     const compile = (type, source) => {
       const shader = gl.createShader(type);
       gl.shaderSource(shader, source);
@@ -21,7 +22,7 @@ void main() {
   vec2 uv = vec2(gl_FragCoord.x, size.y - gl_FragCoord.y) / size;
   output_color = vec4(texture(frame0, uv).rgb, 1.0);
 }`;
-    for (const name of ['afterglow', 'glow', 'screen', 'off']) {
+    for (const name of ['afterglow', 'glow_h', 'glow_v', 'screen', 'off']) {
       const program = gl.createProgram();
       const fragment = compile(gl.FRAGMENT_SHADER, sources[name]);
       gl.attachShader(program, vertex);
@@ -30,6 +31,15 @@ void main() {
       if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
       gl.deleteShader(fragment);
       this.programs[name] = program;
+      if (name !== 'off') {
+        const index = gl.getUniformBlockIndex(program, 'params');
+        const indices = gl.getActiveUniformBlockParameter(program, index, gl.UNIFORM_BLOCK_ACTIVE_UNIFORM_INDICES);
+        const offsets = gl.getActiveUniforms(program, indices, gl.UNIFORM_OFFSET);
+        const fields = Object.fromEntries(Array.from(indices, (uniform, i) => [gl.getActiveUniform(program, uniform).name.split('.').pop(), offsets[i] / 4]));
+        const data = new Float32Array(gl.getActiveUniformBlockParameter(program, index, gl.UNIFORM_BLOCK_DATA_SIZE) / 4);
+        this.blocks[name] = { buffer: gl.createBuffer(), data, fields };
+        gl.uniformBlockBinding(program, index, 0);
+      }
     }
     gl.deleteShader(vertex);
     gl.bindVertexArray(gl.createVertexArray());
@@ -56,9 +66,21 @@ void main() {
     Object.entries(textures).forEach(([key, texture], unit) => {
       gl.activeTexture(gl.TEXTURE0 + unit);
       gl.bindTexture(gl.TEXTURE_2D, texture);
-      gl.uniform1i(gl.getUniformLocation(program, key), unit);
+      const sampler = name === 'off' ? key : `SPIRV_Cross_Combined${key}SPIRV_Cross_DummySampler`;
+      gl.uniform1i(gl.getUniformLocation(program, sampler), unit);
     });
-    for (const [key, values] of Object.entries(uniforms)) this.uniform(program, key, ...values);
+    if (name === 'off') {
+      for (const [key, values] of Object.entries(uniforms)) this.uniform(program, key, ...values);
+    } else {
+      const { buffer, data, fields } = this.blocks[name];
+      data.fill(0);
+      for (const [key, values] of Object.entries(uniforms)) {
+        if (fields[key] !== undefined) data.set(values, fields[key]);
+      }
+      gl.bindBuffer(gl.UNIFORM_BUFFER, buffer);
+      gl.bufferData(gl.UNIFORM_BUFFER, data, gl.DYNAMIC_DRAW);
+      gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, buffer);
+    }
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (gl.getError() !== gl.NO_ERROR) throw Error(`WebGL error in ${name}`);
   }
@@ -86,12 +108,12 @@ void main() {
     const next = this.history === 1 ? 2 : 1;
     this.pass('afterglow', this.textures[next], {
       frame0: this.textures[0], frame1: this.textures[0], history: this.textures[this.history],
-    }, { gamma: [2.2], interlaced: [0], mono: [params[19]], decay: params.slice(16, 19) }, width, height);
+    }, { gamma: [2.2], interlaced: [0], mono: [params[19]], decay: [params[16]], decay_g: [params[17]], decay_b: [params[18]] }, width, height);
     this.history = next;
     if (params[10] > 0) {
       for (let i = 0; i < 2; i++) {
-        this.pass('glow', this.textures[3 + i], { src: this.textures[i ? 3 : this.history] }, {
-          frame: [width, height], dir: i ? [0, 1] : [1, 0],
+        this.pass(i ? 'glow_v' : 'glow_h', this.textures[3 + i], { [i ? 'glow' : 'history']: this.textures[i ? 3 : this.history] }, {
+          frame: [width, height],
         }, width, height);
       }
     }
