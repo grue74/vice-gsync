@@ -15,14 +15,14 @@ To update from upstream: `git fetch upstream && git merge upstream/main`.
 
 ### Topic sets in `muhmi/vice-gsync`
 
-`muhmi/vice-gsync` `main` is all of `grue74/vice-gsync` `main` plus these
-topic sets, each based on grue74 `main` and merged into fork `main` at the
-commit shown.
-`python3 tools/check-fork-topics.py` (run in CI) fails when an
-`origin/upstream/*` branch tip is not merged into the checked commit or this
-table does not match those branches and tips.
+`muhmi/vice-gsync` `main` contains these topic commits in addition to
+`grue74/vice-gsync` `main`. Topic names identify the recorded commits after their
+merged branches are removed.
+`python3 tools/check-fork-topics.py` (run in CI) verifies that every recorded
+commit is an ancestor of the checked commit and each topic has one row. Any
+fetched `origin/upstream/*` branch must also be merged and match its recorded row.
 
-| Branch | Merged commit | Change | Upstream |
+| Topic | Recorded commit | Change | Upstream |
 |---|---|---|---|
 | `upstream/macos-build` | `1ad5130649` | macOS build installs and selects Homebrew bison | not offered |
 | `upstream/repo-hygiene` | `deeedf4155` | Ignore in-tree configure and make output | not offered |

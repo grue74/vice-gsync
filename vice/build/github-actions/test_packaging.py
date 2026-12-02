@@ -2,6 +2,7 @@ import importlib.util
 import os
 import subprocess
 import tempfile
+import tarfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -18,6 +19,30 @@ def load(name):
 
 
 class PackagingTests(unittest.TestCase):
+    def test_macos_tarball_preserves_bundle_bytes_modes_and_symlinks(self):
+        package = load("package-gtk3")
+        with tempfile.TemporaryDirectory() as temporary:
+            image = Path(temporary) / "fixture.dmg"
+            image.touch()
+
+            def mount(*args, **kwargs):
+                if args[:2] != ("hdiutil", "attach"):
+                    return
+                directory = Path(args[args.index("-mountpoint") + 1]) / "distribution/VICE.app/Contents"
+                directory.mkdir(parents=True)
+                binary = directory / "executable"
+                binary.write_bytes(b"signed fixture\x00\xff")
+                binary.chmod(0o755)
+                (directory / "alias").symlink_to("executable")
+
+            with patch.object(package, "run", side_effect=mount) as run:
+                archive = package.macos_archive(image)
+            self.assertEqual(run.call_args.args[:2], ("hdiutil", "detach"))
+            with tarfile.open(archive) as tar:
+                self.assertEqual(tar.extractfile("fixture/VICE.app/Contents/executable").read(), b"signed fixture\x00\xff")
+                self.assertEqual(tar.getmember("fixture/VICE.app/Contents/executable").mode, 0o755)
+                self.assertEqual(tar.getmember("fixture/VICE.app/Contents/alias").linkname, "executable")
+
     def test_macos_distribution_flattens_github_ref_names(self):
         script = HERE.parents[1] / "src/arch/shared/make-bindist_osx.sh"
         prefix = script.read_text().split("# define emulators and command line tools")[0]
@@ -116,7 +141,8 @@ class PackagingTests(unittest.TestCase):
         base = "abcdef1234"
         with tempfile.TemporaryDirectory() as temporary:
             assets = Path(temporary)
-            for suffix in ("macos-arm64-1234567.dmg", "linux-arm64-1234567.tar.gz", "linux-amd64-1234567.tar.gz"):
+            for suffix in ("macos-arm64-1234567.dmg", "macos-arm64-1234567.tar.gz",
+                           "linux-arm64-1234567.tar.gz", "linux-amd64-1234567.tar.gz"):
                 (assets / f"vice-gsync-3.10-{suffix}").touch()
 
             def invoke(args, **kwargs):

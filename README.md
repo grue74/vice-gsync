@@ -69,6 +69,20 @@ the script runs that whenever it is missing or out of date. It builds in
 
 ### Build on macOS (GTK3)
 
+Prebuilt Apple Silicon releases are available through the
+[Homebrew tap](https://github.com/muhmi/homebrew-vice-gsync):
+
+```sh
+brew tap muhmi/vice-gsync
+brew trust muhmi/vice-gsync
+brew install vice-gsync
+vice-gsync --console --help
+```
+
+The formula installs the release's application, ad-hoc signs the installed copy, and provides
+`vice-gsync`, `x64sc-gsync` and `vsid-gsync`. macOS privacy consent still applies
+when accessing protected folders or optional devices.
+
 Install Xcode, its Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`)
 and [Homebrew](https://brew.sh/), then run from the clone's root:
 

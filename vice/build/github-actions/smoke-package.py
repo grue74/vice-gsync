@@ -39,6 +39,11 @@ def main():
             run("tar", "-xzf", str(asset), "-C", str(work))
             directory, = work.iterdir()
             smoke(directory, directory / "bin")
+        elif asset.name.endswith(".tar.gz") and platform.system() == "Darwin":
+            run("tar", "-xzf", str(asset), "-C", str(work))
+            app, = work.glob("*/VICE.app")
+            run("codesign", "--verify", "--deep", "--strict", str(app))
+            smoke(work, app / "Contents/Resources/bin")
         elif asset.suffix == ".dmg" and platform.system() == "Darwin":
             mount = work / "mount"
             run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", str(mount), str(asset))
