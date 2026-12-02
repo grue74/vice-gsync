@@ -18,6 +18,22 @@ def load(name):
 
 
 class PackagingTests(unittest.TestCase):
+    def test_macos_distribution_flattens_github_ref_names(self):
+        script = HERE.parents[1] / "src/arch/shared/make-bindist_osx.sh"
+        prefix = script.read_text().split("# define emulators and command line tools")[0]
+        for ref, suffix in (("main", "main"), ("feature/topic", "feature-topic"),
+                            ("release/v3.10/test", "release-v3.10-test")):
+            with self.subTest(ref=ref), tempfile.TemporaryDirectory() as temporary:
+                result = subprocess.run(
+                    ["bash", "-c", prefix], cwd=temporary, text=True, capture_output=True,
+                    env={**os.environ, "DEPS_PREFIX": "/unused", "CODE_SIGN_ID": "-",
+                         "UI_TYPE": "HEADLESS", "VICE_VERSION": "3.10", "GITHUB_REF_NAME": ref},
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                arch = os.uname().machine.replace("_", "-")
+                self.assertEqual([path.name for path in Path(temporary).iterdir()],
+                                 [f"vice-{arch}-headless-3.10-{suffix}"])
+
     def test_version_smoke_claims_a_display_only_on_linux(self):
         smoke = load("smoke-package")
         for system in ("Linux", "Darwin"):

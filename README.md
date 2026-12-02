@@ -2,6 +2,11 @@
 
 ## About this fork (vice-gsync)
 
+> **No G-Sync needed.** The name comes from the fork's first change, but
+> vice-gsync works on any display: a normal fixed-refresh monitor is fine, and
+> no G-Sync or FreeSync screen is required. The audio changes and the added
+> features work the same everywhere.
+
 This fork is upstream VICE with three kinds of changes:
 
 - **Video stability:** smooth, evenly paced output, especially on VRR
