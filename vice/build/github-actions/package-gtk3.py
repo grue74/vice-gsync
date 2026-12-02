@@ -46,7 +46,7 @@ def linux(output, name, jobs):
         build.mkdir()
         run("bash", "./autogen.sh", cwd=SOURCE)
         run(
-            str(SOURCE / "configure"), "--prefix=/usr", "--enable-gtk3ui",
+            str(SOURCE / "configure"), "--prefix=/usr", "--enable-gtk3ui", "--enable-x64",
             "--enable-option-checking=fatal", "--disable-arch",
             "--disable-html-docs", "--disable-pdf-docs", "--with-fastsid",
             "--enable-midi", cwd=build,

@@ -69,15 +69,15 @@ the script runs that whenever it is missing or out of date. It builds in
 
 ### Build on macOS (GTK3)
 
-Install the Xcode command line tools (`xcode-select --install`) and
-[Homebrew](https://brew.sh/), then run from the clone's root:
+Install Xcode, its Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`)
+and [Homebrew](https://brew.sh/), then run from the clone's root:
 
 ```sh
 sh vice/build/macOS/install-deps.sh
 export PATH="$(brew --prefix bison)/bin:$(brew --prefix)/bin:$PATH"
 cd vice
 ./autogen.sh
-./configure --enable-gtk3ui --with-fastsid
+./configure --enable-gtk3ui --enable-x64 --with-fastsid
 make -j "$(sysctl -n hw.ncpu)"
 ```
 
@@ -144,12 +144,21 @@ Fixes:
 
 Render filter **GPU CRT shader** draws a CRT look on the GPU at the screen's
 own resolution, over VICE's own PAL/NTSC colour: curvature, scanline beams,
-phosphor mask, glow and afterglow. DirectX on Windows, OpenGL 3.2+ on Linux.
+phosphor mask, glow and afterglow. Metal on macOS, DirectX on Windows,
+OpenGL 3.2+ on Linux. Metal keeps frame pacing and doubling active with the
+shader enabled. macOS packages include the precompiled `Metal/vice.metallib`.
 Turn it on and tune it on the **GPU CRT shader** settings page, or in
 **Settings → GPU CRT shader controls...**, a small window that stays open
 beside the emulator so every change shows while it runs. Each setting is also a
 command line option (below for the C64; other machines use their chip name
 instead of `VICII`). All settings: [FORK-CHANGES.md](FORK-CHANGES.md), section 13.
+
+The shader source is [`crt.hlsl`](vice/data/Metal/crt.hlsl). glslang 16.7.0 and
+SPIRV-Cross 1.4.363.0 generate its Metal, desktop OpenGL and WebGL2 shaders;
+DirectX compiles the same HLSL. To regenerate from a clone, run
+`bun tools/build-crt-shaders.ts --work "$(tmx artifact path evidence crt-generation)"`.
+The build rejects missing or stale generated shaders. CI rebuilds the pinned
+compilers from checksum-verified sources and checks their output before packaging.
 
 ![GPU CRT shader controls window](doc/gpu-crt-shader/controls-window.png)
 

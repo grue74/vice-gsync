@@ -185,6 +185,7 @@ EXTRA_DIST = \
 	mousedrv.h \
 	opengl_renderer.h \
 	crt_shader_params.h \
+	crt_shader_constants.h \
 	metal_renderer.h \
 	opengl_pacing.h \
 	opengl_present_stats.h \

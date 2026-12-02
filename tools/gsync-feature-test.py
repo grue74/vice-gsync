@@ -49,7 +49,7 @@ VISUAL = {
         "new-frame interval sd and mean interval/nominal no worse than Off. "
         "Metal must report every row presented with full actual coverage; compare actual interval sd. "
         "Renderer default keeps Metal doubling off until Automatic or Forced is explicitly selected. "
-        "Repeat with the GPU shader selected to compare OpenGL with Metal."),
+        "Repeat with the GPU shader selected to check Metal pacing with CRT passes active."),
     "vrr": (["-VICIIvsync", "-VICIIframepacing", "-VICIIframedoubling", "1"],
         "Enable Variable refresh rate in macOS Displays on an Adaptive-Sync monitor. "
         "Focus the emulator, compare windowed/fullscreen scrolling, then repeat at fixed refresh. "

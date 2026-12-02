@@ -13,8 +13,19 @@ def run(*args, cwd=None):
 
 def smoke(directory, binaries):
     prefix = ("xvfb-run", "-a") if platform.system() == "Linux" else ()
-    for name in ("x64sc", "vsid"):
+    for name in ("x64", "x64sc", "vsid"):
         run(*prefix, str(binaries / name), "--version", cwd=directory)
+
+
+def check_metal_library(library, work):
+    renderer = Path(__file__).resolve().parents[2] / "src/arch/gtk3"
+    probe = work / "metal-library-test"
+    run("xcrun", "--sdk", "macosx", "clang", "-fblocks", "-DVICE_METAL_TEST",
+        "-DGL_SILENCE_DEPRECATION", "-Wall", "-Wextra", "-Werror", f"-I{renderer}",
+        str(renderer / "tests/metal_crt.m"), str(renderer / "metal_renderer_macos.m"),
+        "-framework", "Cocoa", "-framework", "Metal", "-framework", "QuartzCore",
+        "-framework", "OpenGL", "-o", str(probe))
+    run(str(probe), "--library-only", str(library))
 
 
 def main():
@@ -38,6 +49,10 @@ def main():
             finally:
                 run("hdiutil", "detach", "-force", str(mount))
             app = unpacked / "VICE.app"
+            metallib = app / "Contents/Resources/share/vice/Metal/vice.metallib"
+            if not metallib.is_file() or metallib.stat().st_size == 0:
+                raise RuntimeError("package is missing its prebuilt Metal shaders")
+            check_metal_library(metallib, work)
             run("codesign", "--verify", "--deep", "--strict", str(app))
             smoke(unpacked, app / "Contents/Resources/bin")
         else:

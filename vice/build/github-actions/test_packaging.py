@@ -43,6 +43,7 @@ class PackagingTests(unittest.TestCase):
                 smoke.smoke(Path("/unpacked"), Path("/unpacked/bin"))
                 prefix = ("xvfb-run", "-a") if system == "Linux" else ()
                 self.assertEqual([call.args for call in run.call_args_list], [
+                    (*prefix, "/unpacked/bin/x64", "--version"),
                     (*prefix, "/unpacked/bin/x64sc", "--version"),
                     (*prefix, "/unpacked/bin/vsid", "--version"),
                 ])

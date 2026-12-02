@@ -101,14 +101,14 @@ Windows only.
 **macOS:** `./configure --enable-gtk3ui` selects the native Metal renderer
 (`vice/src/arch/gtk3/metal_renderer_macos.m`) by default, without a backend
 configure option. CPU palette and video-filter rendering feed an RGBA8 nearest
-pipeline loaded from the installed `Metal/nearest.metal` resource. Aspect,
+pipeline loaded from the installed `Metal/vice.metallib` resource. Aspect,
 mirroring, clockwise rotation and backing-pixel layout are per canvas. Metal
 scaling is nearest-neighbor; GL's bicubic and interlaced scaler paths are not
-Metal shader modes. The GPU CRT shader (section 13) exists only in the GL
-renderer, so selecting the GPU CRT shader uses OpenGL, paced and doubled like
-the reference below. Selecting it while running replaces Metal with OpenGL
-without restarting emulation. OpenGL remains selected for that session, so
-subsequent shader on/off changes require no backend replacement.
+Metal shader modes. The GPU CRT shader (section 13) runs its afterglow,
+horizontal and vertical halation blur, and screen passes on Metal. Selecting
+it at startup or while running retains Metal and its pacing/doubling scheduler.
+History advances once per emulated frame ID, including during frame doubling;
+resizing the emulated frame or switching back from the plain picture clears it.
 
 Metal initialization checks the device, command queue, bundled shader and
 pipelines. Any initialization failure selects the existing OpenGL backend and
@@ -827,7 +827,7 @@ or high-resolution screen. A GPU shader can draw these at the window's own
 resolution, which matters on a 4K screen.
 
 **What:** a fourth render filter, **GPU CRT shader** (`<CHIP>Filter=3`), for
-the DirectX (Windows) and OpenGL 3.2+ (Linux, macOS) renderers. VICE still
+Metal (macOS), DirectX (Windows) and OpenGL 3.2+ renderers. VICE still
 makes the PAL/NTSC colour on the CPU, at 1x size; the GPU then draws:
 
 - **Screen shape:** barrel curvature (can be turned off), rounded corners.
@@ -860,6 +860,25 @@ makes the PAL/NTSC colour on the CPU, at 1x size; the GPU then draws:
   afterglow stay. Choosing a type in the GUI also sets the afterglow typical
   of its phosphor (white 15 ms, green 40 ms, amber 60 ms), which can still be
   changed.
+
+[`vice/data/Metal/crt.hlsl`](vice/data/Metal/crt.hlsl) is the common source.
+[`tools/build-crt-shaders.ts`](tools/build-crt-shaders.ts) uses glslang 16.7.0
+and SPIRV-Cross 1.4.363.0 to generate MSL, GLSL 150 and GLSL ES 300; Windows
+compiles that same HLSL. The renderers share `crt_shader_constants_t` in
+`vice/src/arch/gtk3/crt_shader_constants.h`. macOS builds use `xcrun metal`
+and `metallib` to compile the nearest and CRT functions into `Metal/vice.metallib`.
+CI builds the pinned source compilers, checks generated output, tests the
+prebuilt library and includes it in the macOS package. Source/hash mismatches
+and missing generated files fail the build.
+
+`make -C vice/src/arch/gtk3/tests OUT="$(tmx artifact path evidence crt-test)" crt`
+compares deterministic frames through native offscreen Metal and OpenGL,
+including afterglow, halation, masks, flips, monochrome and interlacing.
+The per-channel tolerance is 3/255 maximum and 0.25/255 mean; repeats must
+be unchanged and shader-on must differ from shader-off. CI also runs the
+`crt-reference` target against the original GLSL extracted from immutable
+revision `10b1630ff727` by `tools/check-crt-reference.ts`. Package smoke loads
+the library copied out of the DMG and creates its nearest and CRT pipelines.
 
 All new effects are off by default, except curvature, corners, scanlines and a
 15 ms afterglow. The shader runs with the CRT beam simulation (section 1) and
