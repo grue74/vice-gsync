@@ -60,6 +60,9 @@ static const char *preset_resources[] = {
     "SidResid6581CurveK0", "SidResid6581CurveK1", "SidResid6581CurveK2",
     "SidResid6581CurveK3", "SidResid6581CurveK4", "SidResid6581CurveK5",
     "SidResid6581CurveK6", "SidResid6581CurveK7", "SidResid6581CurveK8",
+    "SidResid6581DacSlope", "SidResid6581VthOffset", "SidResid6581OpampLoad",
+    "SidResid6581VolumeDiv", "SidResid6581OutputStage", "SidResid6581OutputBody",
+    "SidResid6581VoiceDC", "SidResid6581SummerShift", "SidResid6581DacSaturation",
     NULL
 };
 
@@ -458,6 +461,9 @@ static const char * const profile_resources[] = {
     "SidResid6581CurveK0", "SidResid6581CurveK1", "SidResid6581CurveK2",
     "SidResid6581CurveK3", "SidResid6581CurveK4", "SidResid6581CurveK5",
     "SidResid6581CurveK6", "SidResid6581CurveK7", "SidResid6581CurveK8",
+    "SidResid6581DacSlope", "SidResid6581VthOffset", "SidResid6581OpampLoad",
+    "SidResid6581VolumeDiv", "SidResid6581OutputStage", "SidResid6581OutputBody",
+    "SidResid6581VoiceDC", "SidResid6581SummerShift", "SidResid6581DacSaturation",
     NULL
 };
 
@@ -526,6 +532,23 @@ static const chip_profile_t chip_profiles[] = {
       "SidResid6581CurveK3=100;SidResid6581CurveK4=75;SidResid6581CurveK5=-12;"
       "SidResid6581CurveK6=-100;SidResid6581CurveK8=25;SidResid6581VoiceRange=788;"
       "SidResid6581SummerSpread=725" },
+    /* A real MOS 6581R4AR 3488 (chip 13 of the fork's test recordings, on an
+     * Ultimate 64), 2026-12-03: fitted to the frame-exact filter test, the
+     * loud resonance test and Hard Track and Gloria recorded on that chip,
+     * all together. No waveform DAC saturation, the cutoff DAC span x1.75,
+     * a higher FilterRange with the snake compensating (the resonance grows
+     * with the level as on the chip). Filter test 5.50 -> 2.30 dB; whole
+     * songs on nine real 6581R4 recordings of other chips 5.77 -> 4.23 dB
+     * (reSIDfp default -> this) */
+    { "6581R4AR chip 13",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2120;"
+      "SidResid6581DacSlope=1750;SidResid6581VthOffset=1;SidResid6581Snake=1106;"
+      "SidResid6581OpampLoad=300;SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
+      "SidResid6581VoiceRange=1608;SidResid6581SummerSpread=1209;"
+      "SidResid6581CurveK0=300;SidResid6581CurveK1=-101;SidResid6581CurveK2=-277;"
+      "SidResid6581CurveK3=-472;SidResid6581CurveK4=-653;SidResid6581CurveK5=-879;"
+      "SidResid6581CurveK6=-405;SidResid6581CurveK7=69;SidResid6581CurveK8=-207;"
+      "SidResid6581DacSaturation=0" },
     { NULL, NULL }
 };
 

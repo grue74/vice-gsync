@@ -140,6 +140,9 @@ protected:
 
     virtual double getVoiceDC(uint8_t env) const = 0;
 
+    /// DC of an unfiltered voice at the mixer (default: the same)
+    virtual double getMixerVoiceDC(uint8_t env) const { return getVoiceDC(env); }
+
     /**
      * The filter summer operates at n ~ 1, and has 5 fundamentally different
      * input configurations (2 - 6 input "resistors").
@@ -278,6 +281,15 @@ public:
     inline uint16_t getNVmin() const
     {
         return to_uint16(N16 * vmin);
+    }
+
+    /// a voice at the mixer (its own DC, getMixerVoiceDC)
+    inline int32_t getNormalizedMixerVoiceDC(float value, uint8_t env) const
+    {
+        double v = value * voice_voltage_range + getMixerVoiceDC(env);
+        if (v < vmin) v = vmin;
+        if (v > vmax) v = vmax;
+        return static_cast<int32_t>(getNormalizedValue(v));
     }
 
     inline int32_t getNormalizedVoice(float value, uint8_t env) const
