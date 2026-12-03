@@ -721,6 +721,23 @@ static const chip_profile_t chip_profiles[] = {
       "SidResid6581CurveK3=-472;SidResid6581CurveK4=-653;SidResid6581CurveK5=-879;"
       "SidResid6581CurveK6=-405;SidResid6581CurveK7=69;SidResid6581CurveK8=-207;"
       "SidResid6581DacSaturation=0" },
+    /* The user's own MOS 6581R4AR 3488, long dead: fitted to Antti
+     * Lankila's 2008 cutoff curve of that chip (reSID-fp fc-curves
+     * grue/6581r4ar.txt), measured the way he did (noise through LP and HP,
+     * where they cross). Only the cutoff was measured, so everything else is
+     * chip 13's (a 6581R4AR of the same week); FilterRange, Vth offset, DAC
+     * slope and the upper curve knots fitted: curve 1.54 -> 0.19 octaves
+     * RMS (chip 13 -> this). A dark chip; tops out near 15 kHz (the chip
+     * ~19 kHz). Real R4 recordings, not used in the fit, mostly closer than
+     * with chip 13: Anal'ogue (maybe this very chip) 3.80 -> 3.14 */
+    { "6581R4AR 3488 grue (dead)",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=412;SidResid6581DacRatio=2120;"
+      "SidResid6581DacSlope=1825;SidResid6581VthOffset=121;SidResid6581Snake=1106;"
+      "SidResid6581OpampLoad=300;SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
+      "SidResid6581VoiceRange=1608;SidResid6581SummerSpread=1209;SidResid6581CurveK0=300;"
+      "SidResid6581CurveK1=-101;SidResid6581CurveK2=-277;SidResid6581CurveK3=-472;"
+      "SidResid6581CurveK4=-603;SidResid6581CurveK5=-954;SidResid6581CurveK6=-855;"
+      "SidResid6581CurveK7=-156;SidResid6581CurveK8=93;SidResid6581DacSaturation=0" },
     { NULL, NULL }
 };
 
