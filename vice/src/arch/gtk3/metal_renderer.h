@@ -5,6 +5,7 @@
 #import <Metal/Metal.h>
 #import <QuartzCore/CAMetalLayer.h>
 #include <stdint.h>
+#include "crt_shader_constants.h"
 
 typedef struct {
     const unsigned char *pixels;
@@ -18,6 +19,9 @@ typedef struct {
     double nominal;
     unsigned int queued, dropped;
     char kind;
+    int crt;
+    int field;
+    crt_shader_constants_t shader;
 } ViceMetalFrame;
 
 @interface ViceMetalSubmission : NSObject {
@@ -41,10 +45,17 @@ typedef struct {
     id<MTLRenderPipelineState> rgbaPipeline, bgraPipeline;
     ViceMetalSubmission *inflight;
     unsigned int unavailable;
+    id<MTLRenderPipelineState> crtAfterglow, crtGlowH, crtGlowV, crtScreenRGBA, crtScreenBGRA;
+    id<MTLTexture> crtHistory[2], crtGlow[2], crtPrevious, crtFieldTexture;
+    int crtField;
+    unsigned int crtCurrent;
+    uint64_t crtSequence;
+    BOOL crtActive;
 }
 @property(readonly) unsigned int unavailable;
 - (id)initWithDevice:(id<MTLDevice>)device shaderPath:(NSString *)path error:(NSError **)error;
 - (id<MTLTexture>)offscreenWidth:(unsigned int)width height:(unsigned int)height;
+- (BOOL)loadCRTFromDirectory:(NSString *)directory error:(NSError **)error;
 - (ViceMetalSubmission *)drawFrame:(ViceMetalFrame)frame texture:(id<MTLTexture>)texture
     drawable:(id<CAMetalDrawable>)drawable target:(double)target;
 - (ViceMetalSubmission *)presentFrame:(ViceMetalFrame)frame layer:(CAMetalLayer *)layer target:(double)target;

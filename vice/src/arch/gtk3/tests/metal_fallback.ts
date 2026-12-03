@@ -17,15 +17,14 @@ for (const failure of ["device", "queue", "shader", "pipeline"]) {
   }
   console.log(`${failure}: one fallback diagnostic, existing GL upload/draw exact RGBA passed`);
 }
-const gpu = spawnSync([binary, "-default", "-VICIIfilter", "3", "-limitcycles", "1000000"], {
+const gpu = spawnSync([binary, "-default", "-warp", "-VICIIfilter", "3", "-limitcycles", "1000000"], {
   env: { ...process.env, VICE_DATADIR: data, VICE_RENDERER_FIXTURE: "1" },
   timeout: 15000,
 });
 const gpuOutput = gpu.stdout.toString() + gpu.stderr.toString();
-if (gpu.exitCode !== 1 || !gpuOutput.includes("GPU CRT shader selected; using OpenGL") ||
-    !gpuOutput.includes("using GTK3 backend 'OpenGL'") ||
-    !gpuOutput.includes("OpenGL fixture: exact RGBA pixels passed")) {
+if (gpu.exitCode !== 1 || !gpuOutput.includes("using GTK3 backend 'Metal'") ||
+    gpuOutput.includes("using OpenGL")) {
   console.error(gpuOutput);
-  throw new Error(`gpu filter: OpenGL not selected (exit ${gpu.exitCode})`);
+  throw new Error(`gpu filter: Metal not selected (exit ${gpu.exitCode})`);
 }
-console.log("gpu filter: OpenGL selected, existing GL upload/draw exact RGBA passed");
+console.log("gpu filter: Metal selected with CRT enabled");

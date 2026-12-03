@@ -46,6 +46,8 @@ stamp-h1
 libtool
 __.SYMDEF SORTED
 /data/common/vice.gresource
+/data/Metal/vice.metallib
+/data/Metal/.metal-objects/
 /doc/html/*.texi
 /doc/html/snapshots.log
 /doc/html/vice_*.html

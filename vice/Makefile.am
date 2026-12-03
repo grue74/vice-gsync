@@ -119,6 +119,12 @@ endif BEOS_COMPILE
 if MACOS_COMPILE
 
 if USE_GTK3UI
+bindist bindistzip: metallib
+
+.PHONY: metallib
+metallib:
+	$(MAKE) -C data/Metal metallib
+
 bindist:
 	/bin/bash @ARCH_SRC_DIR@/../gtk3/make-bindist_osx.sh $(top_srcdir) $(STRIP) $(VICE_VERSION) @ENABLE_ARCH@ nozip
 
