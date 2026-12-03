@@ -22,9 +22,7 @@
 
 #include <cstdint>
 
-#ifdef SLOPE_FACTOR
-#  include <cmath>
-#endif
+#include <cmath>
 
 namespace reSIDfp
 {
@@ -37,6 +35,9 @@ int32_t Integrator6581::solve(int32_t vi) const
     // Check that transistor is actually in triode mode
     // Vds < Vgs - Vth
     assert(vi < nVddt);
+
+    if (nVthOffset != 0 || slopeMilli != 1000)
+        return solveVth(vi);
 
     // "Snake" voltages for triode mode calculation.
     const uint32_t Vgst = nVddt - vx;
@@ -91,6 +92,7 @@ int32_t Integrator6581::solve(int32_t vi) const
 #endif
 
     // Change in capacitor charge.
+    lastI = n_I_snake + n_I_vcr;
     vc += charge(n_I_snake + n_I_vcr);
 
     // vx = g(vc)
@@ -99,6 +101,66 @@ int32_t Integrator6581::solve(int32_t vi) const
     vx = fmc.getOpampRev(tmp);
 
     // Return vo.
+    return vx - (vc >> 14);
+}
+
+/*
+ * solve() with a threshold voltage offset. nVddt / nVt are moved by the
+ * offset; nVddt may be above the 16 bit scale (lower Vth), so the snake is
+ * computed in 64 bits and the VCR gate voltage with the exact formula
+ * (the table holds it for the nominal Vddt only). Table indices are
+ * clamped. SLOPE_FACTOR is not supported here.
+ */
+int32_t Integrator6581::solveVth(int32_t vi) const
+{
+    const int64_t Vddt = nVddtShifted;
+    const int64_t Vgst = Vddt > vx ? Vddt - vx : 0;
+    const int64_t Vgdt = Vddt > vi ? Vddt - vi : 0;
+    const int64_t Vgst_2 = Vgst * Vgst;
+    const int64_t Vgdt_2 = Vgdt * Vgdt;
+
+    const int64_t n_I_snake64 = static_cast<int64_t>(fmc.getNormalizedCurrentFactor<19>(wlSnake))
+        * ((Vgst_2 - Vgdt_2) >> 15);
+    const int32_t n_I_snake = static_cast<int32_t>(n_I_snake64 >> 6);
+
+    // VCR gate voltage, exact: Vg = Vddt - sqrt(((Vddt - Vw)^2 + Vgdt^2)/2)
+    const double dVw = static_cast<double>(Vddt - lastVw);
+    const double nVgd = static_cast<double>(Vddt)
+        - std::sqrt((dVw * dVw + static_cast<double>(Vgdt_2)) * 0.5);
+    const int32_t nVg = static_cast<int32_t>(nVgd + 0.5);
+    // EKV slope factor n on the gate's MOVEMENT only (slopeMilli = n x
+    // 1000): the gate follows the signal through its bias circuit (Vgdt),
+    // and with n > 1 that tracking moves the channel 1/n as much. Around the
+    // rest point (vi at the op-amp working point) the gate drive is the
+    // classic one, so the cutoff calibration stays; louder signals open the
+    // VCR more (a real 6581's resonance peak rises ~2.4x from sustain 3 to
+    // 15, the classic model's ~1.75x).
+    int32_t nVgEff = nVg;
+    if (slopeMilli != 1000)
+    {
+        const double qVgdt = static_cast<double>(Vddt - nVrest);
+        const double nVgq = static_cast<double>(Vddt)
+            - std::sqrt((dVw * dVw + qVgdt * qVgdt) * 0.5);
+        nVgEff = static_cast<int32_t>(nVgq + (nVgd - nVgq) * 1000. / slopeMilli + 0.5);
+    }
+    const int32_t kVgt = (nVgEff - nVtShifted) - nVmin;
+
+    int32_t kVgt_Vs = (kVgt - vx) - INT16_MIN;
+    int32_t kVgt_Vd = (kVgt - vi) - INT16_MIN;
+    if (kVgt_Vs < 0) kVgt_Vs = 0; else if (kVgt_Vs > UINT16_MAX) kVgt_Vs = UINT16_MAX;
+    if (kVgt_Vd < 0) kVgt_Vd = 0; else if (kVgt_Vd > UINT16_MAX) kVgt_Vd = UINT16_MAX;
+
+    const uint32_t If = static_cast<uint32_t>(fmc.getVcr_n_Ids_term(kVgt_Vs)) << 15;
+    const uint32_t Ir = static_cast<uint32_t>(fmc.getVcr_n_Ids_term(kVgt_Vd)) << 15;
+    const int32_t n_I_vcr = If - Ir;
+
+    lastI = n_I_snake + n_I_vcr;
+    vc += charge(n_I_snake + n_I_vcr);
+
+    int32_t tmp = (vc >> 15) - INT16_MIN;
+    if (tmp < 0) tmp = 0; else if (tmp > UINT16_MAX) tmp = UINT16_MAX;
+    vx = fmc.getOpampRev(tmp);
+
     return vx - (vc >> 14);
 }
 

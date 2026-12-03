@@ -98,6 +98,24 @@ private:
      */
     double summerSpread = 0.;
 
+    /// op-amp output loading (6581): strength (0 = off) and the tables
+    float opampLoad = 0.f;
+    const float* loadInvHead = nullptr;
+    const float* loadGain = nullptr;
+    const double* loadK = nullptr;
+
+    /// move an op-amp output by the current flowing into it (raw integrator
+    /// units, + = into the output) through its closed-loop output resistance
+    inline int32_t loaded(int32_t v, int32_t iIn, float beta) const
+    {
+        const int idx = v < 0 ? 0 : (v > 65535 ? 65535 : v);
+        const float k = opampLoad * static_cast<float>(*loadK);
+        const float dv = k * static_cast<float>(iIn) * loadInvHead[idx]
+            / (1.f + loadGain[idx] * beta);
+        int32_t r = v + static_cast<int32_t>(dv);
+        return r < 0 ? 0 : (r > 65535 ? 65535 : r);
+    }
+
     /// Vddt in the normalized voltage scale (for the spread correction).
     double nVddt = 0.;
 
@@ -147,6 +165,11 @@ protected:
 
     virtual void restartIntegrators() = 0;
 
+    inline int32_t getNormalizedMixerVoiceDC(float v, uint8_t env) const
+    {
+        return m_fmc.getNormalizedMixerVoiceDC(v, env);
+    }
+
     inline int32_t getNormalizedVoice(float v, uint8_t env) const
     {
         return m_fmc.getNormalizedVoice(v, env);
@@ -161,6 +184,16 @@ public:
     /**
      * Summer spread strength, see summerSpread (0 = off).
      */
+    /// op-amp output loading strength (1 = die estimate, 0 = off) and the
+    /// 6581 config's tables
+    void setOpampLoad(double strength, const float* invHead, const float* gain, const double* k)
+    {
+        loadInvHead = invHead;
+        loadGain = gain;
+        loadK = k;
+        opampLoad = static_cast<float>(strength < 0. ? 0. : (strength > 8. ? 8. : strength));
+    }
+
     void setSummerSpread(double strength)
     {
         summerSpread = strength < 0. ? 0. : (strength > 4. ? 4. : strength);
@@ -285,8 +318,23 @@ uint16_t Filter::clock(Voice& voice1, Voice& voice2, Voice& voice3)
 
     // Filter
     Vhp = currentSummer[Vsum];
-    Vbp = m_hpIntegrator.solve(Vhp);
-    Vlp = m_bpIntegrator.solve(Vbp);
+    if (unlikely(opampLoad > 0.f))
+    {
+        // summer output sources the HP->BP integrator's current; feedback
+        // fraction 1/(1 + inputs) (all summer "resistors" about equal)
+        const int nin = 2 + filt1 + filt2 + filt3 + filtE;
+        Vhp = loaded(Vhp, -m_hpIntegrator.getLastCurrent(), 1.f / (1 + nin));
+        Vbp = m_hpIntegrator.solve(Vhp);
+        // BP op-amp: sinks its own capacitor current, sources the next VCR's
+        Vbp = loaded(Vbp, m_hpIntegrator.getLastCurrent() - m_bpIntegrator.getLastCurrent(), 1.f);
+        Vlp = m_bpIntegrator.solve(Vbp);
+        Vlp = loaded(Vlp, m_bpIntegrator.getLastCurrent(), 1.f);
+    }
+    else
+    {
+        Vbp = m_hpIntegrator.solve(Vhp);
+        Vlp = m_bpIntegrator.solve(Vbp);
+    }
 
     int32_t Vfilt = 0;
     if (lp) Vfilt += Vlp;

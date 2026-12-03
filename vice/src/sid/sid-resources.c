@@ -93,14 +93,21 @@ static int sid_residfp_combined_waveform_strength;
 static int sid_residfp_filter_c1;
 static int sid_residfp_filter_c2;
 static int sid_residfp_6581_dac_ratio;
+static int sid_residfp_6581_dac_slope;
+static int sid_residfp_6581_vth_offset;
+static int sid_residfp_6581_opamp_load;
 static int sid_residfp_6581_snake;
 static int sid_residfp_6581_voice_range;
+static int sid_residfp_6581_voice_dc;
+static int sid_residfp_6581_dac_saturation;
+static int sid_residfp_6581_summer_shift;
 static int sid_residfp_6581_summer_spread;
 static int sid_residfp_6581_resonance_q;
 static int sid_residfp_6581_wave_offset;
 static int sid_residfp_6581_curve_knot[RESIDFP_6581_CURVE_KNOTS];
 static int sid_residfp_resonance_strength;
 static int sid_residfp_6581_opamp_gain;
+static int sid_residfp_6581_output[3];    /* volume div, follower kR, body */
 #endif
 int sid_stereo = 0;
 int checking_sid_stereo;
@@ -523,6 +530,45 @@ static int set_sid_residfp_6581_dac_ratio(int val, void *param)
     return 0;
 }
 
+/* 6581 cutoff DAC slope: live */
+static int set_sid_residfp_6581_dac_slope(int val, void *param)
+{
+    if (val < RESIDFP_6581_DAC_SLOPE_MIN) {
+        val = RESIDFP_6581_DAC_SLOPE_MIN;
+    } else if (val > RESIDFP_6581_DAC_SLOPE_MAX) {
+        val = RESIDFP_6581_DAC_SLOPE_MAX;
+    }
+    sid_residfp_6581_dac_slope = val;
+    residfp_set_dac_slope(val);
+    return 0;
+}
+
+/* 6581 op-amp output loading: live */
+static int set_sid_residfp_6581_opamp_load(int val, void *param)
+{
+    if (val < RESIDFP_6581_OPAMP_LOAD_MIN) {
+        val = RESIDFP_6581_OPAMP_LOAD_MIN;
+    } else if (val > RESIDFP_6581_OPAMP_LOAD_MAX) {
+        val = RESIDFP_6581_OPAMP_LOAD_MAX;
+    }
+    sid_residfp_6581_opamp_load = val;
+    residfp_set_opamp_load(val);
+    return 0;
+}
+
+/* 6581 threshold voltage offset (mV): live */
+static int set_sid_residfp_6581_vth_offset(int val, void *param)
+{
+    if (val < RESIDFP_6581_VTH_OFFSET_MIN) {
+        val = RESIDFP_6581_VTH_OFFSET_MIN;
+    } else if (val > RESIDFP_6581_VTH_OFFSET_MAX) {
+        val = RESIDFP_6581_VTH_OFFSET_MAX;
+    }
+    sid_residfp_6581_vth_offset = val;
+    residfp_set_vth_offset(val);
+    return 0;
+}
+
 /* 6581 voice range (voice swing at the filter summer / mixer): live */
 static int set_sid_residfp_6581_voice_range(int val, void *param)
 {
@@ -533,6 +579,40 @@ static int set_sid_residfp_6581_voice_range(int val, void *param)
     }
     sid_residfp_6581_voice_range = val;
     residfp_set_voice_range(val);
+    return 0;
+}
+
+/* 6581 voice DC offset (mV): live */
+static int set_sid_residfp_6581_voice_dc(int val, void *param)
+{
+    if (val < RESIDFP_6581_VOICE_DC_MIN) {
+        val = RESIDFP_6581_VOICE_DC_MIN;
+    } else if (val > RESIDFP_6581_VOICE_DC_MAX) {
+        val = RESIDFP_6581_VOICE_DC_MAX;
+    }
+    sid_residfp_6581_voice_dc = val;
+    residfp_set_voice_dc(val);
+    return 0;
+}
+
+/* 6581 filter summer op-amp shift (mV): live */
+static int set_sid_residfp_6581_summer_shift(int val, void *param)
+{
+    if (val < RESIDFP_6581_SUMMER_SHIFT_MIN) {
+        val = RESIDFP_6581_SUMMER_SHIFT_MIN;
+    } else if (val > RESIDFP_6581_SUMMER_SHIFT_MAX) {
+        val = RESIDFP_6581_SUMMER_SHIFT_MAX;
+    }
+    sid_residfp_6581_summer_shift = val;
+    residfp_set_summer_shift(val);
+    return 0;
+}
+
+/* 6581 waveform DAC saturation (0/1): live */
+static int set_sid_residfp_6581_dac_saturation(int val, void *param)
+{
+    sid_residfp_6581_dac_saturation = val ? 1 : 0;
+    residfp_set_dac_saturation(sid_residfp_6581_dac_saturation);
     return 0;
 }
 
@@ -626,6 +706,26 @@ static int set_sid_residfp_6581_opamp_gain(int val, void *param)
     }
     sid_residfp_6581_opamp_gain = val;
     residfp_set_opamp_gain(val);
+    return 0;
+}
+
+/* 6581 output stage: applied live, like the op-amp gain */
+static int set_sid_residfp_6581_output(int val, void *param)
+{
+    static const int lo[3] = { RESIDFP_6581_VOLUME_DIV_MIN, RESIDFP_6581_OUT_KR_MIN,
+                               RESIDFP_6581_OUT_BODY_MIN };
+    static const int hi[3] = { RESIDFP_6581_VOLUME_DIV_MAX, RESIDFP_6581_OUT_KR_MAX,
+                               RESIDFP_6581_OUT_BODY_MAX };
+    int i = vice_ptr_to_int(param);
+
+    if (val < lo[i]) {
+        val = lo[i];
+    } else if (val > hi[i]) {
+        val = hi[i];
+    }
+    sid_residfp_6581_output[i] = val;
+    residfp_set_output_stage(sid_residfp_6581_output[0], sid_residfp_6581_output[1],
+                             sid_residfp_6581_output[2]);
     return 0;
 }
 
@@ -765,10 +865,22 @@ static const resource_int_t residfp_resources_int[] = {
       &sid_residfp_filter_c2, set_sid_residfp_filter_cap, (void *)2 },
     { "SidResid6581DacRatio", RESIDFP_6581_DAC_RATIO_DEFAULT, RES_EVENT_NO, NULL,
       &sid_residfp_6581_dac_ratio, set_sid_residfp_6581_dac_ratio, NULL },
+    { "SidResid6581DacSlope", RESIDFP_6581_DAC_SLOPE_DEFAULT, RES_EVENT_NO, NULL,
+      &sid_residfp_6581_dac_slope, set_sid_residfp_6581_dac_slope, NULL },
+    { "SidResid6581VthOffset", RESIDFP_6581_VTH_OFFSET_DEFAULT, RES_EVENT_NO, NULL,
+      &sid_residfp_6581_vth_offset, set_sid_residfp_6581_vth_offset, NULL },
+    { "SidResid6581OpampLoad", RESIDFP_6581_OPAMP_LOAD_DEFAULT, RES_EVENT_NO, NULL,
+      &sid_residfp_6581_opamp_load, set_sid_residfp_6581_opamp_load, NULL },
     { "SidResid6581Snake", RESIDFP_6581_SNAKE_DEFAULT, RES_EVENT_NO, NULL,
       &sid_residfp_6581_snake, set_sid_residfp_6581_snake, NULL },
     { "SidResid6581VoiceRange", RESIDFP_6581_VOICE_RANGE_DEFAULT, RES_EVENT_NO, NULL,
       &sid_residfp_6581_voice_range, set_sid_residfp_6581_voice_range, NULL },
+    { "SidResid6581VoiceDC", RESIDFP_6581_VOICE_DC_DEFAULT, RES_EVENT_NO, NULL,
+      &sid_residfp_6581_voice_dc, set_sid_residfp_6581_voice_dc, NULL },
+    { "SidResid6581DacSaturation", RESIDFP_6581_DAC_SATURATION_DEFAULT, RES_EVENT_NO, NULL,
+      &sid_residfp_6581_dac_saturation, set_sid_residfp_6581_dac_saturation, NULL },
+    { "SidResid6581SummerShift", RESIDFP_6581_SUMMER_SHIFT_DEFAULT, RES_EVENT_NO, NULL,
+      &sid_residfp_6581_summer_shift, set_sid_residfp_6581_summer_shift, NULL },
     { "SidResid6581SummerSpread", RESIDFP_6581_SUMMER_SPREAD_DEFAULT, RES_EVENT_NO, NULL,
       &sid_residfp_6581_summer_spread, set_sid_residfp_6581_summer_spread, NULL },
     { "SidResid6581ResonanceQ", RESIDFP_6581_RESONANCE_Q_DEFAULT, RES_EVENT_NO, NULL,
@@ -797,6 +909,12 @@ static const resource_int_t residfp_resources_int[] = {
       &sid_residfp_resonance_strength, set_sid_residfp_resonance_strength, NULL },
     { "SidResid6581OpampGain", RESIDFP_6581_OPAMP_GAIN_DEFAULT, RES_EVENT_NO, NULL,
       &sid_residfp_6581_opamp_gain, set_sid_residfp_6581_opamp_gain, NULL },
+    { "SidResid6581VolumeDiv", RESIDFP_6581_VOLUME_DIV_DEFAULT, RES_EVENT_NO, NULL,
+      &sid_residfp_6581_output[0], set_sid_residfp_6581_output, (void *)0 },
+    { "SidResid6581OutputStage", RESIDFP_6581_OUT_KR_DEFAULT, RES_EVENT_NO, NULL,
+      &sid_residfp_6581_output[1], set_sid_residfp_6581_output, (void *)1 },
+    { "SidResid6581OutputBody", RESIDFP_6581_OUT_BODY_DEFAULT, RES_EVENT_NO, NULL,
+      &sid_residfp_6581_output[2], set_sid_residfp_6581_output, (void *)2 },
     RESOURCE_INT_LIST_END
 };
 #endif

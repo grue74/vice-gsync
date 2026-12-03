@@ -607,6 +607,77 @@ reSIDfp used one value for both capacitors.
   doesn't name go to their defaults. Not the 8580 or reSID values. The
   sliders on the page follow the chosen profile. Why: the old list was too
   long to be usable and ignored every newer tunable.
+- **6581R4AR chip 13** chip profile (2026-12-03, branch
+  `residfp-6581-model`): a real MOS 6581R4AR 3488 recorded on an Ultimate
+  64, fitted to the frame-exact filter test, a loud resonance test and Hard
+  Track and Gloria recorded on that chip, all together. It uses the new
+  process settings (cutoff DAC span x1.75, op-amp load, FilterRange 700 with
+  the snake compensating) and turns off the waveform DAC saturation. Filter
+  test 5.50 -> 2.30 dB; whole songs on nine real 6581R4 recordings of other
+  chips 5.77 -> 4.23 dB (defaults -> this profile). Write-up:
+  http://voidhole.com/~grue/sidtest/model.html. Profiles now also set the
+  newer 6581 values (DAC slope, Vth offset, op-amp load, volume divisor,
+  output stage, voice DC, summer shift, DAC saturation), and "My settings"
+  presets store them.
+- **6581 0784 chip 18** chip profile (2026-12-03, branch
+  `residfp-chip18-0784`): a real MOS 6581 0784 (Korea), recorded by
+  Trurl with the released test disk on a C64 board 250407 rev C.
+  A very dark chip (cutoff ~260 Hz up to FC ~600, 2 kHz at FC ~1150, ~19 kHz
+  at the top; the profile tops out near 16 kHz); the same chip as Antti
+  Lankila's 2008 "6581 0784" cutoff curve, which the recording follows closely. Built on the 1983-85 chips' shared
+  circuit, Vth +200 mV, FilterRange 700 with the snake compensating (a low
+  FilterRange made it dark too, but capped the cutoff at ~8 kHz), no
+  waveform DAC saturation. Filter test 8.96 -> 1.91 dB; the chip's real
+  Alien (Paul Clansey), not used in the fit, 9.68 -> 5.52 dB (defaults ->
+  this profile).
+- **Every analysed 6581 is a built-in profile** (2026-12-03, branch
+  `sid-profile-import`), named "type date-code submitter" so chips are easy
+  to tell apart: 6581 1283, 2383, 3284, 3384, 3484, 1185, 2185 grue,
+  6581R3 4885 and 0686 grue, 6581 0586 Rixa, each fitted to the frame-exact
+  filter test recorded on that chip (filter test about 4-10 -> 1.8-3.4 dB;
+  for grue's chips also six tunes recorded on the chip, not used in the
+  fit, about 3.7-7.0 -> 2.3-3.2 dB, defaults -> profile). "6581R4AR chip 13"
+  is now "6581R4AR 3488 grue" and "6581 0784 chip 18" is "6581 0784 Trurl"
+  (same values). Faulty chips (1, 7, 8), the SID replacements and the
+  8580s have no profile.
+- **Fix: the 8580 filter curve setting (SidResid8580FilterCurve) did
+  nothing** on a plain 8580 (2026-12-03): upstream's `residfp_init()` passed
+  it to the 6581 filter for model 1, so only "8580 + digi boost" used it.
+  The default (500 = the library's 0.5) sounds the same as before.
+- **Import SID chip profiles** from files (2026-12-03, branch
+  `sid-profile-import`), so a new profile can be published without a new
+  release: an "Import..." button beside the 6581 profile list, on Settings >
+  Audio > SID and on the VSID SID panel. A profile file is XML
+  (`<vice-sid-profile level="1" release="...">` with `<name>`, optional
+  `<chip>` and `<description>`, and one `<setting resource="..."
+  value="..."/>` per value; settings it doesn't name go to their defaults,
+  as with the built-in profiles). Imported files are kept in the user
+  configuration folder, `sidprofiles/`, and listed after the built-in
+  profiles as "(imported)"; delete the file to remove it. When the name is
+  already in the list (an earlier import or a built-in profile), VICE asks:
+  replace that profile (an imported one replaces a built-in one in its
+  place until its file is deleted) or import it under another name (a free
+  one is proposed).
+  An **"Export..."** button saves the current 6581 filter settings as such a
+  file (name, chip markings and description asked first; every profile
+  setting is written, defaults too), so custom profiles can be shared; the
+  file is read back with the same checks before it is written.
+  **Compatibility:** each build has a profile level (`SID_PROFILE_LEVEL` in
+  `sidprofilefile.h`, 1 = this release); a file that needs a higher level is
+  refused with the release it needs, so an older VICE never plays a newer
+  profile with a different sound. The level goes up whenever a profile
+  setting is added or a setting's range, scale or sound changes. A file is
+  also refused, as a whole and with nothing changed, if it names a setting
+  that is not a profile setting or that this build lacks, has a value that
+  is not a whole number, names a setting twice, or has a value the setting
+  doesn't accept (the old values are put back). Files in the folder are
+  checked the same way every time the list is built.
+- New resource **SidResid6581DacSaturation** (`-resid6581dacsaturation
+  0|1`, default 1 = reSIDfp): the 6581 waveform DAC's saturation cubic,
+  which adds a second harmonic of about -28 dB to every waveform at every
+  level. The real 6581R4AR has none; off sounds right by ear and scores the
+  same or better. Live. (The fit tools' `RESIDFP_EXP_NOSAT=1` still forces
+  it off.)
 - VSID: the SID panel scrolls, and the window is made lower and moved up when
   it opens taller than the screen's work area (it didn't fit on a laptop).
 - VSID: the player column (tune info, controls, SID panel) and the STIL /

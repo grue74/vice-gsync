@@ -37,7 +37,8 @@ GtkWidget *sid_filter_presets_widget_create(void (*on_loaded)(void));
 
 #ifdef HAVE_RESIDFP
 /* Create the reSIDfp 6581 chip profile list (filter settings fitted to real
- * chips). on_applied is called after a profile was set; it may be NULL. */
+ * chips) with its Import... button (profile files, see sidprofilefile.c), in
+ * a box. on_applied is called after a profile was set; it may be NULL. */
 GtkWidget *sid_chip_profile_combo_create(void (*on_applied)(void));
 #endif
 
