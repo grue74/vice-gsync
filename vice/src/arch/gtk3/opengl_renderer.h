@@ -183,6 +183,8 @@ typedef struct vice_opengl_renderer_context_s {
 
     /** \brief halation blur program (one direction per pass), 0 = not created */
     GLuint crt_program_glow;
+    GLuint crt_program_glow_v;
+    GLuint crt_uniform_buffer;
 
     /** \brief halation: [0] blurred horizontally, [1] in both directions */
     GLuint crt_glow_texture[2];

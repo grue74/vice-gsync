@@ -86,6 +86,9 @@ mkdir $BUILD_DIR
 
 # define emulators and command line tools
 EMULATORS="xscpu64 x64dtv x64sc x128 xcbm2 xcbm5x0 xpet xplus4 xvic vsid"
+if [ -x src/x64 ]; then
+  EMULATORS="x64 $EMULATORS"
+fi
 TOOLS="c1541 tools/petcat/petcat tools/cartconv/cartconv"
 
 # define data files for emulators
@@ -740,6 +743,7 @@ if [ "$UI_TYPE" = "GTK3" ]; then
   mkdir -p "$APP_GLSL"
   mkdir -p "$APP_SHARE/vice/Metal"
   cp "$TOP_DIR/data/Metal/nearest.metal" "$APP_SHARE/vice/Metal/"
+  cp data/Metal/vice.metallib "$APP_SHARE/vice/Metal/"
   for shader in $(find "$TOP_DIR/data/GLSL/" -type f -name '*.vert' -or -name '*.frag'); do
     cp "$shader" "$APP_GLSL/"
   done

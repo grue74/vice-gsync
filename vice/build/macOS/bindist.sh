@@ -74,6 +74,7 @@ function notarise {
 #
 
 BUILD_FLAGS=(
+    --enable-x64 \
     --disable-arch \
     --disable-html-docs \
     --enable-cpuhistory \

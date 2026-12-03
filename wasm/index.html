@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vice-gsync WASM</title>
+<style>
+body { background: #17191c; color: #eee; font: 16px system-ui; margin: 1.5rem auto; max-width: 1000px; }
+canvas { display: block; width: min(100%, 768px); height: auto; margin: 1rem 0; }
+label { display: inline-flex; gap: .5rem; align-items: center; margin: .4rem; }
+#params { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
+input[type=range] { width: 120px; }
+</style>
+<h1>vice-gsync WASM</h1>
+<label>Emulator <select id="emulator"><option>x64sc</option><option>x64</option></select></label>
+<label><input id="warp" type="checkbox">Warp</label>
+<label><input id="shader" type="checkbox" checked>CRT shader</label>
+<label><input id="pacing" type="checkbox" checked>Frame pacing</label>
+<label>Frame doubling <select id="doubling"><option value="0">Off</option><option value="1" selected>Automatic</option><option value="2">Forced (display limited)</option></select></label>
+<button id="pause" disabled>Pause</button>
+<button id="audio">Enable audio</button>
+<label>Load PRG / D64 <input id="file" type="file" accept=".prg,.d64" disabled></label>
+<canvas width="768" height="544" tabindex="0"></canvas>
+<details><summary>CRT parameters</summary><fieldset id="params" disabled></fieldset></details>
+<pre id="status">Loading…</pre>
+<script type="module" src="shell.js"></script>
+</html>
