@@ -112,29 +112,27 @@ static double metal_now(void)
 }
 - (BOOL)loadCRTFromDirectory:(NSString *)directory error:(NSError **)error
 {
-    NSString *entries[] = {@"vs_main", @"ps_afterglow", @"ps_glow_h", @"ps_glow_v", @"ps_screen"};
-    id<MTLFunction> functions[5] = {nil};
-    for (int i = 0; i < 5; i++) {
+    return [self loadCRTFunctions:^id<MTLFunction>(NSString *entry) {
         NSString *path = [[directory stringByAppendingPathComponent:@"generated"]
-            stringByAppendingPathComponent:[entries[i] stringByAppendingString:@".metal"]];
+            stringByAppendingPathComponent:[entry stringByAppendingString:@".metal"]];
         NSString *source = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:error];
         id<MTLLibrary> library = source ? [device newLibraryWithSource:source options:nil error:error] : nil;
-        functions[i] = [library newFunctionWithName:[@"vice_crt_" stringByAppendingString:entries[i]]];
+        id<MTLFunction> function = [library newFunctionWithName:[@"vice_crt_" stringByAppendingString:entry]];
         [library release];
-        if (!functions[i]) {
-            for (int j = 0; j < i; j++) [functions[j] release];
-            return NO;
-        }
-    }
-    BOOL success = [self createCRTPipelines:functions error:error];
-    for (int i = 0; i < 5; i++) [functions[i] release];
-    return success;
+        return function;
+    } error:error];
 }
 - (BOOL)loadCRTLibrary:(id<MTLLibrary>)library error:(NSError **)error
 {
+    return [self loadCRTFunctions:^id<MTLFunction>(NSString *entry) {
+        return [library newFunctionWithName:[@"vice_crt_" stringByAppendingString:entry]];
+    } error:error];
+}
+- (BOOL)loadCRTFunctions:(id<MTLFunction> (^)(NSString *entry))load error:(NSError **)error
+{
     NSString *entries[] = {@"vs_main", @"ps_afterglow", @"ps_glow_h", @"ps_glow_v", @"ps_screen"};
-    id<MTLFunction> functions[5];
-    for (int i = 0; i < 5; i++) functions[i] = [library newFunctionWithName:[@"vice_crt_" stringByAppendingString:entries[i]]];
+    id<MTLFunction> functions[5] = {nil};
+    for (int i = 0; i < 5 && (i == 0 || functions[i - 1]); i++) functions[i] = load(entries[i]);
     BOOL success = [self createCRTPipelines:functions error:error];
     for (int i = 0; i < 5; i++) [functions[i] release];
     return success;

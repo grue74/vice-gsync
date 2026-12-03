@@ -58,8 +58,7 @@ for (const entry of entries) {
         }
     }
 }
-const hlsl = readFileSync(source, "utf8");
-header += `static const char shader_source[] =\n${hlsl.split(/(?<=\n)/).filter(Boolean).map(line => `    ${JSON.stringify(line)}`).join("\n")};\n`;
+header += `static const char shader_source[] =\n${canonical.split(/(?<=\n)/).filter(Boolean).map(line => `    ${JSON.stringify(line)}`).join("\n")};\n`;
 emit("crt_sources.h", header);
-emit("manifest.json", JSON.stringify({ source: hash(hlsl), glslang: "16.7.0", spirvCross: "1.4.363.0", files: { ...hashes } }, null, 2) + "\n");
+emit("manifest.json", JSON.stringify({ source: hash(canonical), glslang: "16.7.0", spirvCross: "1.4.363.0", files: { ...hashes } }, null, 2) + "\n");
 console.log(check ? "CRT generated shaders match source" : "CRT shaders generated");
