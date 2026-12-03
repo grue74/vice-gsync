@@ -44,8 +44,23 @@ void residfp_set_snake_scale(int scale);
 /* Set the 6581 voice range (x1000) of all reSIDfp chips, live. */
 void residfp_set_voice_range(int range);
 
+/* Set the 6581 voice DC offset (mV) of all reSIDfp chips, live. */
+void residfp_set_voice_dc(int mv);
+
+/* Set the 6581 filter summer op-amp shift (mV) of all reSIDfp chips, live. */
+void residfp_set_summer_shift(int mv);
+
 /* Set the 6581 filter summer spread (x1000) of all reSIDfp chips, live. */
 void residfp_set_summer_spread(int spread);
+
+/* Set the 6581 cutoff DAC slope (x1000) of all reSIDfp chips, live. */
+void residfp_set_dac_slope(int slope);
+
+/* Set the 6581 threshold voltage offset (mV) of all reSIDfp chips, live. */
+void residfp_set_vth_offset(int mv);
+
+/* Set the 6581 op-amp output loading (x1000, 0 = off) of all reSIDfp chips, live. */
+void residfp_set_opamp_load(int load);
 
 /* Set the 6581 resonance Q scale (x1000) of all reSIDfp chips, live. */
 void residfp_set_resonance_q(int q);
@@ -72,5 +87,10 @@ int residfp_curve_fc(int point);
    are applied once the value has stayed the same for a moment. */
 void residfp_set_resonance_strength(int strength);
 void residfp_set_opamp_gain(int gain);
+
+/* Set the 6581 output stage: volume divisor x100 (1200 = classic), output
+   follower k*Rext x1000 (0 = none, classic), its body effect x1000. Shared
+   tables, applied like the op-amp gain. */
+void residfp_set_output_stage(int div, int kr, int body);
 
 #endif

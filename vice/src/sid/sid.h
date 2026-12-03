@@ -213,6 +213,21 @@ enum {
 #define RESIDFP_6581_DAC_RATIO_ONE                1000
 #define RESIDFP_6581_DAC_RATIO_DEFAULT            2200
 
+/* 6581 cutoff DAC slope x1000: the DAC's voltage span over the FC range
+   (1000 = reSIDfp's 2.63 V); higher = steeper cutoff curve (FC 0 stays,
+   FilterRange still shifts the whole curve) */
+#define RESIDFP_6581_DAC_SLOPE_MIN                500
+#define RESIDFP_6581_DAC_SLOPE_MAX                2000
+#define RESIDFP_6581_DAC_SLOPE_ONE                1000
+#define RESIDFP_6581_DAC_SLOPE_DEFAULT            1000
+
+/* 6581 threshold voltage offset in mV: one process value for the snake and
+   the VCRs (higher = darker: lower cutoff floor and less VCR drive);
+   0 = classic reSIDfp */
+#define RESIDFP_6581_VTH_OFFSET_MIN               -500
+#define RESIDFP_6581_VTH_OFFSET_MAX               500
+#define RESIDFP_6581_VTH_OFFSET_DEFAULT           0
+
 /* 6581 snake resistor W/L scale x1000: 1000 = nominal (1/115); higher =
    lower resistance = higher floor of the cutoff curve */
 #define RESIDFP_6581_SNAKE_MIN                    250
@@ -228,6 +243,22 @@ enum {
 #define RESIDFP_6581_VOICE_RANGE_MAX              3000
 #define RESIDFP_6581_VOICE_RANGE_ONE              1000
 #define RESIDFP_6581_VOICE_RANGE_DEFAULT          1000
+
+/* 6581 voice DC offset in mV, added to the voices' 5 V base DC (0 = reSIDfp
+   default). Every voice routed into the filter brings its DC into the
+   summer: this sets how much the filter's working point and gain move with
+   the number of filtered voices (chip 13, a 6581R4AR: about +1000) */
+#define RESIDFP_6581_VOICE_DC_MIN                 -2000
+#define RESIDFP_6581_VOICE_DC_MAX                 2000
+#define RESIDFP_6581_VOICE_DC_DEFAULT             0
+
+/* 6581 filter summer op-amp working point, mV moved down (0 = reSIDfp
+   default: the integrators' op-amp curve). Sets how much silent voices
+   routed into the filter cost gain and cutoff (chip 13, a 6581R4AR: about
+   250-350) */
+#define RESIDFP_6581_SUMMER_SHIFT_MIN             -1000
+#define RESIDFP_6581_SUMMER_SHIFT_MAX             1000
+#define RESIDFP_6581_SUMMER_SHIFT_DEFAULT         0
 
 /* 6581 filter summer spread x1000: 0 = classic reSIDfp (all summer input
    transistors as one, fed the average input), 1000 = each input conducting
@@ -251,6 +282,27 @@ enum {
 #define RESIDFP_6581_OPAMP_GAIN_MAX               2500
 #define RESIDFP_6581_OPAMP_GAIN_ONE               1000
 #define RESIDFP_6581_OPAMP_GAIN_DEFAULT           1000
+
+/* 6581 output stage (die trace): volume gain divisor x100 (1200 = classic
+   reSIDfp vol/12; the die gives ~980), the output source follower's
+   uCox*W/L*Rext x1000 (0 = no follower = classic; ~1300 from the die) and
+   its body effect gamma x1000 (V^0.5, 0 = none) */
+#define RESIDFP_6581_VOLUME_DIV_MIN               600
+#define RESIDFP_6581_VOLUME_DIV_MAX               1600
+#define RESIDFP_6581_VOLUME_DIV_DEFAULT           1200
+#define RESIDFP_6581_OUT_KR_MIN                   0
+#define RESIDFP_6581_OUT_KR_MAX                   10000
+#define RESIDFP_6581_OUT_KR_DEFAULT               0
+#define RESIDFP_6581_OUT_BODY_MIN                 0
+#define RESIDFP_6581_OUT_BODY_MAX                 2000
+#define RESIDFP_6581_OUT_BODY_DEFAULT             0
+
+/* 6581 op-amp output loading x1000: the integrators' VCR/snake currents
+   pull the op-amp outputs through their weak load transistors (die trace);
+   1000 = die estimate, 0 = off = classic */
+#define RESIDFP_6581_OPAMP_LOAD_MIN               0
+#define RESIDFP_6581_OPAMP_LOAD_MAX               8000
+#define RESIDFP_6581_OPAMP_LOAD_DEFAULT           0
 
 /* 6581 resonance Q scale x1000: scales Q at every resonance value (15
    included) without moving the cutoff; the chip-model counterpart of a

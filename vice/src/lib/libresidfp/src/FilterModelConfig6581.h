@@ -73,7 +73,8 @@ private:
     /// DAC parameters.
     //@{
     const double dac_zero;
-    const double dac_scale;
+    /// volts over the whole FC range (2.63 nominal, times the DAC slope)
+    double dac_scale;
     //@}
 
     /// DAC lookup table
@@ -91,6 +92,25 @@ private:
     /// Op-amp transfer curve in use (measured curve reshaped by opampGain)
     std::vector<Spline::Point> opampPoints;
 
+    /// Output stage: volume gain divisor (n = vol / volumeDiv), the output
+    /// source follower's k*Rext (uCox * W/L * Rext, 1/V; 0 = no follower)
+    /// and its body effect gamma (V^0.5).
+    double volumeDiv;
+    double followerKR;
+    double followerGamma;
+
+    /// Volume table (op-amp, divisor) plus the follower, if any.
+    void buildVolume();
+
+    /// Op-amp output loading: per normalized output voltage, 1/(Vddt - vo)
+    /// (1/V) and the open-loop gain magnitude |dvo/dvx| of the op-amp curve
+    /// in use; loadK converts an integrator current (raw units) times
+    /// 1/(Vddt - vo) into a normalized voltage (load transistor W/L 2.16).
+    std::vector<float> loadInvHead;
+    std::vector<float> loadGain;
+    double loadK;
+    void buildLoadTables();
+
     void buildResonance();
 
     /// Voltage Controlled Resistors
@@ -104,6 +124,16 @@ private:
 
     // Voice DC offset LUT
     double voiceDC[256];
+    /// envelope DAC output per envelope value (for the voice DC)
+    double voiceEnvOut[256];
+    /// offset added to the voices' 5 V base DC, volts (setVoiceDC)
+    double voiceDCOffset = 0.;
+    /// unfiltered voices' DC at the mixer: voiceDC, or without the offset
+    /// (EXPERIMENT: env RESIDFP_EXP_DC_FILTER_ONLY=1)
+    double voiceDCMixer[256];
+    bool dcFilterOnly = false;
+
+    void buildVoiceDC();
 
 private:
     double getDacZero(double adjustment) const { return dac_zero + 2. * adjustment - 1.; }
@@ -121,6 +151,11 @@ protected:
     inline double getVoiceDC(uint8_t env) const override
     {
         return voiceDC[env];
+    }
+
+    inline double getMixerVoiceDC(uint8_t env) const override
+    {
+        return voiceDCMixer[env];
     }
 
 public:
@@ -148,6 +183,9 @@ public:
      */
     void setDacRatio(double ratio);
 
+    /// Cutoff DAC slope: scale of dac_scale (1.0 = nominal 2.63 V)
+    void setDacSlope(double slope);
+
     double getDacRatio() const { return dacRatio; }
 
     /**
@@ -169,6 +207,22 @@ public:
     void setOpampGain(double gain);
 
     /**
+     * Output stage, traced from the 6581R4 die (2026-12-02):
+     * volumeDiv: the volume op-amp gain is vol / volumeDiv (reSIDfp 12; the
+     * die's W/L give ~9.8). kR: the NMOS source follower from VDD to AUDIO
+     * OUT (W/L 65) with the board's 1 kOhm as its load, as uCox*W/L*Rext
+     * (0 = none, the classic model; ~1.3 with uCox 20e-6). gamma: its body
+     * effect (V^0.5, 0 = none). The follower's output is shifted back so
+     * the op-amp working point keeps its voltage (its gain < 1 makes the
+     * output quieter). Rebuilds the volume tables: call only on a change.
+     */
+    void setOutputStage(double volumeDiv, double kR, double gamma);
+
+    const float* getLoadInvHead() const { return loadInvHead.data(); }
+    const float* getLoadGain() const { return loadGain.data(); }
+    const double* getLoadK() const { return &loadK; }
+
+    /**
      * Voice range: the swing of the voice signals at the filter summer and
      * the mixer, as a multiple of the nominal 1.5 V (reSIDfp's own note: the
      * chip should be ~3.571 V). More swing drives the summer op-amp harder,
@@ -176,6 +230,24 @@ public:
      * voices in the filter. Per sample, no tables: cheap, live.
      */
     void setVoiceRange(double scale);
+
+    /**
+     * Voice DC: volts added to the voices' base DC level (reSIDfp: 5 V +
+     * 0.2143 x envelope). Every voice routed into the filter brings its DC
+     * into the summer, so this sets how much the filter's working point and
+     * gain move with the number of filtered voices (a real 6581R4AR loses
+     * ~5.5 dB with three voices in the filter, ~3 dB at low level; about
+     * +1.0..1.1 V matches it). Also the mixer's DC. Live (256-entry table).
+     */
+    void setVoiceDC(double offset);
+
+    /**
+     * Summer op-amp working point: volts its op-amp curve is moved down
+     * (0 = reSIDfp, the integrators' curve). Sets how much silent voices
+     * routed into the filter pull its working point and gain. Live
+     * (rebuilds the summer table).
+     */
+    void setSummerShift(double volts);
 
     inline double getWL_snake() const { return WL_snake; }
 

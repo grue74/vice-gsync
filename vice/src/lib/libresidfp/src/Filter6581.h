@@ -366,7 +366,7 @@ protected:
      */
     int32_t getNormalizedMixerVoice(float v, uint8_t env) const override
     {
-        return getNormalizedVoice(v * static_cast<float>(FilterModelConfig6581::VF_TR_RATIO), env);
+        return getNormalizedMixerVoiceDC(v * static_cast<float>(FilterModelConfig6581::VF_TR_RATIO), env);
     }
 
 public:
@@ -385,6 +385,16 @@ public:
 
     /// Scale the snake W/L of both integrators (1.0 = nominal)
     void setSnakeScale(double scale) { hpIntegrator.setSnakeScale(scale); bpIntegrator.setSnakeScale(scale); }
+
+    /// threshold voltage offset (volts, 0 = classic), see Integrator6581
+    void setVthOffset(double volts) { hpIntegrator.setVthOffset(volts); bpIntegrator.setVthOffset(volts); }
+
+    /// op-amp output loading strength (1 = die estimate, 0 = off)
+    void setOpampLoad(double strength)
+    {
+        const FilterModelConfig6581* f = FilterModelConfig6581::getInstance();
+        Filter::setOpampLoad(strength, f->getLoadInvHead(), f->getLoadGain(), f->getLoadK());
+    }
 
     Filter6581() :
         Filter(*FilterModelConfig6581::getInstance(), hpIntegrator, bpIntegrator),
