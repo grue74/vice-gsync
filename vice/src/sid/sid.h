@@ -253,7 +253,7 @@ enum {
 #define RESIDFP_6581_VOICE_DC_DEFAULT             0
 
 /* 6581 waveform DAC saturation cubic: 1 = on (reSIDfp default), 0 = off (a
-   real 6581R4AR has none: the "6581R4AR chip 13" profile) */
+   real 6581R4AR has none: the "6581R4AR 3488 grue" profile) */
 #define RESIDFP_6581_DAC_SATURATION_DEFAULT       1
 
 /* 6581 filter summer op-amp working point, mV moved down (0 = reSIDfp
