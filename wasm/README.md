@@ -43,9 +43,10 @@ brightness in a uniform screen region.
 
 Test targets rebuild `dist` before Playwright runs; each browser mutant also
 restages the shell and shaders. The fixed-frame pixel test compares the generated
-passes against the pre-switch WASM renderer checked in as
-[`tests/fixtures/crt-renderer-730c15bf.js`](tests/fixtures/crt-renderer-730c15bf.js)
-and the native GLSL at upstream `10b1630ff727`. Four deterministic frames cover history, glow, mask variants and mono,
+passes against the pre-switch WASM renderer, checked in as
+[`tests/fixtures/crt-renderer-730c15bf.js`](tests/fixtures/crt-renderer-730c15bf.js),
+fed the native GLSL of revision `10b1630ff727179939401dff85417f1eaccc982c`
+(read with `git show`, so it needs a clone with that history). Four deterministic frames cover history, glow, mask variants and mono,
 with maximum RGB byte error 3/255 and mean error 0.25/255. An ignored-vignette
 mutant must fail this comparison.
 
