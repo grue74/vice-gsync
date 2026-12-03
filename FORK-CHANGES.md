@@ -619,6 +619,17 @@ reSIDfp used one value for both capacitors.
   newer 6581 values (DAC slope, Vth offset, op-amp load, volume divisor,
   output stage, voice DC, summer shift, DAC saturation), and "My settings"
   presets store them.
+- **6581 0784 chip 18** chip profile (2026-12-03, branch
+  `residfp-chip18-0784`): a real MOS 6581 0784 (Korea), recorded by
+  Trurl with the released test disk on a C64 board 250407 rev C.
+  A very dark chip (cutoff ~260 Hz up to FC ~600, 2 kHz at FC ~1150, ~19 kHz
+  at the top; the profile tops out near 16 kHz); the same chip as Antti
+  Lankila's 2008 "6581 0784" cutoff curve, which the recording follows closely. Built on the 1983-85 chips' shared
+  circuit, Vth +200 mV, FilterRange 700 with the snake compensating (a low
+  FilterRange made it dark too, but capped the cutoff at ~8 kHz), no
+  waveform DAC saturation. Filter test 8.96 -> 1.91 dB; the chip's real
+  Alien (Paul Clansey), not used in the fit, 9.68 -> 5.52 dB (defaults ->
+  this profile).
 - New resource **SidResid6581DacSaturation** (`-resid6581dacsaturation
   0|1`, default 1 = reSIDfp): the 6581 waveform DAC's saturation cubic,
   which adds a second harmonic of about -28 dB to every waveform at every
