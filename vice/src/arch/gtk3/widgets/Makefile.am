@@ -201,6 +201,7 @@ libwidgets_a_SOURCES = \
 	sidenginemodelwidget.c \
 	sidcurvewidget.c \
 	sidfilterpresets.c \
+	sidprofilefile.c \
 	sidmodelwidget.c \
 	sidsoundwidget.c \
 	soundbuffersizewidget.c \
@@ -387,6 +388,7 @@ EXTRA_DIST = \
 	sidmodelwidget.h \
 	sidcurvewidget.h \
 	sidfilterpresets.h \
+	sidprofilefile.h \
 	sidsoundwidget.h \
 	soundbuffersizewidget.h \
 	sounddriverwidget.h \

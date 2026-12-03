@@ -99,10 +99,16 @@ typedef struct sound_s sound_t;
 static volatile int residfp_caps_c1 = 0;
 static volatile int residfp_caps_c2 = 0;
 static volatile int residfp_dac_ratio = 2200;
+static volatile int residfp_dac_slope = 1000;
+static volatile int residfp_vth_offset = 0;
+static volatile int residfp_opamp_load = 0;
 static volatile int residfp_snake_scale = 1000;
 static volatile int residfp_resonance_q = 1000;
 static volatile int residfp_wave_offset = 896;
+static volatile int residfp_dac_saturation = 1;
 static volatile int residfp_voice_range = 1000;
+static volatile int residfp_voice_dc = 0;
+static volatile int residfp_summer_shift = 0;
 static volatile int residfp_summer_spread = 0;
 static volatile int residfp_curve_knots[RESIDFP_6581_CURVE_KNOTS];
 
@@ -115,7 +121,7 @@ static double residfp_curve_hz[RESIDFP_CURVE_POINTS];
 static double residfp_curve_ref[RESIDFP_CURVE_POINTS];
 static volatile int residfp_curve_count = 0;
 static volatile unsigned int residfp_curve_serial = 0;
-static int residfp_curve_sig[7];
+static int residfp_curve_sig[9];
 static int residfp_curve_ref_valid = 0;
 
 /* resonance strength and 6581 op-amp gain: tables shared by all chips, rebuilt
@@ -126,6 +132,11 @@ static volatile int residfp_opamp_gain = 1000;
 static volatile long long residfp_tables_changed_ms = 0;
 static int residfp_res_strength_applied = -1;
 static int residfp_opamp_gain_applied = -1;
+/* 6581 output stage (volume divisor x100, follower kR x1000, body x1000) */
+static volatile int residfp_out_div = 1200;
+static volatile int residfp_out_kr = 0;
+static volatile int residfp_out_body = 0;
+static int residfp_out_applied[3] = { -1, -1, -1 };
 
 static long long residfp_now_ms(void)
 {
@@ -147,6 +158,24 @@ void residfp_set_dac_ratio(int ratio)
     residfp_caps_gen = residfp_caps_gen + 1;
 }
 
+void residfp_set_dac_slope(int slope)
+{
+    residfp_dac_slope = slope;
+    residfp_caps_gen = residfp_caps_gen + 1;
+}
+
+void residfp_set_opamp_load(int load)
+{
+    residfp_opamp_load = load;
+    residfp_caps_gen = residfp_caps_gen + 1;
+}
+
+void residfp_set_vth_offset(int mv)
+{
+    residfp_vth_offset = mv;
+    residfp_caps_gen = residfp_caps_gen + 1;
+}
+
 void residfp_set_resonance_strength(int strength)
 {
     residfp_res_strength = strength;
@@ -159,6 +188,14 @@ void residfp_set_opamp_gain(int gain)
     residfp_tables_changed_ms = residfp_now_ms();
 }
 
+void residfp_set_output_stage(int div, int kr, int body)
+{
+    residfp_out_div = div;
+    residfp_out_kr = kr;
+    residfp_out_body = body;
+    residfp_tables_changed_ms = residfp_now_ms();
+}
+
 /* Rebuild the shared tables if their settings changed and have settled (the
    first time at once). Runs on the sound side, between buffers. */
 static void residfp_apply_filter_tables(sound_t *psid)
@@ -166,8 +203,15 @@ static void residfp_apply_filter_tables(sound_t *psid)
     int strength = residfp_res_strength;
     int gain = residfp_opamp_gain;
     int first = residfp_res_strength_applied < 0;
+    int out[3];
+    int out_same;
 
-    if (strength == residfp_res_strength_applied && gain == residfp_opamp_gain_applied) {
+    out[0] = residfp_out_div;
+    out[1] = residfp_out_kr;
+    out[2] = residfp_out_body;
+    out_same = memcmp(out, residfp_out_applied, sizeof out) == 0;
+    if (strength == residfp_res_strength_applied && gain == residfp_opamp_gain_applied
+        && out_same) {
         return;
     }
     if (!first && residfp_now_ms() - residfp_tables_changed_ms < TABLES_SETTLE_MS) {
@@ -178,8 +222,12 @@ static void residfp_apply_filter_tables(sound_t *psid)
         residfp_res_strength_applied = strength;
     }
     if (gain != residfp_opamp_gain_applied) {
-        psid->sid->setFilter6581OpampGain(gain / 1000.0);
+        psid->sid->setFilter6581OpampGain(gain / 1000.0);   /* rebuilds the volume too */
         residfp_opamp_gain_applied = gain;
+    }
+    if (!out_same) {
+        psid->sid->setFilter6581OutputStage(out[0] / 100.0, out[1] / 1000.0, out[2] / 1000.0);
+        memcpy(residfp_out_applied, out, sizeof out);
     }
     residfp_curve_ref_valid = 0;
     residfp_curve_next = 0;
@@ -206,6 +254,24 @@ void residfp_set_summer_spread(int spread)
 void residfp_set_voice_range(int range)
 {
     residfp_voice_range = range;
+    residfp_caps_gen = residfp_caps_gen + 1;
+}
+
+void residfp_set_voice_dc(int mv)
+{
+    residfp_voice_dc = mv;
+    residfp_caps_gen = residfp_caps_gen + 1;
+}
+
+void residfp_set_summer_shift(int mv)
+{
+    residfp_summer_shift = mv;
+    residfp_caps_gen = residfp_caps_gen + 1;
+}
+
+void residfp_set_dac_saturation(int on)
+{
+    residfp_dac_saturation = on;
     residfp_caps_gen = residfp_caps_gen + 1;
 }
 
@@ -346,11 +412,17 @@ static void residfp_apply_filter_caps(sound_t *psid)
         psid->caps_gen = gen;
         psid->sid->setFilterCapacitors(1.0 + residfp_caps_c1 / 1000.0,
                                        1.0 + residfp_caps_c2 / 1000.0);
+        psid->sid->setFilter6581DacSlope(residfp_dac_slope / 1000.0);
         psid->sid->setFilter6581DacRatio(residfp_dac_ratio / 1000.0);
         psid->sid->setFilter6581SnakeScale(residfp_snake_scale / 1000.0);
+        psid->sid->setFilter6581VthOffset(residfp_vth_offset / 1000.0);
+        psid->sid->setFilter6581OpampLoad(residfp_opamp_load / 1000.0);
         psid->sid->setFilter6581ResonanceQ(residfp_resonance_q / 1000.0);
         psid->sid->setOffset6581Value((unsigned int)residfp_wave_offset);
+        psid->sid->setWaveDacSaturation(residfp_dac_saturation != 0);
         psid->sid->setFilter6581VoiceRange(residfp_voice_range / 1000.0);
+        psid->sid->setFilter6581VoiceDC(residfp_voice_dc / 1000.0);
+        psid->sid->setFilter6581SummerShift(residfp_summer_shift / 1000.0);
         psid->sid->setFilter6581SummerSpread(residfp_summer_spread / 1000.0);
         {
             double shape[RESIDFP_6581_CURVE_KNOTS];
@@ -365,7 +437,7 @@ static void residfp_apply_filter_caps(sound_t *psid)
             /* the reference curve (without the shape) only needs redoing when
                something else than the shape changed; dragging a knot then
                only recomputes the shaped half */
-            int sig[7];
+            int sig[9];
             int same;
 
             sig[0] = residfp_caps_c1;
@@ -375,6 +447,8 @@ static void residfp_apply_filter_caps(sound_t *psid)
             sig[4] = residfp_resonance_q;
             sig[5] = residfp_wave_offset;
             sig[6] = residfp_voice_range;
+            sig[7] = residfp_dac_slope;
+            sig[8] = residfp_vth_offset;
             same = residfp_curve_ref_valid && memcmp(sig, residfp_curve_sig, sizeof sig) == 0;
             memcpy(residfp_curve_sig, sig, sizeof sig);
             residfp_curve_ref_valid = 1;
@@ -504,7 +578,9 @@ static int residfp_init(sound_t *psid, int speed, int cycles_per_sec, int factor
         case 1:
             psid->sid->setChipModel(CSG8580);
             psid->sid->input(0);
-            psid->sid->setFilter6581Curve(curve);
+            /* upstream passed the 8580 curve to the 6581 filter here, so the
+               8580 filter curve setting did nothing without digi boost */
+            psid->sid->setFilter8580Curve(curve);
             strcpy(model_text, "MOS8580");
             break;
         case 2:
