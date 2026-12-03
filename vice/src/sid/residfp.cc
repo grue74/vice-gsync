@@ -578,7 +578,9 @@ static int residfp_init(sound_t *psid, int speed, int cycles_per_sec, int factor
         case 1:
             psid->sid->setChipModel(CSG8580);
             psid->sid->input(0);
-            psid->sid->setFilter6581Curve(curve);
+            /* upstream passed the 8580 curve to the 6581 filter here, so the
+               8580 filter curve setting did nothing without digi boost */
+            psid->sid->setFilter8580Curve(curve);
             strcpy(model_text, "MOS8580");
             break;
         case 2:

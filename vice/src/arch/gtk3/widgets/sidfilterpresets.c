@@ -32,6 +32,7 @@
 #include "vice.h"
 
 #include <gtk/gtk.h>
+#include <glib/gstdio.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -44,6 +45,7 @@
 #include "vice_gtk3.h"
 
 #include "sidfilterpresets.h"
+#include "sidprofilefile.h"
 
 
 /** \brief  Resources stored in a preset (those not in this build are skipped) */
@@ -448,8 +450,21 @@ typedef struct {
     const char *values;
 } chip_profile_t;
 
-/** \brief  Last selected profile (shared by the settings page and VSID) */
-static int chip_profile_selected = -1;
+/** \brief  A profile in the list: a built-in one or an imported file */
+typedef struct {
+    char *name;         /**< shown name */
+    char *values;       /**< "Resource=value;..." */
+    char *path;         /**< imported: its file in the profile folder, else NULL */
+    char *chip;         /**< imported: chip markings, or NULL */
+    char *description;  /**< imported: description, or NULL */
+} profile_entry_t;
+
+/** \brief  Built-in and imported profiles (rebuilt by profiles_rebuild()) */
+static GPtrArray *profile_list = NULL;
+
+/** \brief  Name of the last selected profile (shared by the settings page and
+ *          VSID), or NULL */
+static char *chip_profile_selected = NULL;
 
 /** \brief  Resources a chip profile sets */
 static const char * const profile_resources[] = {
@@ -532,22 +547,74 @@ static const chip_profile_t chip_profiles[] = {
       "SidResid6581CurveK3=100;SidResid6581CurveK4=75;SidResid6581CurveK5=-12;"
       "SidResid6581CurveK6=-100;SidResid6581CurveK8=25;SidResid6581VoiceRange=788;"
       "SidResid6581SummerSpread=725" },
-    /* A real MOS 6581R4AR 3488 (chip 13 of the fork's test recordings, on an
-     * Ultimate 64), 2026-12-03: fitted to the frame-exact filter test, the
-     * loud resonance test and Hard Track and Gloria recorded on that chip,
-     * all together. No waveform DAC saturation, the cutoff DAC span x1.75,
-     * a higher FilterRange with the snake compensating (the resonance grows
-     * with the level as on the chip). Filter test 5.50 -> 2.30 dB; whole
-     * songs on nine real 6581R4 recordings of other chips 5.77 -> 4.23 dB
-     * (reSIDfp default -> this) */
-    { "6581R4AR chip 13",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2120;"
-      "SidResid6581DacSlope=1750;SidResid6581VthOffset=1;SidResid6581Snake=1106;"
-      "SidResid6581OpampLoad=300;SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
-      "SidResid6581VoiceRange=1608;SidResid6581SummerSpread=1209;"
-      "SidResid6581CurveK0=300;SidResid6581CurveK1=-101;SidResid6581CurveK2=-277;"
-      "SidResid6581CurveK3=-472;SidResid6581CurveK4=-653;SidResid6581CurveK5=-879;"
-      "SidResid6581CurveK6=-405;SidResid6581CurveK7=69;SidResid6581CurveK8=-207;"
+    /* A real MOS 6581 1283; KOREA AH112716 (chip 3 of the fork's test
+     * recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: fitted
+     * to the frame-exact filter test. Filter test 4.05 -> 1.75 dB; six tunes
+     * recorded on the chip, not used in the fit, 3.68 -> 2.59 dB (reSIDfp
+     * default -> this). */
+    { "6581 1283 grue",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2288;"
+      "SidResid6581Snake=1069;SidResid6581OpampGain=826;SidResid6581ResonanceQ=1195;"
+      "SidResid6581WaveOffset=1648;SidResid6581VoiceRange=1429;"
+      "SidResid6581SummerSpread=1125;SidResid6581CurveK0=200;SidResid6581CurveK1=174;"
+      "SidResid6581CurveK2=-27;SidResid6581CurveK3=-278;SidResid6581CurveK4=-403;"
+      "SidResid6581CurveK5=221;SidResid6581CurveK6=145;SidResid6581CurveK7=1000;"
+      "SidResid6581CurveK8=1000;SidResid6581DacSlope=1839;SidResid6581VthOffset=-95;"
+      "SidResid6581DacSaturation=0" },
+    /* A real MOS 6581 23/83; KOREA AH215709 (chip 4 of the fork's test
+     * recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: fitted
+     * to the frame-exact filter test. Filter test 5.30 -> 1.90 dB; six tunes
+     * recorded on the chip, not used in the fit, 4.85 -> 3.17 dB (reSIDfp
+     * default -> this). */
+    { "6581 2383 grue",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2263;"
+      "SidResid6581Snake=930;SidResid6581OpampGain=909;SidResid6581ResonanceQ=988;"
+      "SidResid6581WaveOffset=1752;SidResid6581VoiceRange=1750;"
+      "SidResid6581SummerSpread=1181;SidResid6581CurveK0=200;SidResid6581CurveK1=-26;"
+      "SidResid6581CurveK2=-102;SidResid6581CurveK3=-328;SidResid6581CurveK4=-403;"
+      "SidResid6581CurveK5=-603;SidResid6581CurveK6=-503;SidResid6581CurveK7=-653;"
+      "SidResid6581CurveK8=-803;SidResid6581DacSlope=1839;SidResid6581VthOffset=50;"
+      "SidResid6581DacSaturation=0" },
+    /* A real MOS 6581 3284; THAILAND TH285562 (chip 5 of the fork's test
+     * recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: fitted
+     * to the frame-exact filter test. Filter test 4.87 -> 1.75 dB; six tunes
+     * recorded on the chip, not used in the fit, 4.01 -> 2.62 dB (reSIDfp
+     * default -> this). */
+    { "6581 3284 grue",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581Snake=981;"
+      "SidResid6581OpampGain=909;SidResid6581ResonanceQ=1141;SidResid6581WaveOffset=1552;"
+      "SidResid6581VoiceRange=1688;SidResid6581SummerSpread=975;SidResid6581CurveK0=350;"
+      "SidResid6581CurveK1=124;SidResid6581CurveK2=-127;SidResid6581CurveK3=-378;"
+      "SidResid6581CurveK4=-653;SidResid6581CurveK5=121;SidResid6581CurveK6=145;"
+      "SidResid6581CurveK7=1000;SidResid6581CurveK8=1000;SidResid6581DacSlope=1839;"
+      "SidResid6581VthOffset=-200;SidResid6581DacSaturation=0" },
+    /* A real MOS 6581 3384; TAIWAN GH315165 (chip 9 of the fork's test
+     * recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: fitted
+     * to the frame-exact filter test. Filter test 4.15 -> 1.83 dB; six tunes
+     * recorded on the chip, not used in the fit, 4.39 -> 2.90 dB (reSIDfp
+     * default -> this). */
+    { "6581 3384 grue",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2188;"
+      "SidResid6581Snake=927;SidResid6581OpampGain=920;SidResid6581ResonanceQ=1087;"
+      "SidResid6581WaveOffset=1696;SidResid6581VoiceRange=1572;"
+      "SidResid6581SummerSpread=1050;SidResid6581CurveK0=200;SidResid6581CurveK1=124;"
+      "SidResid6581CurveK2=-2;SidResid6581CurveK3=-240;SidResid6581CurveK4=-403;"
+      "SidResid6581CurveK5=-403;SidResid6581CurveK6=-553;SidResid6581CurveK7=-703;"
+      "SidResid6581CurveK8=-853;SidResid6581DacSlope=1839;SidResid6581VthOffset=15;"
+      "SidResid6581DacSaturation=0" },
+    /* A real MOS 6581 3484; TAIWAN GH331166 2 (chip 10 of the fork's test
+     * recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: fitted
+     * to the frame-exact filter test. Filter test 10.31 -> 2.12 dB; six tunes
+     * recorded on the chip, not used in the fit, 7.03 -> 3.11 dB (reSIDfp
+     * default -> this). */
+    { "6581 3484 grue",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2038;"
+      "SidResid6581Snake=737;SidResid6581OpampGain=909;SidResid6581ResonanceQ=1141;"
+      "SidResid6581WaveOffset=1632;SidResid6581VoiceRange=1772;"
+      "SidResid6581SummerSpread=1350;SidResid6581CurveK0=200;SidResid6581CurveK1=-76;"
+      "SidResid6581CurveK2=-127;SidResid6581CurveK3=-278;SidResid6581CurveK4=-303;"
+      "SidResid6581CurveK5=-379;SidResid6581CurveK6=-455;SidResid6581CurveK7=1000;"
+      "SidResid6581CurveK8=1000;SidResid6581DacSlope=1751;SidResid6581VthOffset=260;"
       "SidResid6581DacSaturation=0" },
     /* A real MOS 6581 0784 (Korea; chip 18 of the fork's test recordings,
      * recorded by Trurl on his C64, board 250407 rev C), 2026-12-03:
@@ -560,7 +627,7 @@ static const chip_profile_t chip_profiles[] = {
      * compensating, no waveform DAC saturation. Filter test 8.96 -> 1.91 dB;
      * the chip's real Alien (Paul Clansey), not used in the fit,
      * 9.68 -> 5.52 dB (reSIDfp default -> this) */
-    { "6581 0784 chip 18",
+    { "6581 0784 Trurl",
       "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2288;"
       "SidResid6581DacSlope=1839;SidResid6581VthOffset=200;SidResid6581Snake=660;"
       "SidResid6581OpampGain=909;SidResid6581ResonanceQ=1252;SidResid6581WaveOffset=1568;"
@@ -568,6 +635,91 @@ static const chip_profile_t chip_profiles[] = {
       "SidResid6581CurveK0=200;SidResid6581CurveK1=-76;SidResid6581CurveK2=-327;"
       "SidResid6581CurveK3=-378;SidResid6581CurveK4=-303;SidResid6581CurveK5=-479;"
       "SidResid6581CurveK6=-555;SidResid6581CurveK7=1000;SidResid6581CurveK8=1000;"
+      "SidResid6581DacSaturation=0" },
+    /* A real MOS 6581 CBM 1185; KOREA AH425575 3 (chip 6 of the fork's test
+     * recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: fitted
+     * to the frame-exact filter test. Filter test 5.33 -> 1.93 dB; six tunes
+     * recorded on the chip, not used in the fit, 4.43 -> 2.33 dB (reSIDfp
+     * default -> this). */
+    { "6581 1185 grue",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2238;"
+      "SidResid6581Snake=1039;SidResid6581OpampGain=909;SidResid6581ResonanceQ=1195;"
+      "SidResid6581WaveOffset=1600;SidResid6581VoiceRange=1772;"
+      "SidResid6581SummerSpread=1350;SidResid6581CurveK0=400;SidResid6581CurveK1=124;"
+      "SidResid6581CurveK2=-177;SidResid6581CurveK3=-390;SidResid6581CurveK4=-728;"
+      "SidResid6581CurveK5=-79;SidResid6581CurveK6=145;SidResid6581CurveK7=1000;"
+      "SidResid6581CurveK8=1000;SidResid6581DacSlope=1839;SidResid6581VthOffset=-220;"
+      "SidResid6581DacSaturation=0" },
+    /* A real MOS 6581 CBM 2185; KOREA AH195852 3 (chip 11 of the fork's test
+     * recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: the
+     * 1983-85 chips' shared circuit fit with this chip's own values. Filter test
+     * 4.86 -> 2.30 dB; six tunes recorded on the chip, not used in the fit, 4.51
+     * -> 2.67 dB (reSIDfp default -> this). */
+    { "6581 2185 grue",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=300;SidResid6581DacRatio=2238;"
+      "SidResid6581Snake=2122;SidResid6581OpampGain=909;SidResid6581ResonanceQ=988;"
+      "SidResid6581WaveOffset=1568;SidResid6581VoiceRange=1772;"
+      "SidResid6581SummerSpread=1200;SidResid6581CurveK0=200;SidResid6581CurveK1=-76;"
+      "SidResid6581CurveK2=-227;SidResid6581CurveK3=-278;SidResid6581CurveK4=-303;"
+      "SidResid6581CurveK5=321;SidResid6581CurveK6=145;SidResid6581CurveK7=69;"
+      "SidResid6581CurveK8=-207;SidResid6581DacSlope=1839;SidResid6581VthOffset=-80;"
+      "SidResid6581DacSaturation=0" },
+    /* A real MOS 6581 0586 (chip 19 of the fork's test recordings, recorded by
+     * Rixa), 2026-12-03: fitted to the frame-exact filter test. Filter test 5.05
+     * -> 1.84 dB (reSIDfp default -> this). */
+    { "6581 0586 Rixa",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2213;"
+      "SidResid6581Snake=923;SidResid6581OpampGain=826;SidResid6581ResonanceQ=1141;"
+      "SidResid6581WaveOffset=1584;SidResid6581VoiceRange=1572;"
+      "SidResid6581SummerSpread=1275;SidResid6581CurveK0=200;SidResid6581CurveK1=74;"
+      "SidResid6581CurveK2=-2;SidResid6581CurveK3=-228;SidResid6581CurveK4=-403;"
+      "SidResid6581CurveK5=-603;SidResid6581CurveK6=-753;SidResid6581CurveK7=-903;"
+      "SidResid6581CurveK8=-703;SidResid6581DacSlope=1839;SidResid6581VthOffset=20;"
+      "SidResid6581DacSaturation=0" },
+    /* A real MOS 6581R3 4885; KOREA AH457861 HC-30 (chip 2 of the fork's test
+     * recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: fitted
+     * to the frame-exact filter test. Filter test 5.02 -> 1.77 dB; six tunes
+     * recorded on the chip, not used in the fit, 4.64 -> 2.86 dB (reSIDfp
+     * default -> this). */
+    { "6581R3 4885 grue",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2226;"
+      "SidResid6581Snake=952;SidResid6581OpampGain=909;SidResid6581ResonanceQ=1087;"
+      "SidResid6581WaveOffset=1632;SidResid6581VoiceRange=1501;"
+      "SidResid6581SummerSpread=1425;SidResid6581CurveK0=200;SidResid6581CurveK1=174;"
+      "SidResid6581CurveK2=23;SidResid6581CurveK3=-228;SidResid6581CurveK4=-403;"
+      "SidResid6581CurveK5=-603;SidResid6581CurveK6=-753;SidResid6581CurveK7=-903;"
+      "SidResid6581CurveK8=-303;SidResid6581DacSlope=1839;SidResid6581VthOffset=20;"
+      "SidResid6581DacSaturation=0" },
+    /* A real MOS 6581R3 0686; HONG KONG HH021863 HC-30 (chip 12 of the fork's
+     * test recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: the
+     * 1983-85 chips' shared circuit fit with this chip's own values. Filter test
+     * 6.75 -> 3.44 dB; six tunes recorded on the chip, not used in the fit, 4.71
+     * -> 2.87 dB (reSIDfp default -> this). */
+    { "6581R3 0686 grue",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=390;SidResid6581DacRatio=2238;"
+      "SidResid6581Snake=2122;SidResid6581OpampGain=909;SidResid6581ResonanceQ=988;"
+      "SidResid6581WaveOffset=1568;SidResid6581VoiceRange=1772;"
+      "SidResid6581SummerSpread=1200;SidResid6581CurveK0=200;SidResid6581CurveK1=-76;"
+      "SidResid6581CurveK2=-227;SidResid6581CurveK3=-278;SidResid6581CurveK4=-303;"
+      "SidResid6581CurveK5=321;SidResid6581CurveK6=145;SidResid6581CurveK7=69;"
+      "SidResid6581CurveK8=-207;SidResid6581DacSlope=1839;SidResid6581VthOffset=-390;"
+      "SidResid6581DacSaturation=0" },
+    /* A real MOS 6581R4AR 3488 (chip 13 of the fork's test recordings, grue's
+     * chip, on an Ultimate 64), 2026-12-03: fitted to the frame-exact filter test, the
+     * loud resonance test and Hard Track and Gloria recorded on that chip,
+     * all together. No waveform DAC saturation, the cutoff DAC span x1.75,
+     * a higher FilterRange with the snake compensating (the resonance grows
+     * with the level as on the chip). Filter test 5.50 -> 2.30 dB; whole
+     * songs on nine real 6581R4 recordings of other chips 5.77 -> 4.23 dB
+     * (reSIDfp default -> this) */
+    { "6581R4AR 3488 grue",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2120;"
+      "SidResid6581DacSlope=1750;SidResid6581VthOffset=1;SidResid6581Snake=1106;"
+      "SidResid6581OpampLoad=300;SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
+      "SidResid6581VoiceRange=1608;SidResid6581SummerSpread=1209;"
+      "SidResid6581CurveK0=300;SidResid6581CurveK1=-101;SidResid6581CurveK2=-277;"
+      "SidResid6581CurveK3=-472;SidResid6581CurveK4=-653;SidResid6581CurveK5=-879;"
+      "SidResid6581CurveK6=-405;SidResid6581CurveK7=69;SidResid6581CurveK8=-207;"
       "SidResid6581DacSaturation=0" },
     { NULL, NULL }
 };
@@ -602,27 +754,27 @@ static int chip_profile_value(const char *values, const char *resource, int *val
 }
 
 /** \brief  Set the resources of a chip profile */
-static void chip_profile_apply(const chip_profile_t *profile)
+static void chip_profile_apply(const char *values)
 {
     int i;
     int value;
 
     for (i = 0; profile_resources[i] != NULL; i++) {
-        if (chip_profile_value(profile->values, profile_resources[i], &value) == 0) {
+        if (chip_profile_value(values, profile_resources[i], &value) == 0) {
             resources_set_int(profile_resources[i], value);
         }
     }
 }
 
 /** \brief  Whether the resources are still those of a chip profile */
-static gboolean chip_profile_matches(const chip_profile_t *profile)
+static gboolean chip_profile_matches(const char *values)
 {
     int i;
     int value;
     int current;
 
     for (i = 0; profile_resources[i] != NULL; i++) {
-        if (chip_profile_value(profile->values, profile_resources[i], &value) == 0
+        if (chip_profile_value(values, profile_resources[i], &value) == 0
                 && resources_get_int(profile_resources[i], &current) == 0
                 && current != value) {
             return FALSE;
@@ -631,20 +783,282 @@ static gboolean chip_profile_matches(const chip_profile_t *profile)
     return TRUE;
 }
 
-/** \brief create "chip profile" values drop down list (create)
+/** \brief  Set a profile's resources, all or nothing (for imported profiles)
+ *
+ * Every resource the profile names must exist in this build, and each value
+ * must stick (a resource that refuses or clamps a value fails the profile).
+ * On failure the old values are restored.
+ *
+ * \param[in]   values  profile values ("Res=val;...")
+ * \param[out]  error   why it failed (g_free() it), or NULL
+ *
+ * \return  TRUE when set
  */
-static GtkListStore *chip_profile_combo_model_new(void)
+static gboolean chip_profile_apply_checked(const char *values, char **error)
 {
-    GtkListStore *model;
-    int           index;
+    int old[G_N_ELEMENTS(profile_resources)];
+    gboolean have[G_N_ELEMENTS(profile_resources)];
+    gchar **pairs = g_strsplit(values, ";", -1);
+    gboolean ok = TRUE;
+    int i;
 
-    model = gtk_list_store_new(2, G_TYPE_INT, G_TYPE_STRING);
-    for (index = 0; chip_profiles[index].name != NULL; index++) {
-        GtkTreeIter        iter;
-        gtk_list_store_append(model, &iter);
-        gtk_list_store_set(model, &iter, 0, index, 1, chip_profiles[index].name, -1);
+    *error = NULL;
+    /* named resources this build doesn't have: refuse before changing anything */
+    for (i = 0; pairs[i] != NULL && ok; i++) {
+        gchar *eq = strchr(pairs[i], '=');
+
+        if (eq != NULL) {
+            *eq = '\0';
+            if (resources_query_type(pairs[i]) != RES_INTEGER) {
+                *error = g_strdup_printf("this VICE has no setting %s", pairs[i]);
+                ok = FALSE;
+            }
+        }
     }
-    return model;
+    g_strfreev(pairs);
+    if (!ok) {
+        return FALSE;
+    }
+
+    for (i = 0; profile_resources[i] != NULL; i++) {
+        have[i] = (resources_get_int(profile_resources[i], &old[i]) == 0);
+    }
+    for (i = 0; profile_resources[i] != NULL && ok; i++) {
+        int value;
+        int now;
+
+        if (!have[i] || chip_profile_value(values, profile_resources[i], &value) != 0) {
+            continue;
+        }
+        if (resources_set_int(profile_resources[i], value) != 0
+                || resources_get_int(profile_resources[i], &now) != 0 || now != value) {
+            *error = g_strdup_printf("this VICE does not accept %s = %d", profile_resources[i], value);
+            ok = FALSE;
+        }
+    }
+    if (!ok) {
+        for (i = 0; profile_resources[i] != NULL; i++) {
+            if (have[i]) {
+                resources_set_int(profile_resources[i], old[i]);
+            }
+        }
+    }
+    return ok;
+}
+
+static void profile_entry_free(gpointer data)
+{
+    profile_entry_t *e = data;
+
+    g_free(e->name);
+    g_free(e->values);
+    g_free(e->path);
+    g_free(e->chip);
+    g_free(e->description);
+    g_free(e);
+}
+
+/** \brief  Folder of the imported profiles (g_free() it) */
+static char *profile_dir(void)
+{
+    return g_build_filename(archdep_user_config_path(), "sidprofiles", NULL);
+}
+
+/** \brief  Index of a profile by name, or -1 */
+static int profile_find(const char *name)
+{
+    guint i;
+
+    for (i = 0; name != NULL && i < profile_list->len; i++) {
+        if (strcmp(((profile_entry_t *)g_ptr_array_index(profile_list, i))->name, name) == 0) {
+            return (int)i;
+        }
+    }
+    return -1;
+}
+
+
+/** \brief  Check a parsed profile against this build
+ *
+ * \return  NULL when usable, else why not (g_free() it)
+ */
+static char *profile_check_build(const sid_profile_file_t *p)
+{
+    gchar **pairs;
+    char *error = NULL;
+    int i;
+
+    pairs = g_strsplit(p->values, ";", -1);
+    for (i = 0; pairs[i] != NULL && error == NULL; i++) {
+        gchar *eq = strchr(pairs[i], '=');
+
+        if (eq != NULL) {
+            *eq = '\0';
+            if (resources_query_type(pairs[i]) != RES_INTEGER) {
+                error = g_strdup_printf("this VICE has no setting %s", pairs[i]);
+            }
+        }
+    }
+    g_strfreev(pairs);
+    return error;
+}
+
+/** \brief  Add an imported profile to the list
+ *
+ * One of the same name (a built-in profile too) is replaced in its place: an
+ * imported file overrides the built-in profile until the file is deleted.
+ */
+static void profile_list_add_imported(const sid_profile_file_t *p, const char *path)
+{
+    profile_entry_t *e = g_new0(profile_entry_t, 1);
+    int old = profile_find(p->name);
+
+    e->name = g_strdup(p->name);
+    e->values = g_strdup(p->values);
+    e->path = g_strdup(path);
+    e->chip = g_strdup(p->chip);
+    e->description = g_strdup(p->description);
+    if (old >= 0) {
+        profile_entry_free(g_ptr_array_index(profile_list, old));
+        g_ptr_array_index(profile_list, old) = e;
+    } else {
+        g_ptr_array_add(profile_list, e);
+    }
+}
+
+/** \brief  Build the list: built-in profiles, then the valid imported files
+ *
+ * The folder is read again every time, so files copied there by hand, or
+ * left there by a newer VICE, are checked like an import: a file this build
+ * can't use is skipped (with a log line), never applied in part.
+ */
+static void profiles_rebuild(void)
+{
+    char *dir = profile_dir();
+    GDir *d;
+    const char *fname;
+    GPtrArray *files;
+    guint k;
+    int i;
+
+    if (profile_list != NULL) {
+        g_ptr_array_free(profile_list, TRUE);
+    }
+    profile_list = g_ptr_array_new_with_free_func(profile_entry_free);
+    for (i = 0; chip_profiles[i].name != NULL; i++) {
+        profile_entry_t *e = g_new0(profile_entry_t, 1);
+
+        e->name = g_strdup(chip_profiles[i].name);
+        e->values = g_strdup(chip_profiles[i].values);
+        g_ptr_array_add(profile_list, e);
+    }
+
+    d = g_dir_open(dir, 0, NULL);
+    if (d == NULL) {
+        g_free(dir);
+        return;
+    }
+    files = g_ptr_array_new_with_free_func(g_free);
+    while ((fname = g_dir_read_name(d)) != NULL) {
+        if (g_str_has_suffix(fname, ".xml")) {
+            g_ptr_array_add(files, g_strdup(fname));
+        }
+    }
+    g_dir_close(d);
+    g_ptr_array_sort(files, (GCompareFunc)g_ascii_strcasecmp);   /* stable order */
+    for (k = 0; k < files->len; k++) {
+        char *path = g_build_filename(dir, (char *)g_ptr_array_index(files, k), NULL);
+        char *error = NULL;
+        sid_profile_file_t *p = sid_profile_file_load(path, profile_resources,
+                                                      SID_PROFILE_LEVEL, &error);
+
+        if (p != NULL) {
+            error = profile_check_build(p);
+        }
+        if (error != NULL) {
+            log_warning(LOG_DEFAULT, "SID profile %s skipped: %s", path, error);
+        } else {
+            profile_list_add_imported(p, path);
+        }
+        g_free(error);
+        sid_profile_file_free(p);
+        g_free(path);
+    }
+    g_ptr_array_free(files, TRUE);
+    g_free(dir);
+}
+
+/** \brief  File name for an imported profile: its name, made safe */
+static char *profile_file_name(const char *name)
+{
+    GString *s = g_string_new(NULL);
+    const char *c;
+
+    for (c = name; *c != '\0'; c++) {
+        g_string_append_c(s, (g_ascii_isalnum(*c) || *c == '-' || *c == '.') ? *c : '_');
+    }
+    g_string_append(s, ".xml");
+    return g_string_free(s, FALSE);
+}
+
+/** \brief  Fill a combo's model from the list, selecting \a select (or none) */
+static void chip_profile_combo_fill(GtkWidget *combo, const char *select)
+{
+    /* column 0: the profile's name (looked up on change), 1: shown text */
+    GtkListStore *model = gtk_list_store_new(2, G_TYPE_STRING, G_TYPE_STRING);
+    gulong handler = GPOINTER_TO_SIZE(g_object_get_data(G_OBJECT(combo), "handler"));
+    int active = -1;
+    guint i;
+
+    for (i = 0; i < profile_list->len; i++) {
+        profile_entry_t *e = g_ptr_array_index(profile_list, i);
+        GtkTreeIter iter;
+        char *shown = (e->path != NULL) ? g_strdup_printf("%s (imported)", e->name)
+                                        : g_strdup(e->name);
+
+        gtk_list_store_append(model, &iter);
+        gtk_list_store_set(model, &iter, 0, e->name, 1, shown, -1);
+        g_free(shown);
+        if (select != NULL && strcmp(e->name, select) == 0) {
+            active = (int)i;
+        }
+    }
+    if (handler != 0) {
+        g_signal_handler_block(combo, handler);
+    }
+    gtk_combo_box_set_model(GTK_COMBO_BOX(combo), GTK_TREE_MODEL(model));
+    g_object_unref(model);
+    gtk_combo_box_set_active(GTK_COMBO_BOX(combo), active);
+    if (handler != 0) {
+        g_signal_handler_unblock(combo, handler);
+    }
+}
+
+/** \brief  Tooltip of the profile list (the chosen imported profile's info) */
+static void chip_profile_set_tooltip(GtkWidget *combo, const profile_entry_t *e)
+{
+    char *dir = profile_dir();
+    GString *info = g_string_new(NULL);
+    char *text;
+
+    if (e != NULL && e->chip != NULL) {
+        g_string_append_printf(info, "\n\n%s", e->chip);
+    }
+    if (e != NULL && e->description != NULL) {
+        g_string_append_printf(info, "%s%s", info->len ? "\n" : "\n\n", e->description);
+    }
+    text = g_strdup_printf(
+            "Filter settings fitted to recordings of real 6581 chips. Sets every "
+            "reSIDfp 6581 filter value (not the 8580 or reSID ones); change any of "
+            "them afterwards, or save your own as a filter setting.%s\n\n"
+            "Import... adds a profile file (.xml); Export... saves the current "
+            "settings as one, to share. Imported profiles are kept in\n%s\n"
+            "(delete a file there to remove it; an imported profile with the name "
+            "of a built-in one replaces it until then).", info->str, dir);
+    gtk_widget_set_tooltip_text(combo, text);
+    g_free(text);
+    g_string_free(info, TRUE);
+    g_free(dir);
 }
 
 /** \brief chip profile drop down list (changed)
@@ -657,14 +1071,34 @@ static void on_chip_profile_changed(GtkComboBox *self, gpointer data)
 
     if (gtk_combo_box_get_active_iter(self, &iter)) {
         GtkTreeModel *model = gtk_combo_box_get_model(self);
-        int           index = -1;
+        gchar        *name = NULL;
+        int           index;
 
-        gtk_tree_model_get(model, &iter, 0, &index, -1);
+        /* by name: another open list may have rebuilt the profile list since */
+        gtk_tree_model_get(model, &iter, 0, &name, -1);
+        index = profile_find(name);
+        g_free(name);
         if (index >= 0) {
+            profile_entry_t *e = g_ptr_array_index(profile_list, index);
             void (*on_applied)(void) = g_object_get_data(G_OBJECT(self), "on-applied");
+            char *error = NULL;
 
-            chip_profile_apply(&chip_profiles[index]);
-            chip_profile_selected = index; /* remember selected profile */
+            if (e->path != NULL) {
+                if (!chip_profile_apply_checked(e->values, &error)) {
+                    GtkWidget *top = gtk_widget_get_toplevel(GTK_WIDGET(self));
+
+                    vice_gtk3_message_error(GTK_IS_WINDOW(top) ? GTK_WINDOW(top) : NULL,
+                                            "SID profile", "Cannot use \"%s\": %s.",
+                                            e->name, error);
+                    g_free(error);
+                    return;
+                }
+            } else {
+                chip_profile_apply(e->values);
+            }
+            g_free(chip_profile_selected);
+            chip_profile_selected = g_strdup(e->name);  /* remember selected profile */
+            chip_profile_set_tooltip(GTK_WIDGET(self), e);
             if (on_applied != NULL) {
                 on_applied();
             }
@@ -672,40 +1106,425 @@ static void on_chip_profile_changed(GtkComboBox *self, gpointer data)
     }
 }
 
-/** \brief  Create the 6581 chip profile drop down list
+/** \brief  Parent window for dialogs of a widget (or NULL) */
+static GtkWindow *parent_of(GtkWidget *widget)
+{
+    GtkWidget *top = gtk_widget_get_toplevel(widget);
+
+    return GTK_IS_WINDOW(top) ? GTK_WINDOW(top) : NULL;
+}
+
+/** \brief  A name not in the list yet: "name (2)", "name (3)", ... */
+static char *profile_free_name(const char *name)
+{
+    int n;
+
+    for (n = 2; n < 1000; n++) {
+        char *alt = g_strdup_printf("%s (%d)", name, n);
+
+        if (profile_find(alt) < 0) {
+            return alt;
+        }
+        g_free(alt);
+    }
+    return g_strdup(name);
+}
+
+/** \brief  Responses of the name dialog */
+enum {
+    NAME_REPLACE = 1,   /**< replace the profile of the same name */
+    NAME_NEW            /**< use the name typed in the entry */
+};
+
+/** \brief  Ask what to do when an imported profile's name is taken
+ *
+ * \param[in]       parent  parent window
+ * \param[in,out]   name    the name (g_free()d and replaced on NAME_NEW)
+ *
+ * \return  NAME_REPLACE, NAME_NEW or 0 (cancelled)
+ */
+static int ask_name_taken(GtkWindow *parent, char **name)
+{
+    for (;;) {
+        int idx = profile_find(*name);
+        gboolean builtin = idx >= 0
+            && ((profile_entry_t *)g_ptr_array_index(profile_list, idx))->path == NULL;
+        GtkWidget *dialog;
+        GtkWidget *content;
+        GtkWidget *label;
+        GtkWidget *entry;
+        char *text;
+        char *proposed;
+        int response;
+
+        if (idx < 0) {
+            return NAME_NEW;
+        }
+        dialog = gtk_dialog_new_with_buttons("Import SID profile", parent,
+                                             GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+                                             "Cancel", GTK_RESPONSE_CANCEL,
+                                             "Replace", NAME_REPLACE,
+                                             "Import with the new name", NAME_NEW,
+                                             NULL);
+        content = gtk_dialog_get_content_area(GTK_DIALOG(dialog));
+        gtk_container_set_border_width(GTK_CONTAINER(content), 12);
+        gtk_box_set_spacing(GTK_BOX(content), 8);
+        text = g_strdup_printf(builtin
+                ? "There is already a built-in profile called \"%s\".\n\n"
+                  "Replace: the imported one takes its place (delete its file in the\n"
+                  "profile folder to get the built-in one back).\n"
+                  "Or import it under another name:"
+                : "A profile called \"%s\" was imported before.\n\n"
+                  "Replace: the new file takes its place.\n"
+                  "Or import it under another name:", *name);
+        label = gtk_label_new(text);
+        g_free(text);
+        gtk_label_set_xalign(GTK_LABEL(label), 0.0f);
+        entry = gtk_entry_new();
+        gtk_entry_set_max_length(GTK_ENTRY(entry), SID_PROFILE_MAX_NAME);
+        proposed = profile_free_name(*name);
+        gtk_entry_set_text(GTK_ENTRY(entry), proposed);
+        g_free(proposed);
+        gtk_entry_set_activates_default(GTK_ENTRY(entry), TRUE);
+        gtk_dialog_set_default_response(GTK_DIALOG(dialog), NAME_NEW);
+        gtk_box_pack_start(GTK_BOX(content), label, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(content), entry, FALSE, FALSE, 0);
+        gtk_widget_show_all(dialog);
+        response = gtk_dialog_run(GTK_DIALOG(dialog));
+        if (response == NAME_NEW) {
+            char *typed = g_strstrip(g_strdup(gtk_entry_get_text(GTK_ENTRY(entry))));
+
+            gtk_widget_destroy(dialog);
+            if (*typed == '\0') {
+                g_free(typed);
+                continue;
+            }
+            g_free(*name);
+            *name = typed;
+            continue;       /* taken as well? ask again */
+        }
+        gtk_widget_destroy(dialog);
+        return response == NAME_REPLACE ? NAME_REPLACE : 0;
+    }
+}
+
+/** \brief  Import dialog closed: check, apply and keep the profile */
+static void on_import_file(GtkDialog *dialog, gchar *filename, gpointer combo)
+{
+    GtkWindow *parent = parent_of(GTK_WIDGET(combo));
+    sid_profile_file_t *p = NULL;
+    char *error = NULL;
+    char *base = NULL;
+    char *dir = NULL;
+    char *dest = NULL;
+    char *xml = NULL;
+    int idx;
+
+    gtk_widget_destroy(GTK_WIDGET(dialog));
+    if (filename == NULL) {
+        g_object_unref(combo);
+        return;
+    }
+    base = g_path_get_basename(filename);
+    p = sid_profile_file_load(filename, profile_resources, SID_PROFILE_LEVEL, &error);
+    if (p != NULL) {
+        error = profile_check_build(p);
+    }
+    if (error != NULL) {
+        vice_gtk3_message_error(parent, "Import SID profile",
+                                "Cannot import %s: %s.\n\nNothing was changed.", base, error);
+        goto done;
+    }
+
+    /* the name is taken: replace that profile, or use another name */
+    profiles_rebuild();
+    if (profile_find(p->name) >= 0 && ask_name_taken(parent, &p->name) == 0) {
+        goto done;
+    }
+    if (!chip_profile_apply_checked(p->values, &error)) {
+        vice_gtk3_message_error(parent, "Import SID profile",
+                                "Cannot import %s: %s.\n\nNothing was changed.", base, error);
+        goto done;
+    }
+
+    /* keep it, as written by us (the chosen name, no stray content) */
+    dir = profile_dir();
+    g_mkdir_with_parents(dir, 0755);
+    idx = profile_find(p->name);
+    if (idx >= 0 && ((profile_entry_t *)g_ptr_array_index(profile_list, idx))->path != NULL) {
+        dest = g_strdup(((profile_entry_t *)g_ptr_array_index(profile_list, idx))->path);
+    } else {
+        char *fname = profile_file_name(p->name);
+        int n;
+
+        dest = g_build_filename(dir, fname, NULL);
+        for (n = 2; g_file_test(dest, G_FILE_TEST_EXISTS) && n < 1000; n++) {
+            char *alt = g_strdup_printf("%.*s-%d.xml", (int)strlen(fname) - 4, fname, n);
+
+            g_free(dest);
+            dest = g_build_filename(dir, alt, NULL);
+            g_free(alt);
+        }
+        g_free(fname);
+    }
+    xml = sid_profile_file_to_xml(p);
+    {
+        GError *err = NULL;
+
+        if (!g_file_set_contents(dest, xml, -1, &err)) {
+            vice_gtk3_message_error(parent, "Import SID profile",
+                                    "The profile \"%s\" is set, but it could not be kept "
+                                    "for later: %s", p->name, err->message);
+            g_error_free(err);
+        } else {
+            log_message(LOG_DEFAULT, "SID profile \"%s\" imported to %s", p->name, dest);
+        }
+    }
+    profiles_rebuild();
+    g_free(chip_profile_selected);
+    chip_profile_selected = g_strdup(p->name);
+    chip_profile_combo_fill(GTK_WIDGET(combo), chip_profile_selected);
+    idx = profile_find(p->name);
+    chip_profile_set_tooltip(GTK_WIDGET(combo),
+                             idx >= 0 ? g_ptr_array_index(profile_list, idx) : NULL);
+    {
+        void (*on_applied)(void) = g_object_get_data(G_OBJECT(combo), "on-applied");
+
+        if (on_applied != NULL) {
+            on_applied();
+        }
+    }
+done:
+    g_free(xml);
+    g_free(dest);
+    g_free(dir);
+    g_free(base);
+    g_free(error);
+    g_free(filename);
+    sid_profile_file_free(p);
+    g_object_unref(combo);      /* taken when the dialog opened */
+}
+
+/** \brief  "Import..." button: choose a profile file */
+static void on_import_clicked(GtkWidget *button, gpointer combo)
+{
+    static const char *patterns[] = { "*.xml", NULL };
+    GtkWidget *dialog;
+
+    /* the VSID panel may be rebuilt while the dialog is open: keep the combo
+     * alive until on_import_file() (also called on cancel) drops it */
+    g_object_ref(combo);
+    dialog = vice_gtk3_open_file_dialog("Import a SID chip profile",
+                                        "SID profiles (*.xml)", patterns,
+                                        NULL, on_import_file, combo);
+    gtk_widget_show(dialog);
+}
+
+/** \brief  The current settings as a profile (name etc. not set) */
+static sid_profile_file_t *profile_from_current(void)
+{
+    sid_profile_file_t *p = g_new0(sid_profile_file_t, 1);
+    GString *v = g_string_new(NULL);
+    int i;
+
+    /* every setting, defaults included: the file doesn't depend on them */
+    for (i = 0; profile_resources[i] != NULL; i++) {
+        int value;
+
+        if (resources_query_type(profile_resources[i]) == RES_INTEGER
+                && resources_get_int(profile_resources[i], &value) == 0) {
+            g_string_append_printf(v, "%s%s=%d", v->len ? ";" : "", profile_resources[i], value);
+        }
+    }
+    p->values = g_string_free(v, FALSE);
+    p->level = SID_PROFILE_LEVEL;
+    p->release = g_strdup(SID_PROFILE_RELEASE);
+    return p;
+}
+
+/** \brief  Save dialog closed: write the profile */
+static void on_export_file(GtkDialog *dialog, gchar *filename, gpointer data)
+{
+    sid_profile_file_t *p = data;
+    GtkWindow *parent = gtk_window_get_transient_for(GTK_WINDOW(dialog));
+
+    /* close the chooser first: an error dialog over it can hang the UI on
+     * Windows (VICE bug #2205) */
+    gtk_widget_destroy(GTK_WIDGET(dialog));
+    if (filename != NULL) {
+        char *path = g_str_has_suffix(filename, ".xml") || g_str_has_suffix(filename, ".XML")
+                     ? g_strdup(filename) : g_strconcat(filename, ".xml", NULL);
+        char *xml = sid_profile_file_to_xml(p);
+        char *error = NULL;
+        sid_profile_file_t *back = sid_profile_file_parse(xml, strlen(xml), profile_resources,
+                                                          SID_PROFILE_LEVEL, &error);
+        GError *err = NULL;
+
+        /* what we write must read back as the same settings */
+        if (back == NULL || strcmp(back->values, p->values) != 0) {
+            vice_gtk3_message_error(parent, "Export SID profile",
+                                    "Cannot export: %s.", error != NULL ? error : "check failed");
+        } else if (!g_file_set_contents(path, xml, -1, &err)) {
+            vice_gtk3_message_error(parent, "Export SID profile",
+                                    "Cannot write %s: %s", path, err->message);
+            g_error_free(err);
+        } else {
+            log_message(LOG_DEFAULT, "SID profile \"%s\" exported to %s", p->name, path);
+        }
+        sid_profile_file_free(back);
+        g_free(error);
+        g_free(xml);
+        g_free(path);
+        g_free(filename);
+    }
+    sid_profile_file_free(p);
+}
+
+/** \brief  Labelled entry in a grid row */
+static GtkWidget *add_entry_row(GtkWidget *grid, int row, const char *label,
+                                const char *text, int max)
+{
+    GtkWidget *l = gtk_label_new(label);
+    GtkWidget *e = gtk_entry_new();
+
+    gtk_label_set_xalign(GTK_LABEL(l), 0.0f);
+    gtk_entry_set_max_length(GTK_ENTRY(e), max);
+    gtk_entry_set_text(GTK_ENTRY(e), text != NULL ? text : "");
+    gtk_entry_set_width_chars(GTK_ENTRY(e), 40);
+    gtk_widget_set_hexpand(e, TRUE);
+    gtk_entry_set_activates_default(GTK_ENTRY(e), TRUE);
+    gtk_grid_attach(GTK_GRID(grid), l, 0, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), e, 1, row, 1, 1);
+    return e;
+}
+
+/** \brief  "Export..." button: name the current settings, then save them */
+static void on_export_clicked(GtkWidget *button, gpointer combo)
+{
+    GtkWindow *parent = parent_of(GTK_WIDGET(combo));
+    sid_profile_file_t *p = profile_from_current();
+    const profile_entry_t *sel = NULL;
+    GtkWidget *dialog;
+    GtkWidget *grid;
+    GtkWidget *name_e;
+    GtkWidget *chip_e;
+    GtkWidget *desc_e;
+    GtkWidget *save;
+    char *fname;
+    int idx;
+
+    /* start from the chosen profile's texts if the settings are still its own */
+    idx = profile_find(chip_profile_selected);
+    if (idx >= 0 && chip_profile_matches(((profile_entry_t *)g_ptr_array_index(profile_list, idx))->values)) {
+        sel = g_ptr_array_index(profile_list, idx);
+    }
+    dialog = gtk_dialog_new_with_buttons("Export SID profile", parent,
+                                         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+                                         "Cancel", GTK_RESPONSE_CANCEL,
+                                         "Save...", GTK_RESPONSE_ACCEPT,
+                                         NULL);
+    grid = gtk_grid_new();
+    gtk_grid_set_row_spacing(GTK_GRID(grid), 6);
+    gtk_grid_set_column_spacing(GTK_GRID(grid), 8);
+    gtk_container_set_border_width(GTK_CONTAINER(grid), 12);
+    {
+        GtkWidget *note = gtk_label_new(
+                "Saves the current reSIDfp 6581 filter settings as a profile file that\n"
+                "others can import (vice-gsync " SID_PROFILE_RELEASE " or newer).");
+
+        gtk_label_set_xalign(GTK_LABEL(note), 0.0f);
+        gtk_grid_attach(GTK_GRID(grid), note, 0, 0, 2, 1);
+    }
+    name_e = add_entry_row(grid, 1, "Name", sel != NULL ? sel->name : "My 6581 profile",
+                           SID_PROFILE_MAX_NAME);
+    chip_e = add_entry_row(grid, 2, "Chip (markings)", sel != NULL ? sel->chip : NULL, 200);
+    desc_e = add_entry_row(grid, 3, "Description", sel != NULL ? sel->description : NULL, 2000);
+    gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), grid,
+                       TRUE, TRUE, 0);
+    gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
+    gtk_widget_show_all(dialog);
+
+    for (;;) {
+        if (gtk_dialog_run(GTK_DIALOG(dialog)) != GTK_RESPONSE_ACCEPT) {
+            gtk_widget_destroy(dialog);
+            sid_profile_file_free(p);
+            return;
+        }
+        g_free(p->name);
+        p->name = g_strstrip(g_strdup(gtk_entry_get_text(GTK_ENTRY(name_e))));
+        if (p->name[0] != '\0') {
+            break;
+        }
+        gtk_widget_grab_focus(name_e);      /* a profile needs a name */
+    }
+    p->chip = g_strstrip(g_strdup(gtk_entry_get_text(GTK_ENTRY(chip_e))));
+    p->description = g_strstrip(g_strdup(gtk_entry_get_text(GTK_ENTRY(desc_e))));
+    gtk_widget_destroy(dialog);
+
+    fname = profile_file_name(p->name);
+    save = vice_gtk3_save_file_dialog("Export SID profile", fname, TRUE, NULL,
+                                      on_export_file, p);
+    g_free(fname);
+    gtk_widget_show(save);
+}
+
+/** \brief  Create the 6581 chip profile list with its Import/Export buttons
  *
  * \param[in]   on_applied  called after a profile was set (may be NULL), so
  *                          the host can show the new values on its sliders
  */
 GtkWidget *sid_chip_profile_combo_create(void (*on_applied)(void))
 {
+    GtkWidget       *box;
     GtkWidget       *combo;
-    GtkListStore    *model;
+    GtkWidget       *button;
     GtkCellRenderer *renderer;
+    int              sel;
+    gulong           handler;
+
+    profiles_rebuild();
 
     combo    = gtk_combo_box_new();
-    model    = chip_profile_combo_model_new();
     renderer = gtk_cell_renderer_text_new();
-
-    gtk_combo_box_set_model(GTK_COMBO_BOX(combo), GTK_TREE_MODEL(model));
     gtk_cell_layout_pack_start(GTK_CELL_LAYOUT(combo), renderer, TRUE);
     gtk_cell_layout_set_attributes(GTK_CELL_LAYOUT(combo), renderer, "text", 1, NULL);
-    gtk_widget_set_tooltip_text(combo,
-            "Filter settings fitted to recordings of real 6581 chips. Sets every "
-            "reSIDfp 6581 filter value (not the 8580 or reSID ones); change any of "
-            "them afterwards, or save your own as a filter setting.");
+    gtk_widget_set_hexpand(combo, TRUE);
     g_object_set_data(G_OBJECT(combo), "on-applied", (gpointer)on_applied);
 
     /* show the last selected profile if the sliders were not changed since */
-    if (chip_profile_selected >= 0
-            && chip_profile_matches(&chip_profiles[chip_profile_selected])) {
-        gtk_combo_box_set_active(GTK_COMBO_BOX(combo), chip_profile_selected);
+    sel = profile_find(chip_profile_selected);
+    if (sel >= 0 && !chip_profile_matches(((profile_entry_t *)g_ptr_array_index(profile_list, sel))->values)) {
+        sel = -1;
     }
-    g_signal_connect(G_OBJECT(combo),
-                     "changed",
-                     G_CALLBACK(on_chip_profile_changed),
-                     NULL);
-    return combo;
+    chip_profile_combo_fill(combo, sel >= 0 ? chip_profile_selected : NULL);
+    chip_profile_set_tooltip(combo, sel >= 0 ? g_ptr_array_index(profile_list, sel) : NULL);
+    handler = g_signal_connect(G_OBJECT(combo),
+                               "changed",
+                               G_CALLBACK(on_chip_profile_changed),
+                               NULL);
+    g_object_set_data(G_OBJECT(combo), "handler", GSIZE_TO_POINTER(handler));
+
+    button = gtk_button_new_with_label("Import...");
+    gtk_widget_set_tooltip_text(button,
+            "Add a SID chip profile file (.xml), e.g. a newly published one. It is "
+            "checked against this VICE first: a profile made for a newer VICE is "
+            "refused, and nothing changes. If the name is taken, you can replace "
+            "that profile or give the new one another name.");
+    g_signal_connect(button, "clicked", G_CALLBACK(on_import_clicked), combo);
+
+    box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+    gtk_widget_set_hexpand(box, TRUE);
+    gtk_box_pack_start(GTK_BOX(box), combo, TRUE, TRUE, 0);
+    gtk_box_pack_start(GTK_BOX(box), button, FALSE, FALSE, 0);
+
+    button = gtk_button_new_with_label("Export...");
+    gtk_widget_set_tooltip_text(button,
+            "Save the current 6581 filter settings as a profile file (.xml) to "
+            "share; others import it with Import...");
+    g_signal_connect(button, "clicked", G_CALLBACK(on_export_clicked), combo);
+    gtk_box_pack_start(GTK_BOX(box), button, FALSE, FALSE, 0);
+    gtk_widget_show_all(box);
+    return box;
 }
 
 #endif
