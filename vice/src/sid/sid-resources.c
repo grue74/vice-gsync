@@ -99,6 +99,7 @@ static int sid_residfp_6581_opamp_load;
 static int sid_residfp_6581_snake;
 static int sid_residfp_6581_voice_range;
 static int sid_residfp_6581_voice_dc;
+static int sid_residfp_6581_dac_saturation;
 static int sid_residfp_6581_summer_shift;
 static int sid_residfp_6581_summer_spread;
 static int sid_residfp_6581_resonance_q;
@@ -607,6 +608,14 @@ static int set_sid_residfp_6581_summer_shift(int val, void *param)
     return 0;
 }
 
+/* 6581 waveform DAC saturation (0/1): live */
+static int set_sid_residfp_6581_dac_saturation(int val, void *param)
+{
+    sid_residfp_6581_dac_saturation = val ? 1 : 0;
+    residfp_set_dac_saturation(sid_residfp_6581_dac_saturation);
+    return 0;
+}
+
 /* 6581 filter summer spread: live */
 static int set_sid_residfp_6581_summer_spread(int val, void *param)
 {
@@ -868,6 +877,8 @@ static const resource_int_t residfp_resources_int[] = {
       &sid_residfp_6581_voice_range, set_sid_residfp_6581_voice_range, NULL },
     { "SidResid6581VoiceDC", RESIDFP_6581_VOICE_DC_DEFAULT, RES_EVENT_NO, NULL,
       &sid_residfp_6581_voice_dc, set_sid_residfp_6581_voice_dc, NULL },
+    { "SidResid6581DacSaturation", RESIDFP_6581_DAC_SATURATION_DEFAULT, RES_EVENT_NO, NULL,
+      &sid_residfp_6581_dac_saturation, set_sid_residfp_6581_dac_saturation, NULL },
     { "SidResid6581SummerShift", RESIDFP_6581_SUMMER_SHIFT_DEFAULT, RES_EVENT_NO, NULL,
       &sid_residfp_6581_summer_shift, set_sid_residfp_6581_summer_shift, NULL },
     { "SidResid6581SummerSpread", RESIDFP_6581_SUMMER_SPREAD_DEFAULT, RES_EVENT_NO, NULL,

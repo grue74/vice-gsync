@@ -114,6 +114,9 @@ private:
     // Dac leakage
     double dacLeakage;
 
+    /// 6581 waveform DAC saturation cubic on (reSIDfp default)
+    bool dacSaturation;
+
     /// Last written value
     uint8_t busValue;
 
@@ -445,6 +448,16 @@ public:
      * waveform DAC table; does nothing when the value is unchanged.
      */
     void setOffset6581Value(unsigned int value);
+
+    /**
+     * 6581 waveform DAC saturation (the MDAC's cubic, on by default). It
+     * adds a second harmonic of about -28 dB on a triangle at every level;
+     * a real 6581R4AR (chip 13 of the fork's test recordings) doesn't have
+     * it, and the chip 13 model turns it off. Rebuilds the waveform DAC
+     * table; does nothing when unchanged. The environment variable
+     * RESIDFP_EXP_NOSAT=1 (the fit tools') still forces it off.
+     */
+    void setWaveDacSaturation(bool enable);
 
     /**
      * User shape of the 6581 cutoff curve: DAC offsets in millivolts at

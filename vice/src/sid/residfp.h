@@ -47,6 +47,9 @@ void residfp_set_voice_range(int range);
 /* Set the 6581 voice DC offset (mV) of all reSIDfp chips, live. */
 void residfp_set_voice_dc(int mv);
 
+/* Turn the 6581 waveform DAC saturation of all reSIDfp chips on/off, live. */
+void residfp_set_dac_saturation(int on);
+
 /* Set the 6581 filter summer op-amp shift (mV) of all reSIDfp chips, live. */
 void residfp_set_summer_shift(int mv);
 

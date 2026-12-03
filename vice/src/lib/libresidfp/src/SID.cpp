@@ -157,6 +157,7 @@ SID::SID() :
     offset_6581(OFFSET_6581),
     cws(AVERAGE),
     dacLeakage(1.0),
+    dacSaturation(true),
     p(new Params())
 {
     // defaults for the stored filter parameters (read by setFilter6581DacRatio)
@@ -277,11 +278,12 @@ void SID::setChipModel(ChipModel new_model)
 
     // calculate oscillator DAC table
     const bool is6581 = model == MOS6581;
-    // EXPERIMENT (2026-12-02): RESIDFP_EXP_NOSAT=1 turns off the MDAC
-    // saturation cubic of the 6581 waveform DAC (a level-independent H2 of
-    // about -28 dB on a triangle, before the envelope)
+    // the MDAC saturation cubic of the 6581 waveform DAC (a level-
+    // independent H2 of about -28 dB on a triangle, before the envelope):
+    // setWaveDacSaturation(), or forced off with RESIDFP_EXP_NOSAT=1 (the
+    // fit tools' switch, 2026-12-02)
     const char* eNoSat = std::getenv("RESIDFP_EXP_NOSAT");
-    const bool saturate = is6581 && !(eNoSat && eNoSat[0] == '1');
+    const bool saturate = is6581 && dacSaturation && !(eNoSat && eNoSat[0] == '1');
 
     {
         Dac dacBuilder(OSC_DAC_BITS);
@@ -652,6 +654,14 @@ void SID::setOffset6581Value(unsigned int value)
     if (value == offset_6581)
         return;
     offset_6581 = value;
+    setChipModel(model);
+}
+
+void SID::setWaveDacSaturation(bool enable)
+{
+    if (enable == dacSaturation)
+        return;
+    dacSaturation = enable;
     setChipModel(model);
 }
 

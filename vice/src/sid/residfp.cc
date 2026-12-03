@@ -105,6 +105,7 @@ static volatile int residfp_opamp_load = 0;
 static volatile int residfp_snake_scale = 1000;
 static volatile int residfp_resonance_q = 1000;
 static volatile int residfp_wave_offset = 896;
+static volatile int residfp_dac_saturation = 1;
 static volatile int residfp_voice_range = 1000;
 static volatile int residfp_voice_dc = 0;
 static volatile int residfp_summer_shift = 0;
@@ -268,6 +269,12 @@ void residfp_set_summer_shift(int mv)
     residfp_caps_gen = residfp_caps_gen + 1;
 }
 
+void residfp_set_dac_saturation(int on)
+{
+    residfp_dac_saturation = on;
+    residfp_caps_gen = residfp_caps_gen + 1;
+}
+
 void residfp_set_wave_offset(int offset)
 {
     residfp_wave_offset = offset;
@@ -412,6 +419,7 @@ static void residfp_apply_filter_caps(sound_t *psid)
         psid->sid->setFilter6581OpampLoad(residfp_opamp_load / 1000.0);
         psid->sid->setFilter6581ResonanceQ(residfp_resonance_q / 1000.0);
         psid->sid->setOffset6581Value((unsigned int)residfp_wave_offset);
+        psid->sid->setWaveDacSaturation(residfp_dac_saturation != 0);
         psid->sid->setFilter6581VoiceRange(residfp_voice_range / 1000.0);
         psid->sid->setFilter6581VoiceDC(residfp_voice_dc / 1000.0);
         psid->sid->setFilter6581SummerShift(residfp_summer_shift / 1000.0);

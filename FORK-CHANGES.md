@@ -607,6 +607,24 @@ reSIDfp used one value for both capacitors.
   doesn't name go to their defaults. Not the 8580 or reSID values. The
   sliders on the page follow the chosen profile. Why: the old list was too
   long to be usable and ignored every newer tunable.
+- **6581R4AR chip 13** chip profile (2026-12-03, branch
+  `residfp-6581-model`): a real MOS 6581R4AR 3488 recorded on an Ultimate
+  64, fitted to the frame-exact filter test, a loud resonance test and Hard
+  Track and Gloria recorded on that chip, all together. It uses the new
+  process settings (cutoff DAC span x1.75, op-amp load, FilterRange 700 with
+  the snake compensating) and turns off the waveform DAC saturation. Filter
+  test 5.50 -> 2.30 dB; whole songs on nine real 6581R4 recordings of other
+  chips 5.77 -> 4.23 dB (defaults -> this profile). Write-up:
+  http://voidhole.com/~grue/sidtest/model.html. Profiles now also set the
+  newer 6581 values (DAC slope, Vth offset, op-amp load, volume divisor,
+  output stage, voice DC, summer shift, DAC saturation), and "My settings"
+  presets store them.
+- New resource **SidResid6581DacSaturation** (`-resid6581dacsaturation
+  0|1`, default 1 = reSIDfp): the 6581 waveform DAC's saturation cubic,
+  which adds a second harmonic of about -28 dB to every waveform at every
+  level. The real 6581R4AR has none; off sounds right by ear and scores the
+  same or better. Live. (The fit tools' `RESIDFP_EXP_NOSAT=1` still forces
+  it off.)
 - VSID: the SID panel scrolls, and the window is made lower and moved up when
   it opens taller than the screen's work area (it didn't fit on a laptop).
 - VSID: the player column (tune info, controls, SID panel) and the STIL /
