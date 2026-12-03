@@ -691,11 +691,20 @@ static void metal_initialise(video_canvas_t *canvas)
     metal_context *context = lib_calloc(1, sizeof(*context));
     char *path = NULL;
     FILE *shader = sysfile_open("vice.metallib", "Metal", &path, "rb");
+    if (!shader) shader = sysfile_open("nearest.metal", "Metal", &path, "rb");
     if (shader) fclose(shader);
     NSError *error = nil;
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    NSString *shaderPath = path ? @(path) : @"";
     context->renderer = [[ViceMetalRenderer alloc] initWithDevice:device
-        shaderPath:path ? @(path) : @"" error:&error];
+        shaderPath:shaderPath error:&error];
+    if (context->renderer && ![shaderPath.pathExtension isEqualToString:@"metallib"] &&
+        ![context->renderer loadCRTFromDirectory:shaderPath.stringByDeletingLastPathComponent error:&error]) {
+        [context->renderer release];
+        context->renderer = nil;
+        if (!error) error = [NSError errorWithDomain:@"VICE Metal" code:2
+            userInfo:@{NSLocalizedDescriptionKey: @"Metal CRT shader sources are unavailable"}];
+    }
     [device release];
     lib_free(path);
     if (!context->renderer) {

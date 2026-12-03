@@ -1,9 +1,9 @@
 import { test, expect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 
-const revisions = { renderer: '730c15bfd1f71727dd441626e8ccdfb8c89093c3', native: '190f09653b0726135a6d6de583fd981bfa23fff5' };
-const original = (revision, path) => execFileSync('git', ['show', `${revision}:${path}`], { encoding: 'utf8' });
-const native = original(revisions.native, 'vice/src/arch/gtk3/opengl_renderer.c');
+const revisions = { renderer: 'fixtures/crt-renderer-730c15bf.js', native: '10b1630ff727179939401dff85417f1eaccc982c' };
+const native = execFileSync('git', ['show', `${revisions.native}:vice/src/arch/gtk3/opengl_renderer.c`], { encoding: 'utf8' });
 const sources = {};
 for (const name of ['vertex', 'afterglow', 'glow', 'screen']) {
   const body = native.match(new RegExp(`static const char crt_${name}_source\\[\\] =([\\s\\S]*?);\n`))?.[1];
@@ -12,7 +12,7 @@ for (const name of ['vertex', 'afterglow', 'glow', 'screen']) {
     .map(match => JSON.parse(match[0])).join('')
     .replace('#version 150\n', '#version 300 es\nprecision highp float;\nprecision highp int;\n');
 }
-const renderer = original(revisions.renderer, 'wasm/renderer.js');
+const renderer = readFileSync(new URL(revisions.renderer, import.meta.url), 'utf8');
 
 test('generated CRT matches the pre-switch WASM fixed frames', async ({ page }, testInfo) => {
   if (process.env.VICE_WASM_MUTANT === 'reference') {

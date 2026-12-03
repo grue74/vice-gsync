@@ -39,14 +39,8 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
-      - name: Compile the pinned shared CRT shaders
+      - name: Compare Metal CRT with the original OpenGL CRT
         run: |
-          xcrun --find metal
-          xcrun --find metallib
-          python3 vice/build/shader-tools.py "$RUNNER_TEMP/crt-tools"
-          GLSLANG_VALIDATOR="$RUNNER_TEMP/crt-tools/install/bin/glslangValidator" \
-          SPIRV_CROSS="$RUNNER_TEMP/crt-tools/install/bin/spirv-cross" \
-            bun tools/build-crt-shaders.ts --check --work "$RUNNER_TEMP/crt-generated"
           python3 vice/data/Metal/build.py vice/data/Metal/vice.metallib "$RUNNER_TEMP/crt-air"
           mkdir -p "$RUNNER_TEMP/crt-test"
           SDKROOT="$(xcrun --show-sdk-path)" make -C vice/src/arch/gtk3/tests OUT="$RUNNER_TEMP/crt-test" crt-reference

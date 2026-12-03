@@ -83,8 +83,8 @@ The formula installs the release's application, ad-hoc signs the installed copy,
 `vice-gsync`, `x64sc-gsync` and `vsid-gsync`. macOS privacy consent still applies
 when accessing protected folders or optional devices.
 
-Install Xcode, its Metal Toolchain (`xcodebuild -downloadComponent MetalToolchain`)
-and [Homebrew](https://brew.sh/), then run from the clone's root:
+Install the Xcode Command Line Tools and [Homebrew](https://brew.sh/), then run
+from the clone's root:
 
 ```sh
 sh vice/build/macOS/install-deps.sh
@@ -160,7 +160,10 @@ Render filter **GPU CRT shader** draws a CRT look on the GPU at the screen's
 own resolution, over VICE's own PAL/NTSC colour: curvature, scanline beams,
 phosphor mask, glow and afterglow. Metal on macOS, DirectX on Windows,
 OpenGL 3.2+ on Linux. Metal keeps frame pacing and doubling active with the
-shader enabled. macOS packages include the precompiled `Metal/vice.metallib`.
+shader enabled. macOS packages include the precompiled `Metal/vice.metallib`;
+`make bindist` builds it and needs Xcode's Metal Toolchain
+(`xcodebuild -downloadComponent MetalToolchain`). Source builds without it
+compile the installed Metal shaders at startup.
 Turn it on and tune it on the **GPU CRT shader** settings page, or in
 **Settings → GPU CRT shader controls...**, a small window that stays open
 beside the emulator so every change shows while it runs. Each setting is also a
