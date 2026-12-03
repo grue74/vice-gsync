@@ -549,6 +549,26 @@ static const chip_profile_t chip_profiles[] = {
       "SidResid6581CurveK3=-472;SidResid6581CurveK4=-653;SidResid6581CurveK5=-879;"
       "SidResid6581CurveK6=-405;SidResid6581CurveK7=69;SidResid6581CurveK8=-207;"
       "SidResid6581DacSaturation=0" },
+    /* A real MOS 6581 0784 (Korea; chip 18 of the fork's test recordings,
+     * recorded by Trurl on his C64, board 250407 rev C), 2026-12-03:
+     * fitted to the frame-exact filter test. A very dark chip: the cutoff
+     * stays at ~260 Hz up to FC ~600 and reaches 2 kHz only at FC ~1150, yet
+     * rises to ~19 kHz at the top; the profile tops out near 16 kHz (the
+     * same chip as Antti Lankila's 2008 "6581 0784" cutoff curve, which it
+     * follows closely). Built on the 1983-85
+     * chips' shared circuit, Vth +200 mV, FilterRange 700 with the snake
+     * compensating, no waveform DAC saturation. Filter test 8.96 -> 1.91 dB;
+     * the chip's real Alien (Paul Clansey), not used in the fit,
+     * 9.68 -> 5.52 dB (reSIDfp default -> this) */
+    { "6581 0784 chip 18",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2288;"
+      "SidResid6581DacSlope=1839;SidResid6581VthOffset=200;SidResid6581Snake=660;"
+      "SidResid6581OpampGain=909;SidResid6581ResonanceQ=1252;SidResid6581WaveOffset=1568;"
+      "SidResid6581VoiceRange=1949;SidResid6581SummerSpread=1275;"
+      "SidResid6581CurveK0=200;SidResid6581CurveK1=-76;SidResid6581CurveK2=-327;"
+      "SidResid6581CurveK3=-378;SidResid6581CurveK4=-303;SidResid6581CurveK5=-479;"
+      "SidResid6581CurveK6=-555;SidResid6581CurveK7=1000;SidResid6581CurveK8=1000;"
+      "SidResid6581DacSaturation=0" },
     { NULL, NULL }
 };
 
