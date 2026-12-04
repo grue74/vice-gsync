@@ -173,7 +173,7 @@ instead of `VICII`). All settings: [FORK-CHANGES.md](FORK-CHANGES.md), section 1
 The shader source is [`crt.hlsl`](vice/data/Metal/crt.hlsl). glslang 16.7.0 and
 SPIRV-Cross 1.4.363.0 generate its Metal, desktop OpenGL and WebGL2 shaders;
 DirectX compiles the same HLSL. To regenerate from a clone, run
-`bun tools/build-crt-shaders.ts --work "$(tmx artifact path evidence crt-generation)"`.
+`bun tools/build-crt-shaders.ts --work "$(mktemp -d)"`.
 The build rejects missing or stale generated shaders. CI rebuilds the pinned
 compilers from checksum-verified sources and checks their output before packaging.
 
