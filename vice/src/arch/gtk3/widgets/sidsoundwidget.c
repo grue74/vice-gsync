@@ -655,7 +655,7 @@ static GtkWidget *create_residfp_sampling_widget(void)
     grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
 
-    label = label_helper("<b>ReSIDfp sampling method</b>");
+    label = label_helper("<b>reSIDfp-grue sampling method</b>");
     group = vice_gtk3_resource_radiogroup_new("SidResidSampling",
                                               residfp_sampling_modes,
                                               GTK_ORIENTATION_VERTICAL);
@@ -1067,7 +1067,7 @@ static GtkWidget *create_residfp_caps_widget(void)
     gtk_grid_set_row_spacing(GTK_GRID(grid), 4);
     gtk_widget_set_margin_top(grid, 8);
 
-    label = label_helper("<b>ReSIDfp filter capacitors C1/C2</b>");
+    label = label_helper("<b>reSIDfp-grue filter capacitors C1/C2</b>");
     gtk_grid_attach(GTK_GRID(grid), label, 0, row++, 4, 1);
 
     label = gtk_label_new(NULL);
@@ -1357,7 +1357,7 @@ GtkWidget *sid_sound_widget_create(void)
     gtk_grid_attach(GTK_GRID(grid), residfp_oldcaps, 1, row , 1, 1);
     gtk_widget_set_sensitive(residfp_oldcaps, current_engine == SID_ENGINE_RESIDFP);
 
-    chip_profile_label = label_helper("ReSIDfp 6581 profile");
+    chip_profile_label = label_helper("reSIDfp-grue 6581 profile");
     gtk_grid_attach(GTK_GRID(grid), chip_profile_label, 0, row + 1, 1, 1);
     chip_profile = sid_chip_profile_combo_create(on_preset_loaded);
     gtk_widget_set_margin_top(chip_profile, 16);
@@ -1365,15 +1365,15 @@ GtkWidget *sid_sound_widget_create(void)
     gtk_grid_attach(GTK_GRID(grid), chip_profile, 1, row + 1 , 1, 1);
     gtk_widget_set_sensitive(chip_profile, current_engine == SID_ENGINE_RESIDFP);
 
-    residfp_6581_grid = create_sliders(fp_sliders_6581, "ReSIDfp 6581 filter settings");
+    residfp_6581_grid = create_sliders(fp_sliders_6581, "reSIDfp-grue 6581 filter settings");
     {
         /* the cutoff curve graph goes with the 6581 sliders */
         GtkWidget *curve = sid_curve_widget_create();
         gtk_grid_attach(GTK_GRID(residfp_6581_grid), curve, 0, 100, 3, 1);
         gtk_widget_show_all(curve);
     }
-    residfp_8580_grid = create_sliders(fp_sliders_8580, "ReSIDfp 8580 filter settings");
-    residfp_common_grid = create_sliders(fp_sliders_common, "ReSIDfp settings for both models");
+    residfp_8580_grid = create_sliders(fp_sliders_8580, "reSIDfp-grue 8580 filter settings");
+    residfp_common_grid = create_sliders(fp_sliders_common, "reSIDfp-grue settings for both models");
     gtk_grid_attach(GTK_GRID(grid), residfp_6581_grid, 0, row + 2, 3 ,1);
     gtk_grid_attach(GTK_GRID(grid), residfp_8580_grid, 0, row + 3, 3, 1);
     gtk_grid_attach(GTK_GRID(grid), residfp_common_grid, 0, row + 4, 3, 1);

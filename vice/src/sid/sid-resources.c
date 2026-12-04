@@ -1126,16 +1126,16 @@ static sid_engine_model_t sid_engine_models_resid[] = {
 #ifdef HAVE_RESIDFP
 #if defined(HAVE_FASTSID) || defined(HAVE_RESID)
 static sid_engine_model_t sid_engine_models_residfp[] = {
-    { "6581 (ReSIDfp)", SID_RESIDFP_6581 },
-    { "8580 (ReSIDfp)", SID_RESIDFP_8580 },
-    { "8580 + digi boost (ReSIDfp)", SID_RESIDFP_8580D },
+    { "6581 (reSIDfp-grue)", SID_RESIDFP_6581 },
+    { "8580 (reSIDfp-grue)", SID_RESIDFP_8580 },
+    { "8580 + digi boost (reSIDfp-grue)", SID_RESIDFP_8580D },
     { NULL, -1 }
 };
 #else
 static sid_engine_model_t sid_engine_models_residfp[] = {
-    { "6581", SID_RESIDFP_6581 },
-    { "8580", SID_RESIDFP_8580 },
-    { "8580 + digi boost", SID_RESIDFP_8580D },
+    { "6581 (reSIDfp-grue)", SID_RESIDFP_6581 },
+    { "8580 (reSIDfp-grue)", SID_RESIDFP_8580 },
+    { "8580 + digi boost (reSIDfp-grue)", SID_RESIDFP_8580D },
     { NULL, -1 }
 };
 #endif

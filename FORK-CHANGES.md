@@ -1586,3 +1586,19 @@ iso-8859-x"); `*.cmd`/`*.bat` get CRLF; the 69 files upstream keeps as CRLF
 are left alone. Tested from a fresh clone with Git for Windows' defaults:
 first run 8.5 min, second run 18 s, the folder has the same 1226 files as the
 release zip and x64sc starts.
+
+
+## 23. reSIDfp-grue: the fork's reSIDfp under its own name; VSID-only player
+
+Files: `src/sid/sid-resources.c`, `src/arch/gtk3/widgets/sidsoundwidget.c`,
+`src/arch/gtk3/widgets/mixerwidget.c`
+
+**Why:** the fork's reSIDfp has a different 6581 filter model, settings and
+chip profiles from upstream's reSIDfp (sections 6 and on). A listener comparing
+the two needs to see which one plays.
+
+**What:** the engine is shown as "reSIDfp-grue" in the SID model list
+("6581 (reSIDfp-grue)", also when it is the only engine), the SID settings
+headings and the mixer sliders. Resource and command-line names are unchanged
+(`SidEngine` 2 = reSIDfp), so settings files and scripts still work; texts such
+as "the reSIDfp default" still mean upstream's values.
