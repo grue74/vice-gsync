@@ -641,11 +641,13 @@ reSIDfp used one value for both capacitors.
   (same values). Faulty chips (1, 7, 8), the SID replacements and the
   8580s have no profile.
 - **6581R4AR 3488 grue (dead)** chip profile (2026-12-03, branch
-  `residfp-dead-r4ar`): grue's own 6581R4AR, long dead, fitted to Antti
-  Lankila's 2008 cutoff curve of that chip (reSID-fp fc-curves
-  `grue/6581r4ar.txt`), measured the way he did (white noise through the
-  low-pass and the high-pass, where the two cross). That measurement gives
-  Antti's numbers on Trurl's 0784 (chip 18), so the curve is used as it is.
+  `residfp-dead-r4ar`): grue's own 6581R4AR, long dead. grue recorded it
+  in 2008 and Antti Lankila analysed the recording into a cutoff curve
+  (reSID-fp fc-curves `grue/6581r4ar.txt`); the profile is fitted to that
+  curve, with VICE measured the same way (white noise through the low-pass
+  and the high-pass, where the two cross). That measurement gives Antti's
+  numbers on Trurl's 0784 (chip 18, recorded by Trurl), so the curve is used
+  as it is.
   Only the cutoff exists, so everything else is chip 13's (a 6581R4AR of
   the same week); FilterRange 412, Vth +121 mV, DAC slope x1.825 and the
   upper curve knots are fitted. Curve 1.54 -> 0.19 octaves RMS (chip 13 ->

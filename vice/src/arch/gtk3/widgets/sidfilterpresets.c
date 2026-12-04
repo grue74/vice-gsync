@@ -732,10 +732,10 @@ static const chip_profile_t chip_profiles[] = {
       "SidResid6581CurveK3=-472;SidResid6581CurveK4=-653;SidResid6581CurveK5=-879;"
       "SidResid6581CurveK6=-405;SidResid6581CurveK7=69;SidResid6581CurveK8=-207;"
       "SidResid6581DacSaturation=0" },
-    /* The user's own MOS 6581R4AR 3488, long dead: fitted to Antti
-     * Lankila's 2008 cutoff curve of that chip (reSID-fp fc-curves
-     * grue/6581r4ar.txt), measured the way he did (noise through LP and HP,
-     * where they cross). Only the cutoff was measured, so everything else is
+    /* The user's own MOS 6581R4AR 3488, long dead: the user recorded it in
+     * 2008 and Antti Lankila analysed the recording into a cutoff curve
+     * (reSID-fp fc-curves grue/6581r4ar.txt). Fitted to that curve, VICE
+     * measured the same way (noise through LP and HP, where they cross). Only the cutoff was measured, so everything else is
      * chip 13's (a 6581R4AR of the same week); FilterRange, Vth offset, DAC
      * slope and the upper curve knots fitted: curve 1.54 -> 0.19 octaves
      * RMS (chip 13 -> this). A dark chip; tops out near 15 kHz (the chip
