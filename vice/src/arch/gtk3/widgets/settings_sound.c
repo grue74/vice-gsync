@@ -99,7 +99,8 @@ static GtkWidget *create_inner_grid(void)
  *
  * \return  grid with sound settings widgets
  */
-/** \brief  "FastSID in warp mode" check button */
+#ifdef HAVE_FASTSID
+/** \brief  "FastSID in warp mode" check button (only with FastSID built in) */
 static GtkWidget *warp_fastsid_row(void)
 {
     GtkWidget *check;
@@ -115,6 +116,7 @@ static GtkWidget *warp_fastsid_row(void)
     gtk_widget_set_margin_top(check, 8);
     return check;
 }
+#endif
 
 GtkWidget *settings_sound_widget_create(GtkWidget *widget)
 {
@@ -136,7 +138,9 @@ GtkWidget *settings_sound_widget_create(GtkWidget *widget)
     warp_enabled_check = vice_gtk3_resource_check_button_new("SoundEmulateOnWarp",
         "Enable sound emulation in warp mode. (Disabling has a negative impact on compatibility)");
     gtk_grid_attach(GTK_GRID(outer), warp_enabled_check, 0, 1, 2, 1);
+#ifdef HAVE_FASTSID
     gtk_grid_attach(GTK_GRID(outer), warp_fastsid_row(), 0, 2, 2, 1);
+#endif
 
     label = gtk_label_new("Master volume");
     gtk_widget_set_halign(label, GTK_ALIGN_START);
