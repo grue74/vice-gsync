@@ -27,6 +27,7 @@
 #include "FilterModelConfig6581.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <cassert>
 
 // uncomment to enable use of the slope factor
@@ -181,9 +182,31 @@ private:
 
     uint32_t nVddt_Vw_2;
 
+    /// Vddt and Vth of the classic model (16 bit scale)
     const uint16_t nVddt;
     const uint16_t nVt;
     const uint16_t nVmin;
+
+    /// Vddt and Vth moved by the Vth offset (Vddt may exceed the 16 bit
+    /// scale; only used by solveVth)
+    int32_t nVddtShifted;
+    int32_t nVtShifted;
+
+    /// Vth offset in normalized units (0 = classic model)
+    int32_t nVthOffset;
+
+    /// EXPERIMENT (2026-12-02): constant EKV slope factor n of the VCR,
+    /// x1000 (1000 = classic model, n = 1). The pinch-off voltage is
+    /// Vp = (Vg - Vth) / n: the gate moves the channel less than the source
+    /// and drain do. From env RESIDFP_EXP_VCR_N (x1000). The Is scale
+    /// (also proportional to n) is left out: a constant, like the VCR W/L.
+    int32_t slopeMilli;
+
+    /// rest voltage of the integrator input (op-amp working point 4.54 V)
+    int32_t nVrest;
+
+    /// last cutoff DAC voltage (to redo nVddt_Vw_2 when Vth moves)
+    uint16_t lastVw;
 
     FilterModelConfig6581& fmc;
 
@@ -198,9 +221,38 @@ public:
         nVddt(new_fmc.getNormalizedValue(new_fmc.getVddt())),
         nVt(new_fmc.getNormalizedValue(new_fmc.getVth())),
         nVmin(new_fmc.getNVmin()),
+        nVddtShifted(new_fmc.getNormalizedValue(new_fmc.getVddt())),
+        nVtShifted(new_fmc.getNormalizedValue(new_fmc.getVth())),
+        nVthOffset(0),
+        slopeMilli(readSlope()),
+        nVrest(new_fmc.getNormalizedValue(4.54)),
+        lastVw(0),
         fmc(new_fmc) {}
 
-    void setVw(uint16_t Vw) { nVddt_Vw_2 = ((nVddt - Vw) * (nVddt - Vw)) >> 1; }
+    void setVw(uint16_t Vw)
+    {
+        lastVw = Vw;
+        nVddt_Vw_2 = ((nVddt - Vw) * (nVddt - Vw)) >> 1;
+    }
+
+    /**
+     * Threshold voltage offset (volts, 0 = classic model). One process
+     * value for every transistor of the integrator: a higher Vth lowers
+     * Vddt, so the snake (gate at Vdd) carries less current, and the VCR
+     * gets less gate drive twice (its gate circuit hangs from Vddt and its
+     * own channel needs Vg - Vth). Chips differ here; the snake's W/L is
+     * mask geometry and the same on every chip of a revision.
+     */
+    void setVthOffset(double volts)
+    {
+        if (volts < -1.) volts = -1.;
+        if (volts > 1.) volts = 1.;
+        int32_t off = static_cast<int32_t>(volts * fmc.getN16() + (volts < 0 ? -0.5 : 0.5));
+        if (nVt + off < 0) off = -static_cast<int32_t>(nVt);
+        nVthOffset = off;
+        nVddtShifted = static_cast<int32_t>(nVddt) - off;
+        nVtShifted = static_cast<int32_t>(nVt) + off;
+    }
 
     /**
      * Scale the snake W/L (1.0 = nominal 1/115). The snake carries the
@@ -214,7 +266,18 @@ public:
         wlSnake = wlSnakeNominal * scale;
     }
 
+    static int32_t readSlope()
+    {
+        const char* e = std::getenv("RESIDFP_EXP_VCR_N");
+        const int v = e ? std::atoi(e) : 1000;
+        return v < 500 ? 500 : (v > 3000 ? 3000 : v);
+    }
+
     int32_t solve(int32_t vi) const override;
+
+private:
+    int32_t solveVth(int32_t vi) const;
+public:
 };
 
 } // namespace reSIDfp

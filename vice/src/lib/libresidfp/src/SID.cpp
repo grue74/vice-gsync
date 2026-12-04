@@ -25,6 +25,7 @@
 #include "SID.h"
 
 #include <algorithm>
+#include <cstdlib>
 #include <limits>
 
 #include "array.h"
@@ -156,6 +157,7 @@ SID::SID() :
     offset_6581(OFFSET_6581),
     cws(AVERAGE),
     dacLeakage(1.0),
+    dacSaturation(true),
     p(new Params())
 {
     // defaults for the stored filter parameters (read by setFilter6581DacRatio)
@@ -276,16 +278,22 @@ void SID::setChipModel(ChipModel new_model)
 
     // calculate oscillator DAC table
     const bool is6581 = model == MOS6581;
+    // the MDAC saturation cubic of the 6581 waveform DAC (a level-
+    // independent H2 of about -28 dB on a triangle, before the envelope):
+    // setWaveDacSaturation(), or forced off with RESIDFP_EXP_NOSAT=1 (the
+    // fit tools' switch, 2026-12-02)
+    const char* eNoSat = std::getenv("RESIDFP_EXP_NOSAT");
+    const bool saturate = is6581 && dacSaturation && !(eNoSat && eNoSat[0] == '1');
 
     {
         Dac dacBuilder(OSC_DAC_BITS);
         dacBuilder.kinkedDac(model, dacLeakage);
 
-        const double offset = dacBuilder.getOutput(is6581 ? offset_6581 : 0x800, is6581);
+        const double offset = dacBuilder.getOutput(is6581 ? offset_6581 : 0x800, saturate);
 
         for (unsigned int i = 0; i < (1 << OSC_DAC_BITS); i++)
         {
-            const double dacValue = dacBuilder.getOutput(i, is6581);
+            const double dacValue = dacBuilder.getOutput(i, saturate);
             oscDAC[i] = static_cast<float>(dacValue - offset);
         }
     }
@@ -649,6 +657,14 @@ void SID::setOffset6581Value(unsigned int value)
     setChipModel(model);
 }
 
+void SID::setWaveDacSaturation(bool enable)
+{
+    if (enable == dacSaturation)
+        return;
+    dacSaturation = enable;
+    setChipModel(model);
+}
+
 void SID::setFilter6581CurveShape(const double* millivolts)
 {
     filter6581->setCurveShape(millivolts);
@@ -676,6 +692,12 @@ void SID::setFilter6581DacRatio(double ratio)
     filter6581->setFilterCurve(p->filterCurve6581);
 }
 
+void SID::setFilter6581DacSlope(double slope)
+{
+    FilterModelConfig6581::getInstance()->setDacSlope(slope);
+    filter6581->setFilterCurve(p->filterCurve6581);
+}
+
 void SID::setFilterResonanceStrength(double strength)
 {
     FilterModelConfig6581::getInstance()->setResonanceStrength(strength);
@@ -685,6 +707,16 @@ void SID::setFilterResonanceStrength(double strength)
 void SID::setFilter6581OpampGain(double gain)
 {
     FilterModelConfig6581::getInstance()->setOpampGain(gain);
+}
+
+void SID::setFilter6581OutputStage(double volumeDiv, double kR, double gamma)
+{
+    FilterModelConfig6581::getInstance()->setOutputStage(volumeDiv, kR, gamma);
+}
+
+void SID::setFilter6581OpampLoad(double strength)
+{
+    filter6581->setOpampLoad(strength);
 }
 
 void SID::setFilter6581SummerSpread(double strength)
@@ -697,9 +729,24 @@ void SID::setFilter6581VoiceRange(double scale)
     FilterModelConfig6581::getInstance()->setVoiceRange(scale);
 }
 
+void SID::setFilter6581VoiceDC(double offset)
+{
+    FilterModelConfig6581::getInstance()->setVoiceDC(offset);
+}
+
+void SID::setFilter6581SummerShift(double volts)
+{
+    FilterModelConfig6581::getInstance()->setSummerShift(volts);
+}
+
 void SID::setFilter6581SnakeScale(double scale)
 {
     filter6581->setSnakeScale(scale);
+}
+
+void SID::setFilter6581VthOffset(double volts)
+{
+    filter6581->setVthOffset(volts);
 }
 
 void SID::setFilter6581ResonanceQ(double q)

@@ -24,12 +24,15 @@
 
 #include "Integrator6581.h"
 #include "OpAmp.h"
+#include "Spline.h"
 
 #include <algorithm>
 #include <mutex>
 #include <thread>
 #include <cmath>
 #include <cstdint>
+#include <vector>
+#include <cstdlib>
 
 #if defined(HAVE_CXX20) && defined(__cpp_lib_jthread)
 #  define HAVE_JTHREADS
@@ -133,6 +136,15 @@ void FilterModelConfig6581::updateParams()
 {
     calcCurrFactorCoeff();
     vcr_mult = uCox;
+    {
+        // effective capacitor: the caps type scales the current factor by
+        // 470 pF / C
+        const double cEff = m_capsType == CAPS2200 ? CAPS_OLD
+            : (m_capsType == CAPS330 ? CAPS_GALWAY : CAPS_NEW);
+        // integrator current raw -> amperes: C * dq / (2^14 * N16 * 1 us);
+        // over uCox * W/L(load) * head, times N16 -> normalized: N16 cancels
+        loadK = cEff / (16384. * 1.0e-6 * uCox * 2.16);
+    }
 
     switch (m_capsType)
     {
@@ -154,6 +166,39 @@ void FilterModelConfig6581::updateParams()
     }
 }
 
+/*
+ * The filter summer's op-amp with its own working point (2026-12-02). The
+ * opamp_voltage curve was measured on an integrator; the summer's op-amp is
+ * only assumed to be the same. Moving its curve lower (x - shift for the
+ * inner points; end points kept) moves the voltage the summer balances at,
+ * relative to the voices' DC: then silent voices routed into the filter
+ * pull Vlp and cost gain, as a real 6581R4AR shows (voicedc test: two
+ * silent routed voices -3.6 dB, at the waveform top -15.8 dB). Volts,
+ * setSummerShift (0 = reSIDfp). Shared by all chips (one config).
+ */
+static double summerShiftVolts = 0.;
+
+static std::vector<Spline::Point> summerOpampPoints(std::vector<Spline::Point> pts)
+{
+    const double shift = summerShiftVolts;
+    if (shift == 0.)
+        return pts;
+    const size_t n = pts.size();
+    const double x0 = pts[0].x;
+    const double xN = pts[n - 1].x;
+    for (size_t i = 1; i + 1 < n; i++)
+    {
+        double x = pts[i].x - shift;
+        const double lo = pts[i - 1].x + 1e-3;
+        const double hi = xN - 1e-3 * static_cast<double>(n - 1 - i);
+        if (x < lo) x = lo;
+        if (x > hi) x = hi;
+        if (x < x0) x = x0;
+        pts[i].x = x;
+    }
+    return pts;
+}
+
 FilterModelConfig6581::FilterModelConfig6581() :
     FilterModelConfig(
         1.5,                    // voice voltage range FIXME should theoretically be ~3,571V
@@ -172,6 +217,12 @@ FilterModelConfig6581::FilterModelConfig6581() :
     dacRatio(2.20),
     resonanceStrength(1.0),
     opampGain(1.0),
+    volumeDiv(12.0),
+    followerKR(0.0),
+    followerGamma(0.0),
+    loadInvHead(1 << 16),
+    loadGain(1 << 16),
+    loadK(0.0),
     opampPoints(std::begin(opamp_voltage), std::end(opamp_voltage)),
     m_capsType(CAPS470)
 {
@@ -184,9 +235,9 @@ FilterModelConfig6581::FilterModelConfig6581() :
         envDac.kinkedDac(MOS6581);
         for(int i=0; i<256; i++)
         {
-            const double envI = envDac.getOutput(i);
-            voiceDC[i] = 5. * VOLTAGE_SKEW + (0.2143 * envI);
+            voiceEnvOut[i] = envDac.getOutput(i);
         }
+        buildVoiceDC();
     }
 
     // Create lookup tables for gains / summers.
@@ -197,9 +248,9 @@ FilterModelConfig6581::FilterModelConfig6581() :
     auto filterSummer = [this]
     {
         OpAmp opampModel(
-            std::vector<Spline::Point>(
+            summerOpampPoints(std::vector<Spline::Point>(
                 std::begin(opamp_voltage),
-                std::end(opamp_voltage)),
+                std::end(opamp_voltage))),
             Vddt,
             vmin,
             vmax);
@@ -315,6 +366,30 @@ FilterModelConfig6581::FilterModelConfig6581() :
     thdVcrVg.join();
     thdVcrIds.join();
 #endif
+
+    buildLoadTables();
+}
+
+void FilterModelConfig6581::buildLoadTables()
+{
+    Spline curve(opampPoints);
+    const double x0 = opampPoints.front().x;
+    const double x1 = opampPoints.back().x;
+    for (int i = 0; i < (1 << 16); i++)
+    {
+        const double vo = vmin + i / N16;
+        double head = Vddt - vo;
+        if (head < 0.25) head = 0.25;
+        loadInvHead[i] = static_cast<float>(1. / head);
+        // the curve falls: find vx with f(vx) = vo
+        double lo = x0, hi = x1;
+        for (int it = 0; it < 40; it++)
+        {
+            const double m = 0.5 * (lo + hi);
+            if (curve.evaluate(m).x > vo) lo = m; else hi = m;
+        }
+        loadGain[i] = static_cast<float>(std::fabs(curve.evaluate(0.5 * (lo + hi)).y));
+    }
 }
 
 void FilterModelConfig6581::setDacRatio(double ratio)
@@ -325,6 +400,13 @@ void FilterModelConfig6581::setDacRatio(double ratio)
         return;
     dacRatio = ratio;
     dac.kinkedDac(MOS6581, 1.0, ratio);
+}
+
+void FilterModelConfig6581::setDacSlope(double slope)
+{
+    if (slope < 0.25) slope = 0.25;
+    if (slope > 4.0) slope = 4.0;
+    dac_scale = 2.63 * slope;
 }
 
 void FilterModelConfig6581::buildResonance()
@@ -348,6 +430,93 @@ void FilterModelConfig6581::setResonanceStrength(double strength)
         return;
     resonanceStrength = strength;
     buildResonance();
+}
+
+void FilterModelConfig6581::buildVolume()
+{
+    OpAmp opampModel(opampPoints, Vddt, vmin, vmax);
+    buildVolumeTable(opampModel, volumeDiv);
+    if (followerKR <= 0.)
+        return;
+
+    // NMOS source follower, saturated (drain at VDD):
+    //   vo / Rext = k/2 * (vi - vo - Vt(vo))^2,  Vt(vo) = Vth + gamma*(sqrt(2phi + vo) - sqrt(2phi))
+    const double a = followerKR / 2.;
+    const double phi2 = 0.6;
+    const double sphi = std::sqrt(phi2);
+    auto follow = [&](double vi)
+    {
+        double lo = 0., hi = vi > 0. ? vi : 0.;
+        for (int it = 0; it < 48; it++)
+        {
+            const double vo = 0.5 * (lo + hi);
+            const double ov = vi - vo - (Vth + followerGamma * (std::sqrt(phi2 + vo) - sphi));
+            const double h = (ov > 0. ? a * ov * ov : 0.) - vo;
+            if (h > 0.) lo = vo; else hi = vo;
+        }
+        return 0.5 * (lo + hi);
+    };
+    const double wp = 4.54;     // op-amp working point (vi = vo), see setOpampGain
+    const double shift = wp - follow(wp);
+    std::vector<uint16_t> map(1 << 16);
+    for (int i = 0; i < (1 << 16); i++)
+    {
+        double v = follow(vmin + i / N16) + shift;
+        if (v < vmin) v = vmin;
+        if (v > vmax) v = vmax;
+        map[i] = getNormalizedValue(v);
+    }
+    for (int i = 0; i < 16 * (1 << 16); i++)
+        volume[i] = map[volume[i]];
+}
+
+void FilterModelConfig6581::setOutputStage(double div, double kR, double gamma)
+{
+    if (div < 4.) div = 4.;
+    if (div > 20.) div = 20.;
+    if (kR < 0.) kR = 0.;
+    if (kR > 20.) kR = 20.;
+    if (gamma < 0.) gamma = 0.;
+    if (gamma > 3.) gamma = 3.;
+    if (std::abs(div - volumeDiv) < 1e-9 && std::abs(kR - followerKR) < 1e-9
+        && std::abs(gamma - followerGamma) < 1e-9)
+        return;
+    volumeDiv = div;
+    followerKR = kR;
+    followerGamma = gamma;
+    buildVolume();
+}
+
+void FilterModelConfig6581::buildVoiceDC()
+{
+    const char* e = std::getenv("RESIDFP_EXP_DC_FILTER_ONLY");
+    dcFilterOnly = e && e[0] == '1';
+    for (int i = 0; i < 256; i++)
+    {
+        voiceDC[i] = (5. + voiceDCOffset) * VOLTAGE_SKEW + (0.2143 * voiceEnvOut[i]);
+        voiceDCMixer[i] = dcFilterOnly ? 5. * VOLTAGE_SKEW + (0.2143 * voiceEnvOut[i]) : voiceDC[i];
+    }
+}
+
+void FilterModelConfig6581::setVoiceDC(double offset)
+{
+    if (offset < -2.) offset = -2.;
+    if (offset > 2.) offset = 2.;
+    if (std::abs(offset - voiceDCOffset) < 1e-9)
+        return;
+    voiceDCOffset = offset;
+    buildVoiceDC();
+}
+
+void FilterModelConfig6581::setSummerShift(double volts)
+{
+    if (volts < -1.) volts = -1.;
+    if (volts > 1.) volts = 1.;
+    if (std::abs(volts - summerShiftVolts) < 1e-9)
+        return;
+    summerShiftVolts = volts;
+    OpAmp opampModel(summerOpampPoints(opampPoints), Vddt, vmin, vmax);
+    buildSummerTable(opampModel);
 }
 
 void FilterModelConfig6581::setVoiceRange(double scale)
@@ -387,7 +556,7 @@ void FilterModelConfig6581::setOpampGain(double gain)
 
     auto filterSummer = [this]
     {
-        OpAmp opampModel(opampPoints, Vddt, vmin, vmax);
+        OpAmp opampModel(summerOpampPoints(opampPoints), Vddt, vmin, vmax);
         buildSummerTable(opampModel);
     };
     auto filterMixer = [this]
@@ -395,11 +564,7 @@ void FilterModelConfig6581::setOpampGain(double gain)
         OpAmp opampModel(opampPoints, Vddt, vmin, vmax);
         buildMixerTable(opampModel, 8.0 / (6.0 * VF_TR_RATIO));
     };
-    auto filterGain = [this]
-    {
-        OpAmp opampModel(opampPoints, Vddt, vmin, vmax);
-        buildVolumeTable(opampModel, 12.0);
-    };
+    auto filterGain = [this] { buildVolume(); };
     auto filterResonance = [this] { buildResonance(); };
 
     std::thread t1(filterSummer);
@@ -410,6 +575,8 @@ void FilterModelConfig6581::setOpampGain(double gain)
     t2.join();
     t3.join();
     t4.join();
+
+    buildLoadTables();
 }
 
 uint16_t* FilterModelConfig6581::getDAC(double adjustment, const double* shape, int shapeKnots) const

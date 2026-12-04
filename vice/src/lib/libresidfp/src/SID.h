@@ -114,6 +114,9 @@ private:
     // Dac leakage
     double dacLeakage;
 
+    /// 6581 waveform DAC saturation cubic on (reSIDfp default)
+    bool dacSaturation;
+
     /// Last written value
     uint8_t busValue;
 
@@ -410,6 +413,20 @@ public:
     void setFilter6581DacRatio(double ratio);
 
     /**
+     * Set the slope of the 6581 cutoff DAC voltage (1.0 = nominal 2.63 V
+     * over the FC range; more = steeper cutoff curve, FC 0 stays) and
+     * rebuild this chip's cutoff table. Shared model, call for each chip.
+     */
+    void setFilter6581DacSlope(double slope);
+
+    /**
+     * 6581 threshold voltage offset in volts (0 = classic model): one
+     * process value for the snake and the VCRs of both integrators.
+     * Per chip, live.
+     */
+    void setFilter6581VthOffset(double volts);
+
+    /**
      * Scale the 6581 snake resistor W/L (1.0 = nominal 1/115; larger = lower
      * resistance = higher floor of the cutoff curve). Per chip, cheap, can be
      * changed while playing.
@@ -431,6 +448,16 @@ public:
      * waveform DAC table; does nothing when the value is unchanged.
      */
     void setOffset6581Value(unsigned int value);
+
+    /**
+     * 6581 waveform DAC saturation (the MDAC's cubic, on by default). It
+     * adds a second harmonic of about -28 dB on a triangle at every level;
+     * a real 6581R4AR (chip 13 of the fork's test recordings) doesn't have
+     * it, and the chip 13 model turns it off. Rebuilds the waveform DAC
+     * table; does nothing when unchanged. The environment variable
+     * RESIDFP_EXP_NOSAT=1 (the fit tools') still forces it off.
+     */
+    void setWaveDacSaturation(bool enable);
 
     /**
      * User shape of the 6581 cutoff curve: DAC offsets in millivolts at
@@ -460,11 +487,37 @@ public:
     void setFilter6581OpampGain(double gain);
 
     /**
+     * 6581 output stage: volume divisor (12 = classic), output follower
+     * k*Rext (0 = none, classic) and its body effect gamma. Shared by all
+     * chips; rebuilds the volume tables, call only on a change.
+     */
+    void setFilter6581OutputStage(double volumeDiv, double kR, double gamma);
+
+    /**
+     * 6581 op-amp output loading (1 = die estimate, 0 = off, classic): the
+     * VCR/snake currents pull the op-amp outputs through their weak load
+     * transistors. Per chip, live.
+     */
+    void setFilter6581OpampLoad(double strength);
+
+    /**
      * 6581 voice range: voice signal swing at the filter summer / mixer as a
      * multiple of the nominal 1.5 V (1.0 = reSIDfp default). Shared by all
      * chips, per sample (live).
      */
     void setFilter6581VoiceRange(double scale);
+
+    /**
+     * 6581 voice DC: volts added to the voices' 5 V base DC (0 = reSIDfp
+     * default). Shared by all chips, live.
+     */
+    void setFilter6581VoiceDC(double offset);
+
+    /**
+     * 6581 filter summer op-amp working point, volts down (0 = reSIDfp
+     * default). Shared by all chips, live.
+     */
+    void setFilter6581SummerShift(double volts);
 
     /**
      * 6581 filter summer input spread (0 = classic model, 1 = every input

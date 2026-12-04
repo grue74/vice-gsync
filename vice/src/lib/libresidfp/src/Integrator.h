@@ -34,6 +34,10 @@ protected:
     mutable int32_t vx;
     mutable int32_t vc;
 
+    /// current of the last solve() from the input into the capacitor
+    /// (raw charge units per cycle; 6581 only, for the op-amp loading)
+    mutable int32_t lastI = 0;
+
     /**
      * 1/C relative to the nominal capacitor, scaled by 2^16.
      * The charge on the capacitor changes by I*dt/C, so a capacitor that is
@@ -56,6 +60,8 @@ protected:
 
 public:
     virtual int32_t solve(int32_t vi) const = 0;
+
+    inline int32_t getLastCurrent() const { return lastI; }
 
     virtual ~Integrator() = default;
 
