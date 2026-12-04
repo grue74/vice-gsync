@@ -687,6 +687,20 @@ static const chip_profile_t chip_profiles[] = {
       "SidResid6581CurveK5=-603;SidResid6581CurveK6=-753;SidResid6581CurveK7=-903;"
       "SidResid6581CurveK8=-703;SidResid6581DacSlope=1839;SidResid6581VthOffset=20;"
       "SidResid6581DacSaturation=0" },
+    /* A real 6581R3 4885, the rest of the markings painted over (chip 21 of
+     * the fork's test recordings, recorded by Rixa in a PAL C128),
+     * 2026-12-04: fitted to the frame-exact filter test. Filter test 6.49
+     * -> 1.99 dB (reSIDfp default -> this). */
+    { "6581R3 4885 Rixa",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;"
+      "SidResid6581DacRatio=2213;SidResid6581Snake=859;SidResid6581OpampGain=909;"
+      "SidResid6581ResonanceQ=1141;SidResid6581WaveOffset=1568;"
+      "SidResid6581VoiceRange=1945;SidResid6581SummerSpread=1425;"
+      "SidResid6581CurveK0=200;SidResid6581CurveK1=-76;SidResid6581CurveK2=-77;"
+      "SidResid6581CurveK3=-228;SidResid6581CurveK4=-303;SidResid6581CurveK5=-503;"
+      "SidResid6581CurveK6=-403;SidResid6581CurveK7=-303;SidResid6581CurveK8=-453;"
+      "SidResid6581DacSlope=1885;SidResid6581VthOffset=120;"
+      "SidResid6581DacSaturation=0" },
     /* A real MOS 6581R3 4885; KOREA AH457861 HC-30 (chip 2 of the fork's test
      * recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: fitted
      * to the frame-exact filter test. Filter test 5.02 -> 1.77 dB; six tunes

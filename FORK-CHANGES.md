@@ -633,7 +633,8 @@ reSIDfp used one value for both capacitors.
 - **Every analysed 6581 is a built-in profile** (2026-12-03, branch
   `sid-profile-import`), named "type date-code submitter" so chips are easy
   to tell apart: 6581 1283, 2383, 3284, 3384, 3484, 1185, 2185 grue,
-  6581R3 4885 and 0686 grue, 6581 0586 Rixa, each fitted to the frame-exact
+  6581R3 4885 and 0686 grue, 6581 0586 Rixa, 6581R3 4885 Rixa (chip 21,
+  Rixa's C128, added 2026-12-04: filter test 6.49 -> 1.99 dB), each fitted to the frame-exact
   filter test recorded on that chip (filter test about 4-10 -> 1.8-3.4 dB;
   for grue's chips also six tunes recorded on the chip, not used in the
   fit, about 3.7-7.0 -> 2.3-3.2 dB, defaults -> profile). "6581R4AR chip 13"
