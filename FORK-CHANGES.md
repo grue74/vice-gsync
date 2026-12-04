@@ -640,6 +640,19 @@ reSIDfp used one value for both capacitors.
   is now "6581R4AR 3488 grue" and "6581 0784 chip 18" is "6581 0784 Trurl"
   (same values). Faulty chips (1, 7, 8), the SID replacements and the
   8580s have no profile.
+- **6581R4AR 3488 grue (dead)** chip profile (2026-12-03, branch
+  `residfp-dead-r4ar`): grue's own 6581R4AR, long dead, fitted to Antti
+  Lankila's 2008 cutoff curve of that chip (reSID-fp fc-curves
+  `grue/6581r4ar.txt`), measured the way he did (white noise through the
+  low-pass and the high-pass, where the two cross). That measurement gives
+  Antti's numbers on Trurl's 0784 (chip 18), so the curve is used as it is.
+  Only the cutoff exists, so everything else is chip 13's (a 6581R4AR of
+  the same week); FilterRange 412, Vth +121 mV, DAC slope x1.825 and the
+  upper curve knots are fitted. Curve 1.54 -> 0.19 octaves RMS (chip 13 ->
+  this); a dark chip, ~250-300 Hz up to FC ~700, 2 kHz at FC 1280, tops out
+  near 15 kHz (the chip ~19 kHz). On real R4 recordings, none used in the
+  fit, it is closer than chip 13 on most (Anal'ogue, maybe this very chip,
+  3.80 -> 3.14; Hard Track, Ode to C64, BMX Kidz, Gloria too).
 - **Fix: the 8580 filter curve setting (SidResid8580FilterCurve) did
   nothing** on a plain 8580 (2026-12-03): upstream's `residfp_init()` passed
   it to the 6581 filter for model 1, so only "8580 + digi boost" used it.
