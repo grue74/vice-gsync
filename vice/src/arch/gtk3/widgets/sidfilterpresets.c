@@ -466,6 +466,17 @@ static GPtrArray *profile_list = NULL;
  *          VSID), or NULL */
 static char *chip_profile_selected = NULL;
 
+/** \brief  Folder of the last imported or exported profile file (this run
+ *          only), or NULL: the Import/Export file dialogs open there */
+static char *profile_last_dir = NULL;
+
+/** \brief  Remember the folder of \a filename for the next file dialog */
+static void profile_last_dir_update(const char *filename)
+{
+    g_free(profile_last_dir);
+    profile_last_dir = g_path_get_dirname(filename);
+}
+
 /** \brief  Resources a chip profile sets */
 static const char * const profile_resources[] = {
     "SidResid6581FilterCurve", "SidResid6581FilterRange", "SidResid6581DacRatio",
@@ -1242,6 +1253,7 @@ static void on_import_file(GtkDialog *dialog, gchar *filename, gpointer combo)
         g_object_unref(combo);
         return;
     }
+    profile_last_dir_update(filename);
     base = g_path_get_basename(filename);
     p = sid_profile_file_load(filename, profile_resources, SID_PROFILE_LEVEL, &error);
     if (p != NULL) {
@@ -1333,7 +1345,7 @@ static void on_import_clicked(GtkWidget *button, gpointer combo)
     g_object_ref(combo);
     dialog = vice_gtk3_open_file_dialog("Import a SID chip profile",
                                         "SID profiles (*.xml)", patterns,
-                                        NULL, on_import_file, combo);
+                                        profile_last_dir, on_import_file, combo);
     gtk_widget_show(dialog);
 }
 
@@ -1377,6 +1389,7 @@ static void on_export_file(GtkDialog *dialog, gchar *filename, gpointer data)
                                                           SID_PROFILE_LEVEL, &error);
         GError *err = NULL;
 
+        profile_last_dir_update(path);
         /* what we write must read back as the same settings */
         if (back == NULL || strcmp(back->values, p->values) != 0) {
             vice_gtk3_message_error(parent, "Export SID profile",
@@ -1479,7 +1492,7 @@ static void on_export_clicked(GtkWidget *button, gpointer combo)
     gtk_widget_destroy(dialog);
 
     fname = profile_file_name(p->name);
-    save = vice_gtk3_save_file_dialog("Export SID profile", fname, TRUE, NULL,
+    save = vice_gtk3_save_file_dialog("Export SID profile", fname, TRUE, profile_last_dir,
                                       on_export_file, p);
     g_free(fname);
     gtk_widget_show(save);
