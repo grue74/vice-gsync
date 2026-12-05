@@ -734,8 +734,9 @@ void SID::setFilter6581OpampLoad(double strength)
 void SID::setLeak6581(double level)
 {
     leak6581 = level;
-    // the shape: leak test v2 (2026-12-04) and the main test's routed steps
-    // (2026-12-05), fitted on the fork's chip recordings
+    // the shape: leak test v2 (2026-12-04), the main test's routed steps and
+    // leak tests v3/v4 (routed voices, 2026-12-05), fitted on the fork's chip
+    // recordings
     filter6581->setLeak(0.0057 * level, -0.00079 * level, 0.80f, 0.74f, 0.84f, 0.31f);
 }
 
