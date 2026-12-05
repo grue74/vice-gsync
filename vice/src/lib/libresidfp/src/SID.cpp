@@ -158,6 +158,8 @@ SID::SID() :
     cws(AVERAGE),
     dacLeakage(1.0),
     dacSaturation(true),
+    leak6581(0.),
+    envLeak6581(1.),
     p(new Params())
 {
     // defaults for the stored filter parameters (read by setFilter6581DacRatio)
@@ -274,6 +276,14 @@ void SID::setChipModel(ChipModel new_model)
         {
             envDAC[i] = static_cast<float>(dacBuilder.getOutput(i));
         }
+        // 6581: level 0 scaled (the routed envelope-0 leak), the whole
+        // table shifted with it
+        if (model == MOS6581 && envLeak6581 != 1.)
+        {
+            const float d = envDAC[0] * static_cast<float>(1. - envLeak6581);
+            for (unsigned int i = 0; i < (1 << ENV_DAC_BITS); i++)
+                envDAC[i] -= d;
+        }
     }
 
     // calculate oscillator DAC table
@@ -307,6 +317,8 @@ void SID::setChipModel(ChipModel new_model)
         voice[i].wave()->setWaveformModels(wavetables);
         voice[i].wave()->setPulldownModels(pulldowntables);
     }
+
+    setLeak6581(leak6581);      // its scale follows the envelope DAC
 
     filter->restart();
 }
@@ -717,6 +729,22 @@ void SID::setFilter6581OutputStage(double volumeDiv, double kR, double gamma)
 void SID::setFilter6581OpampLoad(double strength)
 {
     filter6581->setOpampLoad(strength);
+}
+
+void SID::setLeak6581(double level)
+{
+    leak6581 = level;
+    // the shape: leak test v2 (2026-12-04) and the main test's routed steps
+    // (2026-12-05), fitted on the fork's chip recordings
+    filter6581->setLeak(0.0057 * level, -0.00079 * level, 0.80f, 0.74f, 0.84f, 0.31f);
+}
+
+void SID::setEnvLeak6581(double scale)
+{
+    if (scale == envLeak6581)
+        return;
+    envLeak6581 = scale;
+    setChipModel(model);
 }
 
 void SID::setFilter6581SummerSpread(double strength)

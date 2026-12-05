@@ -308,6 +308,18 @@ enum {
 #define RESIDFP_6581_OPAMP_LOAD_MAX               8000
 #define RESIDFP_6581_OPAMP_LOAD_DEFAULT           0
 
+/* 6581 oscillator leak x1000: a running oscillator still reaches the output
+   past its envelope, routing, 3off and the filter mode (the fork's leak test,
+   2026-12-04); 1000 = the fit of the test chips, 0 = off = classic */
+#define RESIDFP_6581_LEAK_MIN                     0
+#define RESIDFP_6581_LEAK_MAX                     4000
+#define RESIDFP_6581_LEAK_DEFAULT                 0
+
+/* 6581 envelope DAC level 0 x1000 (the routed envelope-0 leak), 1000 = classic */
+#define RESIDFP_6581_ENV_LEAK_MIN                 0
+#define RESIDFP_6581_ENV_LEAK_MAX                 4000
+#define RESIDFP_6581_ENV_LEAK_DEFAULT             1000
+
 /* 6581 resonance Q scale x1000: scales Q at every resonance value (15
    included) without moving the cutoff; the chip-model counterpart of a
    C2/C1 capacitor mismatch */

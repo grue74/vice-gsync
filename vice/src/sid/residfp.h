@@ -65,6 +65,10 @@ void residfp_set_vth_offset(int mv);
 /* Set the 6581 op-amp output loading (x1000, 0 = off) of all reSIDfp chips, live. */
 void residfp_set_opamp_load(int load);
 
+/* Set the 6581 oscillator leak (x1000, 0 = off) and the envelope DAC level 0
+   (x1000, 1000 = classic) of all reSIDfp chips, live. */
+void residfp_set_leak(int level, int env0);
+
 /* Set the 6581 resonance Q scale (x1000) of all reSIDfp chips, live. */
 void residfp_set_resonance_q(int q);
 

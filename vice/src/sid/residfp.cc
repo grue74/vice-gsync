@@ -102,6 +102,8 @@ static volatile int residfp_dac_ratio = 2200;
 static volatile int residfp_dac_slope = 1000;
 static volatile int residfp_vth_offset = 0;
 static volatile int residfp_opamp_load = 0;
+static volatile int residfp_leak = 0;
+static volatile int residfp_env_leak = 1000;
 static volatile int residfp_snake_scale = 1000;
 static volatile int residfp_resonance_q = 1000;
 static volatile int residfp_wave_offset = 896;
@@ -167,6 +169,13 @@ void residfp_set_dac_slope(int slope)
 void residfp_set_opamp_load(int load)
 {
     residfp_opamp_load = load;
+    residfp_caps_gen = residfp_caps_gen + 1;
+}
+
+void residfp_set_leak(int level, int env0)
+{
+    residfp_leak = level;
+    residfp_env_leak = env0;
     residfp_caps_gen = residfp_caps_gen + 1;
 }
 
@@ -417,6 +426,8 @@ static void residfp_apply_filter_caps(sound_t *psid)
         psid->sid->setFilter6581SnakeScale(residfp_snake_scale / 1000.0);
         psid->sid->setFilter6581VthOffset(residfp_vth_offset / 1000.0);
         psid->sid->setFilter6581OpampLoad(residfp_opamp_load / 1000.0);
+        psid->sid->setEnvLeak6581(residfp_env_leak / 1000.0);  /* first: rebuilds the DACs */
+        psid->sid->setLeak6581(residfp_leak / 1000.0);
         psid->sid->setFilter6581ResonanceQ(residfp_resonance_q / 1000.0);
         psid->sid->setOffset6581Value((unsigned int)residfp_wave_offset);
         psid->sid->setWaveDacSaturation(residfp_dac_saturation != 0);

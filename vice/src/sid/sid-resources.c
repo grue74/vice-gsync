@@ -96,6 +96,8 @@ static int sid_residfp_6581_dac_ratio;
 static int sid_residfp_6581_dac_slope;
 static int sid_residfp_6581_vth_offset;
 static int sid_residfp_6581_opamp_load;
+static int sid_residfp_6581_leak;
+static int sid_residfp_6581_env_leak;
 static int sid_residfp_6581_snake;
 static int sid_residfp_6581_voice_range;
 static int sid_residfp_6581_voice_dc;
@@ -556,6 +558,31 @@ static int set_sid_residfp_6581_opamp_load(int val, void *param)
     return 0;
 }
 
+/* 6581 oscillator leak and envelope DAC level 0: live */
+static int set_sid_residfp_6581_leak(int val, void *param)
+{
+    if (val < RESIDFP_6581_LEAK_MIN) {
+        val = RESIDFP_6581_LEAK_MIN;
+    } else if (val > RESIDFP_6581_LEAK_MAX) {
+        val = RESIDFP_6581_LEAK_MAX;
+    }
+    sid_residfp_6581_leak = val;
+    residfp_set_leak(sid_residfp_6581_leak, sid_residfp_6581_env_leak);
+    return 0;
+}
+
+static int set_sid_residfp_6581_env_leak(int val, void *param)
+{
+    if (val < RESIDFP_6581_ENV_LEAK_MIN) {
+        val = RESIDFP_6581_ENV_LEAK_MIN;
+    } else if (val > RESIDFP_6581_ENV_LEAK_MAX) {
+        val = RESIDFP_6581_ENV_LEAK_MAX;
+    }
+    sid_residfp_6581_env_leak = val;
+    residfp_set_leak(sid_residfp_6581_leak, sid_residfp_6581_env_leak);
+    return 0;
+}
+
 /* 6581 threshold voltage offset (mV): live */
 static int set_sid_residfp_6581_vth_offset(int val, void *param)
 {
@@ -871,6 +898,10 @@ static const resource_int_t residfp_resources_int[] = {
       &sid_residfp_6581_vth_offset, set_sid_residfp_6581_vth_offset, NULL },
     { "SidResid6581OpampLoad", RESIDFP_6581_OPAMP_LOAD_DEFAULT, RES_EVENT_NO, NULL,
       &sid_residfp_6581_opamp_load, set_sid_residfp_6581_opamp_load, NULL },
+    { "SidResid6581LeakLevel", RESIDFP_6581_LEAK_DEFAULT, RES_EVENT_NO, NULL,
+      &sid_residfp_6581_leak, set_sid_residfp_6581_leak, NULL },
+    { "SidResid6581LeakEnv0", RESIDFP_6581_ENV_LEAK_DEFAULT, RES_EVENT_NO, NULL,
+      &sid_residfp_6581_env_leak, set_sid_residfp_6581_env_leak, NULL },
     { "SidResid6581Snake", RESIDFP_6581_SNAKE_DEFAULT, RES_EVENT_NO, NULL,
       &sid_residfp_6581_snake, set_sid_residfp_6581_snake, NULL },
     { "SidResid6581VoiceRange", RESIDFP_6581_VOICE_RANGE_DEFAULT, RES_EVENT_NO, NULL,

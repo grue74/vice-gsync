@@ -117,6 +117,11 @@ private:
     /// 6581 waveform DAC saturation cubic on (reSIDfp default)
     bool dacSaturation;
 
+    /// 6581 oscillator leak level (1 = the leak test fit, 0 = off) and the
+    /// scale of the envelope DAC's level 0 (1 = classic)
+    double leak6581;
+    double envLeak6581;
+
     /// Last written value
     uint8_t busValue;
 
@@ -499,6 +504,21 @@ public:
      * transistors. Per chip, live.
      */
     void setFilter6581OpampLoad(double strength);
+
+    /**
+     * 6581 oscillator leak: a running oscillator still reaches the output,
+     * past its envelope, its routing, 3off and the filter mode (two paths,
+     * through the volume and after it, opposite signs). 1 = the fork's leak
+     * test fit (about -43 dB at volume 15), 0 = off (classic). Per chip, live.
+     */
+    void setLeak6581(double level);
+
+    /**
+     * 6581 envelope DAC at level 0 (the routed envelope-0 leak) as a multiple
+     * of reSIDfp's (1 = classic; the leak test: 0.3-0.5, one chip 1.65). Per
+     * chip; rebuilds the DAC tables, call only on a change.
+     */
+    void setEnvLeak6581(double scale);
 
     /**
      * 6581 voice range: voice signal swing at the filter summer / mixer as a

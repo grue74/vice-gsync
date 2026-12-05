@@ -65,6 +65,7 @@ static const char *preset_resources[] = {
     "SidResid6581DacSlope", "SidResid6581VthOffset", "SidResid6581OpampLoad",
     "SidResid6581VolumeDiv", "SidResid6581OutputStage", "SidResid6581OutputBody",
     "SidResid6581VoiceDC", "SidResid6581SummerShift", "SidResid6581DacSaturation",
+    "SidResid6581LeakLevel", "SidResid6581LeakEnv0",
     NULL
 };
 
@@ -490,6 +491,7 @@ static const char * const profile_resources[] = {
     "SidResid6581DacSlope", "SidResid6581VthOffset", "SidResid6581OpampLoad",
     "SidResid6581VolumeDiv", "SidResid6581OutputStage", "SidResid6581OutputBody",
     "SidResid6581VoiceDC", "SidResid6581SummerShift", "SidResid6581DacSaturation",
+    "SidResid6581LeakLevel", "SidResid6581LeakEnv0",
     NULL
 };
 

@@ -29,6 +29,8 @@
 
 #include "siddefs-fp.h"
 
+#include <cmath>
+
 namespace reSIDfp
 {
 
@@ -119,6 +121,23 @@ private:
     /// Vddt in the normalized voltage scale (for the spread correction).
     double nVddt = 0.;
 
+    /**
+     * Oscillator leak (6581; leak test v2 of the fork's filter test, 2026-12-04/05).
+     * A running oscillator leaks into the output whatever its envelope, its
+     * routing, 3off or the filter mode: one path into the mixer sum (through
+     * the volume), one added after the volume with the opposite sign; they
+     * cancel near volume 3. Both carry the sum of the voices' waveform DAC
+     * outputs, high-passed at ~5 Hz (a stopped oscillator leaks no DC: no
+     * volume-register "digi" from the leak), each voice weighted by its
+     * waveform and, routed into the filter, by the summed envelope of the
+     * routed voices. 0 = off.
+     */
+    double leakThru = 0., leakPast = 0.;
+    float leakTri = 1.f, leakPulse = 1.f, leakNoise = 1.f, leakRouted = 0.f;
+    bool leakOn = false;
+    double leakK = 0.;              // mixer units per waveform DAC unit (lazy)
+    float leakLp[3] = {0.f, 0.f, 0.f};
+
     /// Highpass, bandpass, and lowpass filter modes.
     //@{
     bool hp = false;
@@ -186,6 +205,23 @@ public:
      */
     /// op-amp output loading strength (1 = die estimate, 0 = off) and the
     /// 6581 config's tables
+    /**
+     * Oscillator leak: thru / past = the two paths' strengths (0 = off),
+     * tri / pulse / noise = those waveforms' weight against the sawtooth,
+     * routed = the routed voices' reduction per full envelope.
+     */
+    void setLeak(double thru, double past, float tri, float pulse, float noise, float routed)
+    {
+        leakThru = thru;
+        leakPast = past;
+        leakTri = tri;
+        leakPulse = pulse;
+        leakNoise = noise;
+        leakRouted = routed;
+        leakOn = thru != 0. || past != 0.;
+        leakK = 0.;     // the envelope DAC may have changed
+    }
+
     void setOpampLoad(double strength, const float* invHead, const float* gain, const double* k)
     {
         loadInvHead = invHead;
@@ -349,6 +385,40 @@ uint16_t Filter::clock(Voice& voice1, Voice& voice2, Voice& voice3)
     Vmix += (filt3 || voice3off) ? 0 : getNormalizedMixerVoice(wav3, env3);
     Vmix += filtE ? 0 : getNormalizedMixerVoice(extin, 0);
     Vmix += Vfilt;
+
+    if (unlikely(leakOn))
+    {
+        // mixer units per waveform DAC unit at full envelope: a leak of 1
+        // is the voice itself at full level
+        if (leakK == 0.)
+            leakK = (getNormalizedMixerVoice(voice1.envFull(), 255)
+                - getNormalizedMixerVoice(-voice1.envFull(), 255)) / 2.;
+        Voice* const vv[3] = { &voice1, &voice2, &voice3 };
+        const bool routed[3] = { filt1, filt2, filt3 };
+        float rf = 1.f;
+        {
+            int envSum = 0;
+            for (int i = 0; i < 3; i++)
+                if (routed[i])
+                    envSum += vv[i]->envelope()->output();
+            rf = 1.f - leakRouted * static_cast<float>(envSum) / 255.f;
+            if (rf < 0.f)
+                rf = 0.f;
+        }
+        float s = 0.f;
+        for (int i = 0; i < 3; i++)
+        {
+            const float w = vv[i]->wavOut();
+            leakLp[i] += (w - leakLp[i]) * 3.2e-5f;   // ~5 Hz at 1 MHz
+            const uint8_t wf = vv[i]->wave()->getWaveform();
+            const float g = wf == 1 ? leakTri : (wf == 4 ? leakPulse : (wf == 8 ? leakNoise : 1.f));
+            s += (routed[i] ? rf : 1.f) * g * (w - leakLp[i]);
+        }
+        Vmix += static_cast<int32_t>(std::lround(leakThru * leakK * s));
+        const int32_t out = currentVolume[currentMixer[Vmix]]
+            + static_cast<int32_t>(std::lround(leakPast * leakK * s));
+        return static_cast<uint16_t>(out < 0 ? 0 : (out > 65535 ? 65535 : out));
+    }
 
     return currentVolume[currentMixer[Vmix]];
 }
