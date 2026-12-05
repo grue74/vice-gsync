@@ -77,8 +77,13 @@ int c64turbo_register_read(unsigned int addr, uint8_t *value);
 /* A write to $D0xx: the turbo registers (they also reach the VIC-II) */
 void c64turbo_register_store(unsigned int addr, uint8_t value);
 
-/* After each I/O access: an IEC port access slows down for a while */
-void c64turbo_iec_access(unsigned int addr);
+/* IEC slowdown: 1 MHz for a while after IEC bus activity. Call
+   c64turbo_iec_load() after each I/O read with the value read, and around
+   each I/O write: old = c64turbo_iec_outputs() before the write,
+   c64turbo_iec_store(addr, old) after it. */
+uint8_t c64turbo_iec_outputs(void);
+void c64turbo_iec_load(unsigned int addr, uint8_t value);
+void c64turbo_iec_store(unsigned int addr, uint8_t old_outputs);
 
 void c64turbo_get_state(int *engaged, int *mhz);
 

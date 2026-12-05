@@ -281,7 +281,7 @@ static uint8_t turbo_io_read(unsigned int addr, read_func_ptr_t *tab)
     if (!c64turbo_register_read(addr, &value)) {
         value = tab[addr >> 8]((uint16_t)addr);
     }
-    c64turbo_iec_access(addr);
+    c64turbo_iec_load(addr, value);
     turbo_bus_end();
 
     return value;
@@ -289,10 +289,12 @@ static uint8_t turbo_io_read(unsigned int addr, read_func_ptr_t *tab)
 
 static void turbo_io_store(unsigned int addr, uint8_t value, store_func_ptr_t *tab)
 {
+    uint8_t iec_old = c64turbo_iec_outputs();
+
     turbo_bus_begin(1);
     tab[addr >> 8]((uint16_t)addr, value);
     c64turbo_register_store(addr, value);
-    c64turbo_iec_access(addr);
+    c64turbo_iec_store(addr, iec_old);
     turbo_bus_end();
 }
 

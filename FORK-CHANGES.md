@@ -258,10 +258,23 @@ time then goes into the CPU).
 - **Badlines off** option: the CPU keeps running while the VIC-II fetches
   (about 7 % faster). x64sc ignores BA; x64 skips the VIC-II's cycle
   stealing (`dma_maincpu_steal_disabled` in `dma.c`).
-- **IEC slowdown** (a VICE-only heuristic, on by default): any `$DD00/$DD01`
-  access drops the CPU to 1 MHz for 1000 cycles. Without it, KERNAL and
+- **IEC slowdown** (a VICE-only heuristic, on by default): IEC bus activity
+  drops the CPU to 1 MHz for 1000 cycles. Without it, KERNAL and
   JiffyDOS loads hang at high speeds, because their timing loops are
-  CPU-timed.
+  CPU-timed. What counts as activity: a write to `$DD00` or `$DD02` that
+  changes ATN, CLK or DATA out (bits 3-5), a read of `$DD00` that sees
+  CLK or DATA in (bits 6-7) change since the last read, and any `$DD01`
+  access (parallel cables). Switching the VIC-II bank through `$DD00`
+  (read, change bits 0-1, write back) keeps the turbo speed while the bus is
+  quiet (since 2026-12-05; before, every `$DD00` access slowed down). Once
+  slowed down, other `$DD00` accesses keep it at 1 MHz for up to 20000
+  cycles (about a frame) after the last line change, so a fast loader that
+  reads the same bits for a while (a run of `$00` bytes) doesn't speed up in
+  the middle of a block, but a loop that switches banks all the time can't
+  hold the CPU at 1 MHz for ever. Measured at 48 MHz (x64 and x64sc, a loop
+  counting passes per frame): read `$DD00` 3 -> 14, switch the bank 2 -> 9
+  (the same as with the slowdown off), toggle CLK or ATN stays 2 (1 MHz);
+  KERNAL, JiffyDOS and trap loads still work.
 - Snapshot module `C64TURBO` (optional when reading, so older snapshots
   still load).
 
