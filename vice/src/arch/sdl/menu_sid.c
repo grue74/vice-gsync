@@ -407,8 +407,6 @@ static const ui_menu_entry_t us_buffsize_menu[] = {
 
 #ifdef HAVE_HARDSIDUSB
 UI_MENU_DEFINE_STRING(SidHardSIDUSBDevice)
-UI_MENU_DEFINE_STRING(SidHardSIDUSBPrefer6581)
-UI_MENU_DEFINE_STRING(SidHardSIDUSBPrefer8580)
 UI_MENU_DEFINE_RADIO(SidHardSIDUSBTiming)
 UI_MENU_DEFINE_INT(SidHardSIDUSBLatency)
 UI_MENU_DEFINE_RADIO(SidHardSIDUSBPitch)
@@ -416,10 +414,10 @@ UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocketChip1)
 UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocketChip2)
 UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocketChip3)
 UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocketChip4)
-UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocket1)
-UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocket2)
-UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocket3)
-UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocket4)
+UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocketAddress1)
+UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocketAddress2)
+UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocketAddress3)
+UI_MENU_DEFINE_RADIO(SidHardSIDUSBSocketAddress4)
 
 /** \brief  Show what the HardSID USB unit is doing */
 static UI_MENU_CALLBACK(hsusb_status_callback)
@@ -485,28 +483,72 @@ HSUSB_CHIP_MENU(2)
 HSUSB_CHIP_MENU(3)
 HSUSB_CHIP_MENU(4)
 
-#define HSUSB_SOCKET_ENTRY(n, name, value)                                  \
+#define HSUSB_ADDRESS_ENTRY(n, name, value)                                 \
         {   .string   = name,                                               \
             .type     = MENU_ENTRY_RESOURCE_RADIO,                          \
-            .callback = radio_SidHardSIDUSBSocket##n##_callback,            \
+            .callback = radio_SidHardSIDUSBSocketAddress##n##_callback,     \
             .data     = (ui_callback_data_t)(value)                         \
         },
 
-#define HSUSB_SOCKET_MENU(n)                                                \
-    static const ui_menu_entry_t hsusb_socket##n##_menu[] = {               \
-        HSUSB_SOCKET_ENTRY(n, "Auto (by model)", HARDSIDUSB_SOCKET_AUTO)    \
-        HSUSB_SOCKET_ENTRY(n, "Socket 1", 1)                                \
-        HSUSB_SOCKET_ENTRY(n, "Socket 2", 2)                                \
-        HSUSB_SOCKET_ENTRY(n, "Socket 3", 3)                                \
-        HSUSB_SOCKET_ENTRY(n, "Socket 4", 4)                                \
-        HSUSB_SOCKET_ENTRY(n, "Off", HARDSIDUSB_SOCKET_OFF)                 \
-        SDL_MENU_LIST_END                                                   \
+/* The SID a socket plays: the one at this address */
+#define HSUSB_ADDRESS_MENU(n)                                               \
+    static const ui_menu_entry_t hsusb_address##n##_menu[] = {              \
+        HSUSB_ADDRESS_ENTRY(n, "Not played", 0)                    \
+        HSUSB_ADDRESS_ENTRY(n, "$D400", 0xd400)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D420", 0xd420)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D440", 0xd440)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D460", 0xd460)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D480", 0xd480)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D4A0", 0xd4a0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D4C0", 0xd4c0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D4E0", 0xd4e0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D500", 0xd500)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D520", 0xd520)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D540", 0xd540)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D560", 0xd560)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D580", 0xd580)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D5A0", 0xd5a0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D5C0", 0xd5c0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D5E0", 0xd5e0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D600", 0xd600)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D620", 0xd620)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D640", 0xd640)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D660", 0xd660)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D680", 0xd680)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D6A0", 0xd6a0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D6C0", 0xd6c0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D6E0", 0xd6e0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D700", 0xd700)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D720", 0xd720)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D740", 0xd740)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D760", 0xd760)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D780", 0xd780)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D7A0", 0xd7a0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D7C0", 0xd7c0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$D7E0", 0xd7e0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$DE00", 0xde00)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$DE20", 0xde20)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$DE40", 0xde40)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$DE60", 0xde60)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$DE80", 0xde80)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$DEA0", 0xdea0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$DEC0", 0xdec0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$DEE0", 0xdee0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$DF00", 0xdf00)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$DF20", 0xdf20)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$DF40", 0xdf40)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$DF60", 0xdf60)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$DF80", 0xdf80)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$DFA0", 0xdfa0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$DFC0", 0xdfc0)                             \
+        HSUSB_ADDRESS_ENTRY(n, "$DFE0", 0xdfe0)                             \
+        SDL_MENU_LIST_END                                                     \
     };
 
-HSUSB_SOCKET_MENU(1)
-HSUSB_SOCKET_MENU(2)
-HSUSB_SOCKET_MENU(3)
-HSUSB_SOCKET_MENU(4)
+HSUSB_ADDRESS_MENU(1)
+HSUSB_ADDRESS_MENU(2)
+HSUSB_ADDRESS_MENU(3)
+HSUSB_ADDRESS_MENU(4)
 
 #define HSUSB_SUBMENU(title, menu)                                          \
     {   .string   = title,                                                  \
@@ -540,21 +582,11 @@ static const ui_menu_entry_t hsusb_menu[] = {
     HSUSB_SUBMENU("Socket 3", hsusb_chip3_menu)
     HSUSB_SUBMENU("Socket 4", hsusb_chip4_menu)
     SDL_MENU_ITEM_SEPARATOR,
-    SDL_MENU_ITEM_TITLE("Where each SID plays"),
-    {   .string   = "Auto: a 6581 tries sockets (\"2 3\")",
-        .type     = MENU_ENTRY_RESOURCE_STRING,
-        .callback = string_SidHardSIDUSBPrefer6581_callback,
-        .data     = (ui_callback_data_t)"Sockets a 6581 on auto tries first, in order"
-    },
-    {   .string   = "Auto: an 8580 tries sockets (\"4\")",
-        .type     = MENU_ENTRY_RESOURCE_STRING,
-        .callback = string_SidHardSIDUSBPrefer8580_callback,
-        .data     = (ui_callback_data_t)"Sockets an 8580 on auto tries first, in order"
-    },
-    HSUSB_SUBMENU("SID 1", hsusb_socket1_menu)
-    HSUSB_SUBMENU("SID 2", hsusb_socket2_menu)
-    HSUSB_SUBMENU("SID 3", hsusb_socket3_menu)
-    HSUSB_SUBMENU("SID 4", hsusb_socket4_menu)
+    SDL_MENU_ITEM_TITLE("Address each socket plays (its SID)"),
+    HSUSB_SUBMENU("Socket 1 address", hsusb_address1_menu)
+    HSUSB_SUBMENU("Socket 2 address", hsusb_address2_menu)
+    HSUSB_SUBMENU("Socket 3 address", hsusb_address3_menu)
+    HSUSB_SUBMENU("Socket 4 address", hsusb_address4_menu)
     SDL_MENU_LIST_END
 };
 

@@ -12,16 +12,14 @@
  * $VICERES SidHardSIDUSBTiming         x64 x64sc xscpu64 x128 vsid
  * $VICERES SidHardSIDUSBLatency        x64 x64sc xscpu64 x128 vsid
  * $VICERES SidHardSIDUSBPitch          x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBPrefer6581     x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBPrefer8580     x64 x64sc xscpu64 x128 vsid
  * $VICERES SidHardSIDUSBSocketChip1    x64 x64sc xscpu64 x128 vsid
  * $VICERES SidHardSIDUSBSocketChip2    x64 x64sc xscpu64 x128 vsid
  * $VICERES SidHardSIDUSBSocketChip3    x64 x64sc xscpu64 x128 vsid
  * $VICERES SidHardSIDUSBSocketChip4    x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBSocket1        x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBSocket2        x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBSocket3        x64 x64sc xscpu64 x128 vsid
- * $VICERES SidHardSIDUSBSocket4        x64 x64sc xscpu64 x128 vsid
+ * $VICERES SidHardSIDUSBSocketAddress1 x64 x64sc xscpu64 x128 vsid
+ * $VICERES SidHardSIDUSBSocketAddress2 x64 x64sc xscpu64 x128 vsid
+ * $VICERES SidHardSIDUSBSocketAddress3 x64 x64sc xscpu64 x128 vsid
+ * $VICERES SidHardSIDUSBSocketAddress4 x64 x64sc xscpu64 x128 vsid
  */
 
 /*
@@ -83,19 +81,72 @@ static const vice_gtk3_combo_entry_int_t hsusb_chips[] = {
     VICE_GTK3_COMBO_ENTRY_INT_LIST_END
 };
 
-/** \brief  Values of SidHardSIDUSBSocket<n> */
-static const vice_gtk3_combo_entry_int_t hsusb_sockets[] = {
-    { "Auto (by model)",    HARDSIDUSB_SOCKET_AUTO },
-    { "Socket 1",           1 },
-    { "Socket 2",           2 },
-    { "Socket 3",           3 },
-    { "Socket 4",           4 },
-    { "Off",                HARDSIDUSB_SOCKET_OFF },
-    VICE_GTK3_COMBO_ENTRY_INT_LIST_END
-};
+/** \brief  Values of SidHardSIDUSBSocketAddress<n>: not played, $D400-$D7E0,
+ *          $DE00-$DFE0 (made once)
+ */
+static vice_gtk3_combo_entry_int_t hsusb_addresses[1 + 32 + 16 + 1];
+
+/** \brief  Names of the addresses in hsusb_addresses */
+static char hsusb_address_names[32 + 16][8];
 
 /** \brief  The status line */
 static GtkWidget *hsusb_status = NULL;
+
+/** \brief  What each socket plays, next to its address */
+static GtkWidget *hsusb_socket_plays[HARDSIDUSB_SOCKETS];
+
+/** \brief  Fill hsusb_addresses (once) */
+static void hsusb_addresses_init(void)
+{
+    static char not_played[] = "Not played";
+    int n = 0;
+    int a;
+
+    if (hsusb_addresses[0].name != NULL) {
+        return;
+    }
+    hsusb_addresses[n].name = not_played;
+    hsusb_addresses[n].id = 0;
+    n++;
+    for (a = 0xd400; a <= 0xdfe0; a += 0x20) {
+        if (a >= 0xd800 && a < 0xde00) {
+            continue;
+        }
+        g_snprintf(hsusb_address_names[n - 1], sizeof hsusb_address_names[0], "$%04X",
+                   (unsigned int)a);
+        hsusb_addresses[n].name = hsusb_address_names[n - 1];
+        hsusb_addresses[n].id = a;
+        n++;
+    }
+    hsusb_addresses[n].name = NULL;
+    hsusb_addresses[n].id = -1;
+}
+
+/** \brief  Show what each socket plays */
+static void hsusb_sockets_update(void)
+{
+    int s;
+
+    for (s = 0; s < HARDSIDUSB_SOCKETS; s++) {
+        int sid;
+        char text[64];
+
+        if (hsusb_socket_plays[s] == NULL) {
+            continue;
+        }
+        sid = hardsidusb_socket_sid(s);
+        if (sid >= 0) {
+            g_snprintf(text, sizeof text, "SID #%d", sid + 1);
+        } else if (sid == HARDSIDUSB_SOCKET_NO_SID) {
+            g_snprintf(text, sizeof text, "silent: no SID at this address");
+        } else if (sid == HARDSIDUSB_SOCKET_TAKEN) {
+            g_snprintf(text, sizeof text, "silent: add another SID at this address");
+        } else {
+            g_snprintf(text, sizeof text, "-");
+        }
+        gtk_label_set_text(GTK_LABEL(hsusb_socket_plays[s]), text);
+    }
+}
 
 /** \brief  The timer that refreshes it */
 static guint hsusb_status_timer = 0;
@@ -135,9 +186,9 @@ static gboolean hsusb_status_update(gpointer data)
             hardsidusb_status_text(text, sizeof text);
         } else {
             g_snprintf(text, sizeof text,
-                       "Not in use: choose \"HardSID USB 6581\" or \"HardSID USB 8580\" "
-                       "as the SID engine on the SID page.");
+                       "Not in use: choose \"HardSID USB\" as the SID engine on the SID page.");
         }
+        hsusb_sockets_update();
         mainlock_release();
         gtk_label_set_text(GTK_LABEL(hsusb_status), text);
     }
@@ -156,6 +207,7 @@ static void on_destroy(GtkWidget *widget, gpointer data)
         hsusb_status_timer = 0;
     }
     hsusb_status = NULL;
+    memset(hsusb_socket_plays, 0, sizeof hsusb_socket_plays);
 }
 
 /** \brief  Create the unit combo: "auto" and the units plugged in now
@@ -200,54 +252,6 @@ static GtkWidget *create_device_combo(void)
         lib_free(entries[i].value);
     }
     return combo;
-}
-
-/** \brief  A favourite list was edited: set it when it is valid, else
- *          show what is wrong
- *
- * \param[in]   editable    the entry
- * \param[in]   data        the resource name
- */
-static void on_prefer_changed(GtkEditable *editable, gpointer data)
-{
-    GtkEntry *entry = GTK_ENTRY(editable);
-    const char *text = gtk_entry_get_text(entry);
-    char normalised[16];
-
-    if (hardsidusb_prefer_check(text, normalised, sizeof normalised) == 0) {
-        gtk_entry_set_icon_from_icon_name(entry, GTK_ENTRY_ICON_SECONDARY, NULL);
-        gtk_widget_set_tooltip_text(GTK_WIDGET(entry), NULL);
-        resources_set_string((const char *)data, normalised);
-    } else {
-        gtk_entry_set_icon_from_icon_name(entry, GTK_ENTRY_ICON_SECONDARY,
-                                          "dialog-warning-symbolic");
-        gtk_entry_set_icon_tooltip_text(entry, GTK_ENTRY_ICON_SECONDARY,
-                                        "Sockets 1-4, each once, for example \"2 3\"; "
-                                        "not used until it is valid");
-        gtk_widget_set_tooltip_text(GTK_WIDGET(entry),
-                                    "Sockets 1-4, each once, for example \"2 3\"; "
-                                    "not used until it is valid");
-    }
-}
-
-/** \brief  Make the entry of a favourite list
- *
- * \param[in]   resource    SidHardSIDUSBPrefer6581 or SidHardSIDUSBPrefer8580
- *
- * \return  GtkEntry
- */
-static GtkWidget *create_prefer_entry(const char *resource)
-{
-    GtkWidget *entry = gtk_entry_new();
-    const char *value = NULL;
-
-    resources_get_string(resource, &value);
-    gtk_entry_set_text(GTK_ENTRY(entry), value != NULL ? value : "");
-    gtk_entry_set_placeholder_text(GTK_ENTRY(entry), "lowest first");
-    gtk_entry_set_width_chars(GTK_ENTRY(entry), 10);
-    gtk_entry_set_max_length(GTK_ENTRY(entry), 15);
-    g_signal_connect(entry, "changed", G_CALLBACK(on_prefer_changed), (gpointer)resource);
-    return entry;
 }
 
 #endif /* HAVE_HARDSIDUSB */
@@ -313,38 +317,36 @@ GtkWidget *settings_hardsidusb_widget_create(GtkWidget *parent)
     gtk_widget_set_margin_top(label, 8);
     gtk_grid_attach(GTK_GRID(grid), label, 0, row++, 4, 1);
 
+    hsusb_addresses_init();
     sockets = vice_gtk3_grid_new_spaced(16, 8);
-    gtk_grid_attach(GTK_GRID(sockets), label_new("Chip in socket"), 0, 0, 1, 1);
-    gtk_grid_attach(GTK_GRID(sockets), label_new("Plays on"), 0, 2, 1, 1);
+    gtk_grid_attach(GTK_GRID(sockets), label_new("Socket"), 0, 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(sockets), label_new("Chip"), 1, 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(sockets), label_new("Address"), 2, 0, 1, 1);
+    gtk_grid_attach(GTK_GRID(sockets), label_new("Plays"), 3, 0, 1, 1);
     for (i = 1; i <= HARDSIDUSB_SOCKETS; i++) {
         char text[16];
+        GtkWidget *combo;
 
         g_snprintf(text, sizeof text, "%d", i);
-        gtk_grid_attach(GTK_GRID(sockets), label_new(text), i, 0, 1, 1);
+        gtk_grid_attach(GTK_GRID(sockets), label_new(text), 0, i, 1, 1);
         gtk_grid_attach(GTK_GRID(sockets),
                         vice_gtk3_resource_combo_int_new_sprintf("SidHardSIDUSBSocketChip%d",
                                                                  hsusb_chips, i),
-                        i, 1, 1, 1);
-        g_snprintf(text, sizeof text, "SID %d", i);
-        gtk_grid_attach(GTK_GRID(sockets), label_new(text), i, 2, 1, 1);
-        gtk_grid_attach(GTK_GRID(sockets),
-                        vice_gtk3_resource_combo_int_new_sprintf("SidHardSIDUSBSocket%d",
-                                                                 hsusb_sockets, i),
-                        i, 3, 1, 1);
+                        1, i, 1, 1);
+        combo = vice_gtk3_resource_combo_int_new_sprintf("SidHardSIDUSBSocketAddress%d",
+                                                         hsusb_addresses, i);
+        gtk_widget_set_tooltip_text(combo,
+                "The SID this socket plays: the one at this address (SID #1 is"
+                " $D400, the extra SIDs are set on the SID page)");
+        gtk_grid_attach(GTK_GRID(sockets), combo, 2, i, 1, 1);
+        hsusb_socket_plays[i - 1] = label_new("");
+        gtk_grid_attach(GTK_GRID(sockets), hsusb_socket_plays[i - 1], 3, i, 1, 1);
     }
     gtk_grid_attach(GTK_GRID(grid), sockets, 0, row++, 4, 1);
-
-    /* where a SID on "auto" goes first, by its model */
-    gtk_grid_attach(GTK_GRID(grid), label_new("Auto: a 6581 tries"), 0, row, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), create_prefer_entry("SidHardSIDUSBPrefer6581"),
-                    1, row, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), label_new("an 8580 tries"), 2, row, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), create_prefer_entry("SidHardSIDUSBPrefer8580"),
-                    3, row, 1, 1);
-    row++;
-    label = label_new("<small>Sockets 1-4 in order, each once, for example \"2 3\": the first "
-                      "free of them, then any socket holding the model, then the other model. "
-                      "Empty: the lowest socket holding the model.</small>");
+    label = label_new("<small>Each socket plays the SID at its address. VICE has SID #1 at "
+                      "$D400 and the extra SIDs where the SID page puts them: a socket at "
+                      "an address without a SID stays silent. Two sockets at one address "
+                      "need two SIDs there (an extra SID can share an address).</small>");
     gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
     gtk_label_set_max_width_chars(GTK_LABEL(label), 60);
     gtk_grid_attach(GTK_GRID(grid), label, 0, row++, 4, 1);
