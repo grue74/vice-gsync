@@ -76,7 +76,12 @@ static gulong frame_clock_update_handler;
  */
 static void vsid_ui_update(void)
 {
-    vsid_state_t *state = vsid_state_lock();
+    vsid_state_t *state;
+
+    /* SID panel: a tune's SID setup is set when its driver starts */
+    vsid_mixer_widget_update();
+
+    state = vsid_state_lock();
 
     /* play time */
     if (state->current_time != state->new_time) {

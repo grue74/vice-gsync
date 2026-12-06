@@ -44,7 +44,11 @@
 #include "util.h"
 #include "vice_gtk3.h"
 
+#include "sid.h"
+#include "sound.h"
+
 #include "sidfilterpresets.h"
+#include "vsidmixerwidget.h"
 #include "sidprofilefile.h"
 
 
@@ -466,6 +470,26 @@ static GPtrArray *profile_list = NULL;
 /** \brief  Name of the last selected profile (shared by the settings page and
  *          VSID), or NULL */
 static char *chip_profile_selected = NULL;
+
+/** \brief  Remember SID #1's profile, also for the next run (SidProfile) */
+static void chip_profile_remember(const char *name)
+{
+    g_free(chip_profile_selected);
+    chip_profile_selected = g_strdup(name);
+    resources_set_string("SidProfile", name != NULL ? name : "");
+}
+
+/** \brief  After a start: SID #1's profile of the last run (SidProfile) */
+static void chip_profile_recall(void)
+{
+    const char *name = NULL;
+
+    if (chip_profile_selected == NULL
+            && resources_get_string("SidProfile", &name) == 0
+            && name != NULL && *name != '\0') {
+        chip_profile_selected = g_strdup(name);
+    }
+}
 
 /** \brief  Folder of the last imported or exported profile file (this run
  *          only), or NULL: the Import/Export file dialogs open there */
@@ -1095,8 +1119,9 @@ static void chip_profile_set_tooltip(GtkWidget *combo, const profile_entry_t *e)
             "Filter settings fitted to recordings of real 6581 chips. Sets every "
             "reSIDfp 6581 filter value (not the 8580 or reSID ones); change any of "
             "them afterwards, or save your own as a filter setting.%s\n\n"
-            "Import... adds a profile file (.xml); Export... saves the current "
-            "settings as one, to share. Imported profiles are kept in\n%s\n"
+            "Import profile... (below the list) adds a profile file (.xml); "
+            "Export profile... saves a SID's settings as one, to share. Imported "
+            "profiles are kept in\n%s\n"
             "(delete a file there to remove it; an imported profile with the name "
             "of a built-in one replaces it until then).", info->str, dir);
     gtk_widget_set_tooltip_text(combo, text);
@@ -1140,8 +1165,7 @@ static void on_chip_profile_changed(GtkComboBox *self, gpointer data)
             } else {
                 chip_profile_apply(e->values);
             }
-            g_free(chip_profile_selected);
-            chip_profile_selected = g_strdup(e->name);  /* remember selected profile */
+            chip_profile_remember(e->name);   /* remember selected profile */
             chip_profile_set_tooltip(GTK_WIDGET(self), e);
             if (on_applied != NULL) {
                 on_applied();
@@ -1252,10 +1276,24 @@ static int ask_name_taken(GtkWindow *parent, char **name)
     }
 }
 
-/** \brief  Import dialog closed: check, apply and keep the profile */
-static void on_import_file(GtkDialog *dialog, gchar *filename, gpointer combo)
+/** \brief  SID #1's profile lists that exist now (an import shows in all) */
+static GSList *chip_combos = NULL;
+
+/** \brief  A SID #1 profile list is gone */
+static void on_chip_combo_destroy(GtkWidget *combo, gpointer data)
 {
-    GtkWindow *parent = parent_of(GTK_WIDGET(combo));
+    chip_combos = g_slist_remove(chip_combos, combo);
+}
+
+/** \brief  Import dialog closed: check, apply to SID #1 and keep the profile
+ *
+ * \param[in]   button  the Import... button (referenced while the dialog is
+ *                      open), with the host's "on-applied" callback
+ */
+static void on_import_file(GtkDialog *dialog, gchar *filename, gpointer button)
+{
+    GtkWindow *parent = parent_of(GTK_WIDGET(button));
+    GSList *l;
     sid_profile_file_t *p = NULL;
     char *error = NULL;
     char *base = NULL;
@@ -1266,7 +1304,7 @@ static void on_import_file(GtkDialog *dialog, gchar *filename, gpointer combo)
 
     gtk_widget_destroy(GTK_WIDGET(dialog));
     if (filename == NULL) {
-        g_object_unref(combo);
+        g_object_unref(button);
         return;
     }
     profile_last_dir_update(filename);
@@ -1326,14 +1364,15 @@ static void on_import_file(GtkDialog *dialog, gchar *filename, gpointer combo)
         }
     }
     profiles_rebuild();
-    g_free(chip_profile_selected);
-    chip_profile_selected = g_strdup(p->name);
-    chip_profile_combo_fill(GTK_WIDGET(combo), chip_profile_selected);
+    chip_profile_remember(p->name);
     idx = profile_find(p->name);
-    chip_profile_set_tooltip(GTK_WIDGET(combo),
-                             idx >= 0 ? g_ptr_array_index(profile_list, idx) : NULL);
+    for (l = chip_combos; l != NULL; l = l->next) {
+        chip_profile_combo_fill(GTK_WIDGET(l->data), chip_profile_selected);
+        chip_profile_set_tooltip(GTK_WIDGET(l->data),
+                                 idx >= 0 ? g_ptr_array_index(profile_list, idx) : NULL);
+    }
     {
-        void (*on_applied)(void) = g_object_get_data(G_OBJECT(combo), "on-applied");
+        void (*on_applied)(void) = g_object_get_data(G_OBJECT(button), "on-applied");
 
         if (on_applied != NULL) {
             on_applied();
@@ -1347,21 +1386,21 @@ done:
     g_free(error);
     g_free(filename);
     sid_profile_file_free(p);
-    g_object_unref(combo);      /* taken when the dialog opened */
+    g_object_unref(button);     /* taken when the dialog opened */
 }
 
 /** \brief  "Import..." button: choose a profile file */
-static void on_import_clicked(GtkWidget *button, gpointer combo)
+static void on_import_clicked(GtkWidget *button, gpointer data)
 {
     static const char *patterns[] = { "*.xml", NULL };
     GtkWidget *dialog;
 
-    /* the VSID panel may be rebuilt while the dialog is open: keep the combo
+    /* the VSID panel may be rebuilt while the dialog is open: keep the button
      * alive until on_import_file() (also called on cancel) drops it */
-    g_object_ref(combo);
+    g_object_ref(button);
     dialog = vice_gtk3_open_file_dialog("Import a SID chip profile",
                                         "SID profiles (*.xml)", patterns,
-                                        profile_last_dir, on_import_file, combo);
+                                        profile_last_dir, on_import_file, button);
     gtk_widget_show(dialog);
 }
 
@@ -1444,26 +1483,146 @@ static GtkWidget *add_entry_row(GtkWidget *grid, int row, const char *label,
     return e;
 }
 
-/** \brief  "Export..." button: name the current settings, then save them */
-static void on_export_clicked(GtkWidget *button, gpointer combo)
+static gboolean values_lookup(const char *data, const char *name, int *value);
+
+/** \brief  Own profile name of an extra SID, or NULL ("Same as SID #1") */
+static const char *extra_profile_name(int chipno)
 {
-    GtkWindow *parent = parent_of(GTK_WIDGET(combo));
+    const char *name = NULL;
+
+    if (chipno > 0) {
+        resources_get_string_sprintf("Sid%dProfile", &name, chipno + 1);
+    }
+    return (name != NULL && *name != '\0') ? name : NULL;
+}
+
+/** \brief  Settings of a SID to export: its own, or SID #1's (g_free()) */
+static char *export_values(int chipno)
+{
+    const char *data = NULL;
+
+    if (extra_profile_name(chipno) != NULL) {
+        resources_get_string_sprintf("Sid%dProfileData", &data, chipno + 1);
+        if (data != NULL) {
+            return sid_profile_full_values(data);
+        }
+    }
+    return sid_profile_full_values(NULL);
+}
+
+/** \brief  The listed profile whose values a SID still has, or NULL */
+static const profile_entry_t *export_source(int chipno, const char *values)
+{
+    const char *own = extra_profile_name(chipno);
+    const profile_entry_t *e;
+    int idx;
+    int i;
+
+    chip_profile_recall();
+    idx = profile_find(own != NULL ? own : chip_profile_selected);
+    if (idx < 0) {
+        return NULL;
+    }
+    e = g_ptr_array_index(profile_list, idx);
+    for (i = 0; profile_resources[i] != NULL; i++) {
+        int want;
+        int have;
+
+        if (values_lookup(e->values, profile_resources[i], &want)
+                && (!values_lookup(values, profile_resources[i], &have) || have != want)) {
+            return NULL;
+        }
+    }
+    return e;
+}
+
+/** \brief  Fields of the export dialog */
+typedef struct export_dialog_s {
+    GtkWidget *name_e;  /**< name entry */
+    GtkWidget *chip_e;  /**< chip markings entry */
+    GtkWidget *desc_e;  /**< description entry */
+} export_dialog_t;
+
+/** \brief  Chosen SID of the export dialog (chip number, 0 = SID #1) */
+static int export_chosen(GtkWidget *sid_combo)
+{
+    const char *id = gtk_combo_box_get_active_id(GTK_COMBO_BOX(sid_combo));
+
+    return id != NULL ? atoi(id) : 0;
+}
+
+/** \brief  Export dialog: another SID chosen, its texts in the fields */
+static void on_export_sid_changed(GtkWidget *sid_combo, gpointer data)
+{
+    export_dialog_t *d = data;
+    int chipno = export_chosen(sid_combo);
+    char *values = export_values(chipno);
+    const profile_entry_t *src = export_source(chipno, values);
+    const char *name = src != NULL ? src->name : extra_profile_name(chipno);
+
+    gtk_entry_set_text(GTK_ENTRY(d->name_e), name != NULL ? name : "My 6581 profile");
+    gtk_entry_set_text(GTK_ENTRY(d->chip_e),
+                       src != NULL && src->chip != NULL ? src->chip : "");
+    gtk_entry_set_text(GTK_ENTRY(d->desc_e),
+                       src != NULL && src->description != NULL ? src->description : "");
+    g_free(values);
+}
+
+/** \brief  List of the SIDs that can be exported: SID #1, and the extra SIDs
+ *          in use that are reSIDfp 6581s
+ */
+static GtkWidget *export_sid_combo_create(void)
+{
+    GtkWidget *combo = gtk_combo_box_text_new();
+    int engine = 0;
+    int extras = 0;
+    int n;
+
+    resources_get_int("SidEngine", &engine);
+    resources_get_int("SidStereo", &extras);
+    gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), "0", "SID #1 ($D400)");
+    for (n = 1; n <= extras && n < SOUND_SIDS_MAX; n++) {
+        const char *own = extra_profile_name(n);
+        int address = 0;
+        char id[8];
+        char *text;
+
+        if (engine != SID_ENGINE_RESIDFP || sid_get_chip_model(n) != SID_MODEL_6581) {
+            continue;
+        }
+        resources_get_int_sprintf("Sid%dAddressStart", &address, n + 1);
+        g_snprintf(id, sizeof id, "%d", n);
+        if (own != NULL) {
+            text = g_strdup_printf("SID #%d ($%04X): %s", n + 1, (unsigned int)address, own);
+        } else {
+            text = g_strdup_printf("SID #%d ($%04X): same as SID #1", n + 1,
+                                   (unsigned int)address);
+        }
+        gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), id, text);
+        g_free(text);
+    }
+    gtk_combo_box_set_active(GTK_COMBO_BOX(combo), 0);
+    gtk_widget_set_tooltip_text(combo,
+            "Whose 6581 filter settings go into the file: SID #1's, or an extra"
+            " SID's own settings");
+    return combo;
+}
+
+/** \brief  "Export..." button: choose a SID, name its settings, save them */
+static void on_export_clicked(GtkWidget *button, gpointer data)
+{
+    GtkWindow *parent = parent_of(button);
     sid_profile_file_t *p = profile_from_current();
-    const profile_entry_t *sel = NULL;
+    export_dialog_t d;
     GtkWidget *dialog;
     GtkWidget *grid;
+    GtkWidget *sid_combo;
     GtkWidget *name_e;
     GtkWidget *chip_e;
     GtkWidget *desc_e;
     GtkWidget *save;
     char *fname;
-    int idx;
 
-    /* start from the chosen profile's texts if the settings are still its own */
-    idx = profile_find(chip_profile_selected);
-    if (idx >= 0 && chip_profile_matches(((profile_entry_t *)g_ptr_array_index(profile_list, idx))->values)) {
-        sel = g_ptr_array_index(profile_list, idx);
-    }
     dialog = gtk_dialog_new_with_buttons("Export SID profile", parent,
                                          GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
                                          "Cancel", GTK_RESPONSE_CANCEL,
@@ -1475,16 +1634,29 @@ static void on_export_clicked(GtkWidget *button, gpointer combo)
     gtk_container_set_border_width(GTK_CONTAINER(grid), 12);
     {
         GtkWidget *note = gtk_label_new(
-                "Saves the current reSIDfp 6581 filter settings as a profile file that\n"
+                "Saves the reSIDfp 6581 filter settings of a SID as a profile file that\n"
                 "others can import (vice-gsync " SID_PROFILE_RELEASE " or newer).");
 
         gtk_label_set_xalign(GTK_LABEL(note), 0.0f);
         gtk_grid_attach(GTK_GRID(grid), note, 0, 0, 2, 1);
     }
-    name_e = add_entry_row(grid, 1, "Name", sel != NULL ? sel->name : "My 6581 profile",
-                           SID_PROFILE_MAX_NAME);
-    chip_e = add_entry_row(grid, 2, "Chip (markings)", sel != NULL ? sel->chip : NULL, 200);
-    desc_e = add_entry_row(grid, 3, "Description", sel != NULL ? sel->description : NULL, 2000);
+    {
+        GtkWidget *l = gtk_label_new("SID");
+
+        gtk_label_set_xalign(GTK_LABEL(l), 0.0f);
+        sid_combo = export_sid_combo_create();
+        gtk_grid_attach(GTK_GRID(grid), l, 0, 1, 1, 1);
+        gtk_grid_attach(GTK_GRID(grid), sid_combo, 1, 1, 1, 1);
+    }
+    name_e = add_entry_row(grid, 2, "Name", NULL, SID_PROFILE_MAX_NAME);
+    chip_e = add_entry_row(grid, 3, "Chip (markings)", NULL, 200);
+    desc_e = add_entry_row(grid, 4, "Description", NULL, 2000);
+    d.name_e = name_e;
+    d.chip_e = chip_e;
+    d.desc_e = desc_e;
+    /* start from the profile's texts if the SID's settings are still its own */
+    on_export_sid_changed(sid_combo, &d);
+    g_signal_connect(G_OBJECT(sid_combo), "changed", G_CALLBACK(on_export_sid_changed), &d);
     gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), grid,
                        TRUE, TRUE, 0);
     gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
@@ -1505,6 +1677,8 @@ static void on_export_clicked(GtkWidget *button, gpointer combo)
     }
     p->chip = g_strstrip(g_strdup(gtk_entry_get_text(GTK_ENTRY(chip_e))));
     p->description = g_strstrip(g_strdup(gtk_entry_get_text(GTK_ENTRY(desc_e))));
+    g_free(p->values);
+    p->values = export_values(export_chosen(sid_combo));
     gtk_widget_destroy(dialog);
 
     fname = profile_file_name(p->name);
@@ -1519,11 +1693,278 @@ static void on_export_clicked(GtkWidget *button, gpointer combo)
  * \param[in]   on_applied  called after a profile was set (may be NULL), so
  *                          the host can show the new values on its sliders
  */
+/** \brief  Value of a setting in "Resource=value;..." (FALSE: not there) */
+static gboolean values_lookup(const char *data, const char *name, int *value)
+{
+    size_t len = strlen(name);
+    const char *c = data;
+
+    while (c != NULL && *c != '\0') {
+        if (strncmp(c, name, len) == 0 && c[len] == '=') {
+            *value = atoi(c + len + 1);
+            return TRUE;
+        }
+        c = strchr(c, ';');
+        if (c != NULL) {
+            c++;
+        }
+    }
+    return FALSE;
+}
+
+char *sid_profile_full_values(const char *data)
+{
+    GString *v = g_string_new(NULL);
+    int i;
+
+    for (i = 0; profile_resources[i] != NULL; i++) {
+        int value = 0;
+
+        if (resources_query_type(profile_resources[i]) != RES_INTEGER) {
+            continue;
+        }
+        if (data == NULL) {
+            resources_get_int(profile_resources[i], &value);
+        } else if (!values_lookup(data, profile_resources[i], &value)) {
+            resources_get_default_value(profile_resources[i], &value);
+        }
+        g_string_append_printf(v, "%s%s=%d", v->len ? ";" : "", profile_resources[i], value);
+    }
+    return g_string_free(v, FALSE);
+}
+
+gboolean sid_profile_is_listed(const char *name)
+{
+    profiles_rebuild();
+    return name != NULL && *name != '\0' && profile_find(name) >= 0;
+}
+
+char *sid_profile_save_values(GtkWidget *from, const char *values, const char *suggested)
+{
+    GtkWindow *parent = parent_of(from);
+    GtkWidget *dialog;
+    GtkWidget *grid;
+    GtkWidget *name_e;
+    GtkWidget *chip_e;
+    GtkWidget *desc_e;
+    sid_profile_file_t *p;
+    char *name = NULL;
+    char *dir;
+    char *dest = NULL;
+    char *xml;
+    int idx;
+    GError *err = NULL;
+
+    profiles_rebuild();
+    dialog = gtk_dialog_new_with_buttons("Save as profile", parent,
+                                         GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+                                         "Cancel", GTK_RESPONSE_CANCEL,
+                                         "Save", GTK_RESPONSE_ACCEPT,
+                                         NULL);
+    grid = gtk_grid_new();
+    gtk_grid_set_row_spacing(GTK_GRID(grid), 6);
+    gtk_grid_set_column_spacing(GTK_GRID(grid), 8);
+    gtk_container_set_border_width(GTK_CONTAINER(grid), 12);
+    {
+        GtkWidget *note = gtk_label_new(
+                "Keeps these settings as a profile: it is in every SID's profile list\n"
+                "from now on, and Export... can save it for others.");
+
+        gtk_label_set_xalign(GTK_LABEL(note), 0.0f);
+        gtk_grid_attach(GTK_GRID(grid), note, 0, 0, 2, 1);
+    }
+    name_e = add_entry_row(grid, 1, "Name", suggested, SID_PROFILE_MAX_NAME);
+    chip_e = add_entry_row(grid, 2, "Chip (markings)", NULL, 200);
+    desc_e = add_entry_row(grid, 3, "Description", NULL, 2000);
+    gtk_box_pack_start(GTK_BOX(gtk_dialog_get_content_area(GTK_DIALOG(dialog))), grid,
+                       TRUE, TRUE, 0);
+    gtk_dialog_set_default_response(GTK_DIALOG(dialog), GTK_RESPONSE_ACCEPT);
+    gtk_widget_show_all(dialog);
+
+    for (;;) {
+        if (gtk_dialog_run(GTK_DIALOG(dialog)) != GTK_RESPONSE_ACCEPT) {
+            gtk_widget_destroy(dialog);
+            return NULL;
+        }
+        g_free(name);
+        name = g_strstrip(g_strdup(gtk_entry_get_text(GTK_ENTRY(name_e))));
+        if (name[0] == '\0') {
+            gtk_widget_grab_focus(name_e);
+            continue;
+        }
+        idx = profile_find(name);
+        if (idx < 0) {
+            break;
+        }
+        if (((profile_entry_t *)g_ptr_array_index(profile_list, idx))->path == NULL) {
+            vice_gtk3_message_error(GTK_WINDOW(dialog), "Save as profile",
+                                    "\"%s\" is a built-in profile: choose another name.", name);
+            gtk_widget_grab_focus(name_e);
+            continue;
+        }
+        {
+            GtkWidget *ask = gtk_message_dialog_new(GTK_WINDOW(dialog),
+                    GTK_DIALOG_MODAL | GTK_DIALOG_DESTROY_WITH_PARENT,
+                    GTK_MESSAGE_QUESTION, GTK_BUTTONS_YES_NO,
+                    "A profile called \"%s\" is there already. Replace it?", name);
+            int r = gtk_dialog_run(GTK_DIALOG(ask));
+
+            gtk_widget_destroy(ask);
+            if (r == GTK_RESPONSE_YES) {
+                dest = g_strdup(((profile_entry_t *)g_ptr_array_index(profile_list, idx))->path);
+                break;
+            }
+            gtk_widget_grab_focus(name_e);
+        }
+    }
+
+    p = g_new0(sid_profile_file_t, 1);
+    p->name = g_strdup(name);
+    p->values = g_strdup(values);
+    p->chip = g_strstrip(g_strdup(gtk_entry_get_text(GTK_ENTRY(chip_e))));
+    p->description = g_strstrip(g_strdup(gtk_entry_get_text(GTK_ENTRY(desc_e))));
+    p->level = SID_PROFILE_LEVEL;
+    p->release = g_strdup(SID_PROFILE_RELEASE);
+    gtk_widget_destroy(dialog);
+
+    dir = profile_dir();
+    g_mkdir_with_parents(dir, 0755);
+    if (dest == NULL) {
+        char *fname = profile_file_name(name);
+        int n;
+
+        dest = g_build_filename(dir, fname, NULL);
+        for (n = 2; g_file_test(dest, G_FILE_TEST_EXISTS) && n < 1000; n++) {
+            char *alt = g_strdup_printf("%.*s-%d.xml", (int)strlen(fname) - 4, fname, n);
+
+            g_free(dest);
+            dest = g_build_filename(dir, alt, NULL);
+            g_free(alt);
+        }
+        g_free(fname);
+    }
+    xml = sid_profile_file_to_xml(p);
+    if (!g_file_set_contents(dest, xml, -1, &err)) {
+        vice_gtk3_message_error(parent, "Save as profile",
+                                "Cannot write %s: %s", dest, err->message);
+        g_error_free(err);
+        g_free(name);
+        name = NULL;
+    } else {
+        log_message(LOG_DEFAULT, "SID profile \"%s\" saved to %s", name, dest);
+    }
+    profiles_rebuild();
+    g_free(xml);
+    g_free(dest);
+    g_free(dir);
+    sid_profile_file_free(p);
+    return name;
+}
+
+/** \brief  Extra SID profile list (changed): set Sid<n>ProfileData, then
+ *          Sid<n>Profile (the SID is set up again with them)
+ */
+static void on_extra_profile_changed(GtkComboBox *self, gpointer data)
+{
+    int chipno = GPOINTER_TO_INT(data);
+    GtkTreeIter iter;
+    gchar *name = NULL;
+    int index;
+
+    if (!gtk_combo_box_get_active_iter(self, &iter)) {
+        return;
+    }
+    sid_profile_editor_close(chipno);
+    gtk_tree_model_get(gtk_combo_box_get_model(self), &iter, 0, &name, -1);
+    if (name == NULL || *name == '\0') {
+        resources_set_string_sprintf("Sid%dProfile", "", chipno + 1);
+    } else {
+        index = profile_find(name);
+        if (index >= 0) {
+            profile_entry_t *e = g_ptr_array_index(profile_list, index);
+
+            resources_set_string_sprintf("Sid%dProfileData", e->values, chipno + 1);
+        }
+        /* a missing one keeps the values it was set with */
+        resources_set_string_sprintf("Sid%dProfile", name, chipno + 1);
+    }
+    g_free(name);
+}
+
+/** \brief  Create the chip profile list of an extra SID
+ *
+ * "Same as SID #1" first, then every built-in and imported profile. A profile
+ * set earlier that is no longer in the list (a deleted import) is shown as
+ * missing and keeps its values; a built-in or imported one gets its current
+ * values (a newer VICE may have refitted it).
+ *
+ * \param[in]   chipno  number of the SID, 1 for SID #2
+ *
+ * \return  GtkComboBox
+ */
+GtkWidget *sid_extra_profile_combo_create(int chipno)
+{
+    GtkWidget       *combo;
+    GtkCellRenderer *renderer;
+    GtkListStore    *model;
+    GtkTreeIter      iter;
+    const char      *current = NULL;
+    int              active = 0;
+    int              row = 1;
+    guint            i;
+
+    profiles_rebuild();
+    resources_get_string_sprintf("Sid%dProfile", &current, chipno + 1);
+
+    model = gtk_list_store_new(2, G_TYPE_STRING, G_TYPE_STRING);
+    gtk_list_store_append(model, &iter);
+    gtk_list_store_set(model, &iter, 0, "", 1, "Same as SID #1", -1);
+    for (i = 0; i < profile_list->len; i++, row++) {
+        profile_entry_t *e = g_ptr_array_index(profile_list, i);
+        char *shown = (e->path != NULL) ? g_strdup_printf("%s (imported)", e->name)
+                                        : g_strdup(e->name);
+
+        gtk_list_store_append(model, &iter);
+        gtk_list_store_set(model, &iter, 0, e->name, 1, shown, -1);
+        g_free(shown);
+        if (current != NULL && strcmp(e->name, current) == 0) {
+            const char *data = NULL;
+
+            active = row;
+            resources_get_string_sprintf("Sid%dProfileData", &data, chipno + 1);
+            if (data == NULL || strcmp(data, e->values) != 0) {
+                resources_set_string_sprintf("Sid%dProfileData", e->values, chipno + 1);
+            }
+        }
+    }
+    if (current != NULL && *current != '\0' && active == 0) {
+        char *shown = g_strdup_printf("%s (own settings)", current);
+
+        gtk_list_store_append(model, &iter);
+        gtk_list_store_set(model, &iter, 0, current, 1, shown, -1);
+        g_free(shown);
+        active = row;
+    }
+
+    combo = gtk_combo_box_new_with_model(GTK_TREE_MODEL(model));
+    g_object_unref(model);
+    renderer = gtk_cell_renderer_text_new();
+    gtk_cell_layout_pack_start(GTK_CELL_LAYOUT(combo), renderer, TRUE);
+    gtk_cell_layout_set_attributes(GTK_CELL_LAYOUT(combo), renderer, "text", 1, NULL);
+    gtk_combo_box_set_active(GTK_COMBO_BOX(combo), active);
+    gtk_widget_set_tooltip_text(combo,
+            "Filter settings of this SID (reSIDfp 6581). \"Same as SID #1\": the "
+            "settings of the first SID and its sliders. A profile: this SID's own, "
+            "the sliders don't change it; Edit... gives it sliders of its own. "
+            "Import profile... below the list adds profile files.");
+    g_signal_connect(G_OBJECT(combo), "changed", G_CALLBACK(on_extra_profile_changed),
+                     GINT_TO_POINTER(chipno));
+    return combo;
+}
+
 GtkWidget *sid_chip_profile_combo_create(void (*on_applied)(void))
 {
-    GtkWidget       *box;
     GtkWidget       *combo;
-    GtkWidget       *button;
     GtkCellRenderer *renderer;
     int              sel;
     gulong           handler;
@@ -1538,6 +1979,7 @@ GtkWidget *sid_chip_profile_combo_create(void (*on_applied)(void))
     g_object_set_data(G_OBJECT(combo), "on-applied", (gpointer)on_applied);
 
     /* show the last selected profile if the sliders were not changed since */
+    chip_profile_recall();
     sel = profile_find(chip_profile_selected);
     if (sel >= 0 && !chip_profile_matches(((profile_entry_t *)g_ptr_array_index(profile_list, sel))->values)) {
         sel = -1;
@@ -1550,24 +1992,35 @@ GtkWidget *sid_chip_profile_combo_create(void (*on_applied)(void))
                                NULL);
     g_object_set_data(G_OBJECT(combo), "handler", GSIZE_TO_POINTER(handler));
 
-    button = gtk_button_new_with_label("Import...");
-    gtk_widget_set_tooltip_text(button,
-            "Add a SID chip profile file (.xml), e.g. a newly published one. It is "
-            "checked against this VICE first: a profile made for a newer VICE is "
-            "refused, and nothing changes. If the name is taken, you can replace "
-            "that profile or give the new one another name.");
-    g_signal_connect(button, "clicked", G_CALLBACK(on_import_clicked), combo);
+    chip_combos = g_slist_prepend(chip_combos, combo);
+    g_signal_connect_unlocked(G_OBJECT(combo), "destroy", G_CALLBACK(on_chip_combo_destroy), NULL);
+    gtk_widget_show(combo);
+    return combo;
+}
+
+GtkWidget *sid_profile_io_buttons_create(void (*on_applied)(void))
+{
+    GtkWidget *box;
+    GtkWidget *button;
 
     box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
-    gtk_widget_set_hexpand(box, TRUE);
-    gtk_box_pack_start(GTK_BOX(box), combo, TRUE, TRUE, 0);
+
+    button = gtk_button_new_with_label("Import profile...");
+    gtk_widget_set_tooltip_text(button,
+            "Add a SID chip profile file (.xml), e.g. a newly published one, to "
+            "every SID's list, and use it on SID #1. It is checked against this "
+            "VICE first: a profile made for a newer VICE is refused, and nothing "
+            "changes. If the name is taken, you can replace that profile or give "
+            "the new one another name.");
+    g_object_set_data(G_OBJECT(button), "on-applied", (gpointer)on_applied);
+    g_signal_connect(button, "clicked", G_CALLBACK(on_import_clicked), NULL);
     gtk_box_pack_start(GTK_BOX(box), button, FALSE, FALSE, 0);
 
-    button = gtk_button_new_with_label("Export...");
+    button = gtk_button_new_with_label("Export profile...");
     gtk_widget_set_tooltip_text(button,
-            "Save the current 6581 filter settings as a profile file (.xml) to "
-            "share; others import it with Import...");
-    g_signal_connect(button, "clicked", G_CALLBACK(on_export_clicked), combo);
+            "Save the 6581 filter settings of SID #1 or of an extra SID as a "
+            "profile file (.xml) to share; others import it with Import profile...");
+    g_signal_connect(button, "clicked", G_CALLBACK(on_export_clicked), NULL);
     gtk_box_pack_start(GTK_BOX(box), button, FALSE, FALSE, 0);
     gtk_widget_show_all(box);
     return box;

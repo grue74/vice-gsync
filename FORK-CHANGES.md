@@ -1311,6 +1311,9 @@ engine and its options, and the CPU/Lorenz tests give the same results as
 before the merge. Tested on real hardware on Windows by a user (reported
 2026-11-30): HardSID USB works.
 
+**Sockets by address (2026-12-06):** each socket now plays the SID at the
+address chosen for it, and the engine is listed once; see section 24.
+
 ## 18. Monitor: screen editor, C64 font, PETSCII or screen code text
 
 Files: `src/monitor/mon_memory.c`, `src/monitor/mon_memory.h`,
@@ -1618,3 +1621,78 @@ the two needs to see which one plays.
 headings and the mixer sliders. Resource and command-line names are unchanged
 (`SidEngine` 2 = reSIDfp), so settings files and scripts still work; texts such
 as "the reSIDfp default" still mean upstream's values.
+Since section 24 the engine list shows engines only ("reSIDfp-grue"); SID #1's
+model is chosen in the SID table.
+
+
+## 24. Multi-SID: $D400 sharing, stereo panning, per-SID chip profiles; clearer SID settings
+
+Files: `src/sid/sid.c/.h`, `src/sid/sid-resources.c/.h`,
+`src/sid/sid-cmdline-options.c`, `src/sid/residfp.cc`,
+`src/lib/libresidfp/src/` (Filter6581, FilterModelConfig6581, SID),
+`src/c64/psid.c`, `src/sid/hardsidusb.c`, `src/hardsidusb.h`,
+`src/arch/gtk3/widgets/` (sidsoundwidget, sidenginemodelwidget,
+sidfilterpresets, vsidmixerwidget, settings_hardsidusb, settings_usbsid
+(new)), `src/arch/gtk3/uisettings.c`, `src/arch/gtk3/uivsidwindow.c`,
+`src/arch/sdl/menu_sid.c`, `doc/vice.texi`
+
+**Why:** extra SIDs could only sit at addresses of their own, always played
+hard left/right, and all used SID #1's filter settings, so two different 6581s
+(or a 6581 and its fitted profile next to another chip) couldn't be heard
+together. VSID ignored a tune's own SID setup. And the SID settings had grown
+into one long page: three engine entries per engine, profile import/export
+buttons squeezed next to one list, the USBSID-Pico options at the bottom of
+the SID page, and SID #1's model only "above" in the engine list.
+
+**What, sound:**
+
+- **Several SIDs at $D400:** an extra SID can share an address with SID #1 or
+  another SID; all of them get the writes (e.g. two chips playing the same
+  tune, one per side).
+- **Stereo panning:** `SidPanning` on: each SID at its own pan, `SidPan`,
+  `Sid2Pan` ... `Sid10Pan` (-100 left .. 100 right, e.g. -30/+30). Off: the
+  classic layout, SID #1 left, SID #2 right, ...
+- **VSID takes the SID setup from the tune header** (2SID/3SID: the extra
+  SIDs' count, addresses and models) and puts the user's own extra SIDs back
+  for the next single-SID tune.
+- **Per-SID reSIDfp 6581 chip profiles:** `Sid2Profile`/`Sid2ProfileData` ...
+  `Sid10Profile`/`Sid10ProfileData` (`-sid2profile`, `-sid2profiledata` ...).
+  An extra SID is "Same as SID #1" or has a profile of its own. Changes to a
+  SID's own values apply while it plays (no chip restart: sample-identical to
+  starting with the new values, tested headless); values out of range are
+  clamped to the sliders' limits.
+- `SidProfile`: the name of SID #1's last chosen profile, so the settings show
+  it again after a restart (it doesn't change the sound).
+
+**What, settings (GTK3), less cluttered and clearer:**
+
+- **One entry per engine** (Fast SID, ReSID, reSIDfp-grue, HardSID USB,
+  USBSID-Pico ...) instead of "6581 (reSIDfp-grue)", "8580 (reSIDfp-grue)",
+  "8580 + digi boost (reSIDfp-grue)" and so on. **SID #1's model** is chosen
+  in its own row of the SID table: 6581 or 8580 with a **Digi boost** tick box
+  (8580 only); switching engine keeps the model if the engine has it. Pages
+  without the SID table (VIC-20, Plus/4, PET, CBM-II, DTV) get a "SID model"
+  row. `SidEngine`/`SidModel` and `-sidenginemodel` are unchanged.
+- **One SID table** (Settings > Audio > SID and the VSID main window): for
+  each SID its address, model, 6581 profile and pan, and an **Edit...** button
+  per SID: SID #1's opens its filter window (all sliders, capacitors, curve,
+  saved settings), an extra SID's opens sliders of its own that change only
+  that SID, live, with "Copy SID #1's settings" and "Save as profile...".
+- **Import profile... / Export profile...** in one row under the table;
+  Export asks which SID's settings go into the file (SID #1 or an extra 6581
+  with settings of its own).
+- **HardSID USB page:** each socket has its chip and the **address** it plays
+  (the SID at that address); "Plays" shows the SID or why a socket is silent.
+  One "HardSID USB" engine entry (the model doesn't matter for it). The old
+  "which socket each SID plays on" and "auto: a 6581 tries ..." settings are
+  gone (`SidHardSIDUSBSocket<n>`, `SidHardSIDUSBPrefer6581/8580`,
+  `-hsusbsidN`, `-hsusbprefer*`); new: `SidHardSIDUSBSocketAddress1-4`,
+  `-hsusbaddress1-4` (socket 1 plays $D400 by default).
+- **USBSID-Pico page:** its read mode, stereo mode, buffer diff and buffer
+  size moved off the SID page to a page of their own, next to HardSID USB.
+
+Tested headless: classic two-SID output bit-identical to before, the profile
+checks, live profile changes, the HardSID USB socket mapping (log of every
+case, a SID added while running; `vice/out/multisid/hsusb/hsusb_test.py`), and
+`SidProfile` load/save. The new GTK windows and the HardSID USB mapping on a
+real unit are not tested yet.
