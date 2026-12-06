@@ -1034,6 +1034,19 @@ what runs under the shader, the SDL builds use its 2x renderers, and it is
 the fallback without Direct3D 11 / OpenGL 3.2; removing it would also make
 every upstream merge conflict.
 
+**One shader source for every renderer (PR #2 by Roope Kangas / muhmi,
+merged 2026-12-06):** the CRT shader is written once, in
+`vice/data/Metal/crt.hlsl`; the GLSL, GLSL ES and Metal versions in
+`vice/data/Metal/generated/` (and `crt_sources.h`) are generated from it with
+pinned compilers (`tools/build-crt-shaders.ts`, `vice/build/shader-tools.py`;
+CI checks that they are up to date). DirectX uses the HLSL itself, OpenGL the
+generated GLSL. **macOS** gets the GPU CRT on the native Metal renderer
+(`metal_renderer_macos.m`, prebuilt or compiled at run time), with frame tests
+against the OpenGL output (`make crt-reference`, `tests/metal_crt.m`).
+Optional **WebAssembly** builds (`wasm/`) use the GLSL ES shaders. Checked on
+Windows by the user before the merge (build gsync37-pr2): the DirectX CRT looks
+the same as before.
+
 ## 14. GTK3 on Windows: keep the GUI fonts cached
 
 File: `src/arch/gtk3/ui.c`
