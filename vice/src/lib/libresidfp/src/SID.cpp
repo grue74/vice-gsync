@@ -150,8 +150,11 @@ T clamp(T param)
 #endif
 }
 
-SID::SID() :
-    filter6581(new Filter6581()),
+SID::SID(bool ownFilterConfig6581) :
+    ownConfig6581(ownFilterConfig6581),
+    config6581(ownFilterConfig6581 ? new FilterModelConfig6581()
+                                   : FilterModelConfig6581::getInstance()),
+    filter6581(new Filter6581(*config6581)),
     filter8580(new Filter8580()),
     resampler(nullptr),
     offset_6581(OFFSET_6581),
@@ -181,6 +184,8 @@ SID::~SID()
     delete filter6581;
     delete filter8580;
     delete p;
+    if (ownConfig6581)
+        delete config6581;
 }
 
 void SID::setFilter6581Curve(double filterCurve)
@@ -700,30 +705,33 @@ void SID::set6581caps(CapsType type)
 
 void SID::setFilter6581DacRatio(double ratio)
 {
-    FilterModelConfig6581::getInstance()->setDacRatio(ratio);
+    config6581->setDacRatio(ratio);
     filter6581->setFilterCurve(p->filterCurve6581);
 }
 
 void SID::setFilter6581DacSlope(double slope)
 {
-    FilterModelConfig6581::getInstance()->setDacSlope(slope);
+    config6581->setDacSlope(slope);
     filter6581->setFilterCurve(p->filterCurve6581);
 }
 
 void SID::setFilterResonanceStrength(double strength)
 {
-    FilterModelConfig6581::getInstance()->setResonanceStrength(strength);
-    FilterModelConfig8580::getInstance()->setResonanceStrength(strength);
+    config6581->setResonanceStrength(strength);
+    // the 8580 config is always shared: a chip with its own (6581) profile
+    // leaves it to the others
+    if (!ownConfig6581)
+        FilterModelConfig8580::getInstance()->setResonanceStrength(strength);
 }
 
 void SID::setFilter6581OpampGain(double gain)
 {
-    FilterModelConfig6581::getInstance()->setOpampGain(gain);
+    config6581->setOpampGain(gain);
 }
 
 void SID::setFilter6581OutputStage(double volumeDiv, double kR, double gamma)
 {
-    FilterModelConfig6581::getInstance()->setOutputStage(volumeDiv, kR, gamma);
+    config6581->setOutputStage(volumeDiv, kR, gamma);
 }
 
 void SID::setFilter6581OpampLoad(double strength)
@@ -755,17 +763,17 @@ void SID::setFilter6581SummerSpread(double strength)
 
 void SID::setFilter6581VoiceRange(double scale)
 {
-    FilterModelConfig6581::getInstance()->setVoiceRange(scale);
+    config6581->setVoiceRange(scale);
 }
 
 void SID::setFilter6581VoiceDC(double offset)
 {
-    FilterModelConfig6581::getInstance()->setVoiceDC(offset);
+    config6581->setVoiceDC(offset);
 }
 
 void SID::setFilter6581SummerShift(double volts)
 {
-    FilterModelConfig6581::getInstance()->setSummerShift(volts);
+    config6581->setSummerShift(volts);
 }
 
 void SID::setFilter6581SnakeScale(double scale)

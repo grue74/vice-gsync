@@ -115,6 +115,8 @@ enum {
 #define SID_HARDSID               (SID_ENGINE_HARDSID << 8)
 #define SID_PARSID                (SID_ENGINE_PARSID << 8)
 #define SID_USBSID                (SID_ENGINE_USBSID << 8)
+#define SID_HARDSIDUSB            (SID_ENGINE_HARDSIDUSB << 8)
+/* old names (-sidenginemodel hsusb6581 / hsusb8580): the model is kept */
 #define SID_HARDSIDUSB_6581       ((SID_ENGINE_HARDSIDUSB << 8) | SID_MODEL_6581)
 #define SID_HARDSIDUSB_8580       ((SID_ENGINE_HARDSIDUSB << 8) | SID_MODEL_8580)
 #define SID_RESIDFP_6581          ((SID_ENGINE_RESIDFP << 8) | SID_MODEL_6581)
@@ -437,6 +439,8 @@ void sid_sound_machine_enable(int enable);
 sid_engine_model_t **sid_get_engine_model_list(void);
 int sid_set_engine_model(int engine, int model);
 int sid_get_chip_model(int chipno);
+const char *sid_get_chip_profile_data(int chipno);
+unsigned int sid_get_chip_profile_gen(int chipno);
 void sid_sound_chip_init(void);
 
 #ifdef SOUND_SYSTEM_FLOAT

@@ -811,6 +811,47 @@ int psid_tunes(int* default_tune)
     return psid ? psid->songs : 0;
 }
 
+/* The user's extra SID setup while a multi-SID tune has replaced it */
+static int user_sids_saved = 0;
+static int user_sid_stereo;
+static int user_sid_address[SOUND_SIDS_MAX];
+static int user_sid_model[SOUND_SIDS_MAX];
+
+/* Save the user's extra SIDs, before a multi-SID tune changes them. Only
+   once: a reset or another multi-SID tune keeps the first copy. */
+static void psid_save_user_sids(void)
+{
+    int n;
+
+    if (user_sids_saved) {
+        return;
+    }
+    resources_get_int("SidStereo", &user_sid_stereo);
+    for (n = 1; n < SOUND_SIDS_MAX; n++) {
+        resources_get_int_sprintf("Sid%dAddressStart", &user_sid_address[n], n + 1);
+        resources_get_int_sprintf("Sid%dModel", &user_sid_model[n], n + 1);
+    }
+    user_sids_saved = 1;
+}
+
+/* Put the user's extra SIDs back for a single-SID tune; nothing to do when
+   no multi-SID tune has changed them (so changes the user makes while a
+   single-SID tune plays are kept). */
+static void psid_restore_user_sids(void)
+{
+    int n;
+
+    if (!user_sids_saved) {
+        return;
+    }
+    for (n = 1; n < SOUND_SIDS_MAX; n++) {
+        resources_set_int_sprintf("Sid%dAddressStart", user_sid_address[n], n + 1);
+        resources_set_int_sprintf("Sid%dModel", user_sid_model[n], n + 1);
+    }
+    resources_set_int("SidStereo", user_sid_stereo);
+    user_sids_saved = 0;
+}
+
 void psid_init_driver(void)
 {
     uint8_t psid_driver[] = {
@@ -848,13 +889,22 @@ void psid_init_driver(void)
 
     /* Stereo SID specification support from Wilfred Bos.
      * Top byte of reserved holds the middle nybbles of
-     * the 2nd chip address. */
-    resources_set_int("SidStereo", 0);
+     * the 2nd chip address.
+     *
+     * A multi-SID tune sets the extra SIDs from its header; the user's own
+     * extra SIDs (number, addresses, models) are saved first and come back
+     * with the next single-SID tune, which plays on them (for example a
+     * second SID at $d400 with its own model and pan). */
     psid->sid_address[0] = 0xd400;
+    if (psid->sid_num <= 1) {
+        psid_restore_user_sids();
+    } else {
+        psid_save_user_sids();
+    }
     {
         int num = psid->sid_num;
         int n;
-        if (num) {
+        if (num > 1) {
             resources_set_int("SidStereo", num - 1);
             for (n = 0; n < num; n++) {
                 log_verbose(vlog, "0x%04x SID#%d %s %s",

@@ -326,6 +326,9 @@ public:
     static constexpr int CURVE_SHAPE_KNOTS = 9;
 
 private:
+    /// The filter model config: the shared one, or the chip's own
+    FilterModelConfig6581& fmc6581;
+
     /// VCR + associated capacitor connected to highpass output.
     Integrator6581 hpIntegrator;
 
@@ -392,15 +395,17 @@ public:
     /// op-amp output loading strength (1 = die estimate, 0 = off)
     void setOpampLoad(double strength)
     {
-        const FilterModelConfig6581* f = FilterModelConfig6581::getInstance();
-        Filter::setOpampLoad(strength, f->getLoadInvHead(), f->getLoadGain(), f->getLoadK());
+        Filter::setOpampLoad(strength, fmc6581.getLoadInvHead(), fmc6581.getLoadGain(),
+                             fmc6581.getLoadK());
     }
 
-    Filter6581() :
-        Filter(*FilterModelConfig6581::getInstance(), hpIntegrator, bpIntegrator),
-        hpIntegrator(*FilterModelConfig6581::getInstance()),
-        bpIntegrator(*FilterModelConfig6581::getInstance()),
-        f0_dac(FilterModelConfig6581::getInstance()->getDAC(0.5))
+    /// @param config the filter model config, getInstance() for the shared one
+    explicit Filter6581(FilterModelConfig6581& config) :
+        Filter(config, hpIntegrator, bpIntegrator),
+        fmc6581(config),
+        hpIntegrator(config),
+        bpIntegrator(config),
+        f0_dac(config.getDAC(0.5))
     {}
 
     ~Filter6581() override;
@@ -436,9 +441,9 @@ public:
      * @param adjustment 0 .. 1, where 0 sets center frequency low ("dark"), 1 sets it high ("bright").
      *                   This also affects the range. Default is 0.5
      */
-    static void setFilterRange(double adjustment)
+    void setFilterRange(double adjustment)
     {
-        FilterModelConfig6581::getInstance()->setFilterRange(adjustment);
+        fmc6581.setFilterRange(adjustment);
     }
 
     /**
@@ -446,9 +451,9 @@ public:
      *
      * @param type
      */
-    static void setCaps(CapsType type)
+    void setCaps(CapsType type)
     {
-        FilterModelConfig6581::getInstance()->setCaps(type);
+        fmc6581.setCaps(type);
     }
 };
 

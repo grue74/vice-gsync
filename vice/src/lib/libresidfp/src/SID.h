@@ -43,6 +43,7 @@ namespace reSIDfp
 
 class Filter;
 class Filter6581;
+class FilterModelConfig6581;
 class Filter8580;
 class Resampler;
 
@@ -70,6 +71,12 @@ class SID
 private:
     /// Currently active filter
     Filter* filter;
+
+    /// true: this chip has its own 6581 filter model config (deleted with it)
+    const bool ownConfig6581;
+
+    /// The 6581 filter model config: the shared one, or this chip's own
+    FilterModelConfig6581* const config6581;
 
     /// Filter used, if model is set to 6581
     Filter6581* const filter6581;
@@ -200,8 +207,18 @@ private:
     SID& operator=(const SID&) = delete;
 
 public:
-    SID();
+    /**
+     * @param ownFilterConfig6581 false: the 6581 filter model settings
+     *     (DAC ratio/slope, op-amp gain, resonance strength, output stage,
+     *     voice range/DC, summer shift, filter range, caps) are shared with
+     *     every other SID made with false. true: this chip gets its own
+     *     (a separate chip profile); building it takes a moment.
+     */
+    explicit SID(bool ownFilterConfig6581 = false);
     ~SID();
+
+    /// true if this chip has its own 6581 filter model config
+    bool hasOwnFilterConfig6581() const { return ownConfig6581; }
 
     /**
      * Set chip model.

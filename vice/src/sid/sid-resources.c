@@ -51,6 +51,7 @@
 #endif
 #include "sound.h"
 #include "types.h"
+#include "util.h"
 
 /*#define DEBUG_SIDRES*/
 
@@ -113,6 +114,8 @@ static int sid_residfp_6581_output[3];    /* volume div, follower kR, body */
 #endif
 int sid_stereo = 0;
 int checking_sid_stereo;
+int sid_panning = 0;                /* SidPanning: use the pan of each SID */
+int sid_pan[SOUND_SIDS_MAX];        /* SidPan, Sid2Pan, ...: -100 left .. 100 right */
 unsigned int sid2_address_start;
 unsigned int sid2_address_end;
 unsigned int sid3_address_start;
@@ -1001,11 +1004,170 @@ static const resource_int_t usbsid_resources_int[] = {
 #endif
 
 
+static int set_sid_panning(int val, void *param)
+{
+    sid_panning = val ? 1 : 0;
+    return 0;
+}
+
+static int set_sid_pan(int val, void *param)
+{
+    int chipno = vice_ptr_to_int(param);
+
+    if (val < -100 || val > 100) {
+        return -1;
+    }
+    sid_pan[chipno] = val;
+    return 0;
+}
+
 static const resource_int_t stereo_resources_int[] = {
     { "SidStereo", 0, RES_EVENT_SAME, NULL,
       &sid_stereo, set_sid_stereo, NULL },
+    { "SidPanning", 0, RES_EVENT_NO, NULL,
+      &sid_panning, set_sid_panning, NULL },
+    { "SidPan", 0, RES_EVENT_NO, NULL,
+      &sid_pan[0], set_sid_pan, (void *)0 },
     RESOURCE_INT_LIST_END
 };
+
+/* Own chip profile of the extra SIDs (reSIDfp 6581): SidNProfile is the
+   profile's name ("" = the settings of the first SID), SidNProfileData its
+   values "Resource=value;..." (the UI fills it in from its profile list; any
+   value it doesn't name is the default). [0]: SidProfile, the name of the
+   profile SID #1 was last set to (only for the UI to show it again: SID #1's
+   values are its own resources). */
+static char *sid_chip_profile_name[SOUND_SIDS_MAX];
+static char *sid_chip_profile_data[SOUND_SIDS_MAX];
+
+/* bumped on every change of SidNProfileData: a SID with its own profile picks
+   the new values up while it plays (no SID re-init) */
+static unsigned int sid_chip_profile_gen[SOUND_SIDS_MAX];
+
+static int set_sid_chip_profile_name(const char *val, void *param)
+{
+    int chipno = vice_ptr_to_int(param);
+
+    if (util_string_set(&sid_chip_profile_name[chipno], val != NULL ? val : "") == 0) {
+        sid_state_changed = 1;
+    }
+    return 0;
+}
+
+/* SidProfile: SID #1's profile name, kept for the UI; the sound doesn't
+   change with it */
+static int set_sid_first_profile_name(const char *val, void *param)
+{
+    util_string_set(&sid_chip_profile_name[0], val != NULL ? val : "");
+    return 0;
+}
+
+static resource_string_t sid_first_profile_resources_string[] = {
+    { "SidProfile", "", RES_EVENT_NO, NULL,
+      &sid_chip_profile_name[0], set_sid_first_profile_name, NULL },
+    RESOURCE_STRING_LIST_END
+};
+
+static int set_sid_chip_profile_data(const char *val, void *param)
+{
+    int chipno = vice_ptr_to_int(param);
+
+    if (util_string_set(&sid_chip_profile_data[chipno], val != NULL ? val : "") == 0) {
+        /* a SID that uses it applies it while it plays; one that doesn't
+           (name empty) gets it when its name is set */
+        sid_chip_profile_gen[chipno]++;
+    }
+    return 0;
+}
+
+/** \brief  Generation of a SID's profile values (changes with every
+ *          SidNProfileData change)
+ *
+ * \param[in]  chipno  number of the SID, 0 for the first
+ */
+unsigned int sid_get_chip_profile_gen(int chipno)
+{
+    if (chipno <= 0 || chipno >= SOUND_SIDS_MAX) {
+        return 0;
+    }
+    return sid_chip_profile_gen[chipno];
+}
+
+/** \brief  Get the own chip profile of a SID
+ *
+ * \param[in]  chipno  number of the SID, 0 for the first
+ *
+ * \return  the profile's values ("Resource=value;...", may be empty: all
+ *          defaults), or NULL when the SID uses the settings of the first SID
+ */
+const char *sid_get_chip_profile_data(int chipno)
+{
+    if (chipno <= 0 || chipno >= SOUND_SIDS_MAX
+        || sid_chip_profile_name[chipno] == NULL
+        || sid_chip_profile_name[chipno][0] == '\0') {
+        return NULL;
+    }
+    return sid_chip_profile_data[chipno] != NULL ? sid_chip_profile_data[chipno] : "";
+}
+
+/* template for Sid2Profile/Sid2ProfileData and up */
+static resource_string_t sid_profile_resources_string[] = {
+    { NULL, "", RES_EVENT_NO, NULL,
+      NULL, set_sid_chip_profile_name, NULL },
+    { NULL, "", RES_EVENT_NO, NULL,
+      NULL, set_sid_chip_profile_data, NULL },
+    RESOURCE_STRING_LIST_END
+};
+
+static int sid_profile_resources_init(void)
+{
+    int chipno;
+    int result;
+
+    if (resources_register_string(sid_first_profile_resources_string) < 0) {
+        return -1;
+    }
+    for (chipno = 1; chipno < SOUND_SIDS_MAX; chipno++) {
+        sid_profile_resources_string[0].name = lib_msprintf("Sid%dProfile", chipno + 1);
+        sid_profile_resources_string[0].value_ptr = &sid_chip_profile_name[chipno];
+        sid_profile_resources_string[0].param = vice_int_to_ptr(chipno);
+        sid_profile_resources_string[1].name = lib_msprintf("Sid%dProfileData", chipno + 1);
+        sid_profile_resources_string[1].value_ptr = &sid_chip_profile_data[chipno];
+        sid_profile_resources_string[1].param = vice_int_to_ptr(chipno);
+        result = resources_register_string(sid_profile_resources_string);
+        lib_free(sid_profile_resources_string[0].name);
+        lib_free(sid_profile_resources_string[1].name);
+        if (result < 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+/* template for Sid2Pan and up, registered once for each SID but the first */
+static resource_int_t sid_pan_resources_int[] = {
+    { NULL, 0, RES_EVENT_NO, NULL,
+      NULL, set_sid_pan, NULL },
+    RESOURCE_INT_LIST_END
+};
+
+static int sid_pan_resources_init(void)
+{
+    int chipno;
+    int result;
+
+    for (chipno = 1; chipno < SOUND_SIDS_MAX; chipno++) {
+        sid_pan_resources_int[0].name = lib_msprintf("Sid%dPan", chipno + 1);
+        sid_pan_resources_int[0].value_ptr = &sid_pan[chipno];
+        sid_pan_resources_int[0].param = vice_int_to_ptr(chipno);
+        result = resources_register_int(sid_pan_resources_int);
+        lib_free(sid_pan_resources_int[0].name);
+        if (result < 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
 
 /* template for Sid2Model and up, registered once for each SID but the first */
 static resource_int_t sid_chip_model_resources_int[] = {
@@ -1101,6 +1263,12 @@ int sid_resources_init(void)
         return -1;
     }
     if (sid_chip_model_resources_init() < 0) {
+        return -1;
+    }
+    if (sid_pan_resources_init() < 0) {
+        return -1;
+    }
+    if (sid_profile_resources_init() < 0) {
         return -1;
     }
 
@@ -1203,11 +1371,10 @@ static sid_engine_model_t sid_engine_models_usbsid[] = {
 #endif
 
 #ifdef HAVE_HARDSIDUSB
-/* Two entries like ReSID's, so the model the SID asks for (which picks a
-   socket when the socket is "auto") survives choosing the engine. */
+/* One entry: the sockets' chips and addresses are set on the HardSID USB
+   page, the model doesn't matter (the UIs match it by the engine only). */
 static sid_engine_model_t sid_engine_models_hardsidusb[] = {
-    { "HardSID USB 6581", SID_HARDSIDUSB_6581 },
-    { "HardSID USB 8580", SID_HARDSIDUSB_8580 },
+    { "HardSID USB", SID_HARDSIDUSB },
     { NULL, -1 }
 };
 #endif
@@ -1292,6 +1459,9 @@ static int sid_check_engine_model(int engine, int model)
         case SID_ENGINE_HARDSID:
         case SID_ENGINE_PARSID:
         case SID_ENGINE_USBSID:
+#ifdef HAVE_HARDSIDUSB
+        case SID_ENGINE_HARDSIDUSB:     /* any model: the sockets decide */
+#endif
             return 0;
         default:
             break;
@@ -1313,11 +1483,6 @@ static int sid_check_engine_model(int engine, int model)
         case SID_RESIDFP_8580D:
 #endif
 #if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESIDFP)
-            return 0;
-#endif
-#ifdef HAVE_HARDSIDUSB
-        case SID_HARDSIDUSB_6581:
-        case SID_HARDSIDUSB_8580:
             return 0;
 #endif
 #ifdef HAVE_RESID_DTV
