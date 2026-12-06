@@ -72,11 +72,16 @@ static double metal_now(void)
         [self release];
         return nil;
     }
-    NSString *source = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:error];
+    BOOL prebuilt = [path.pathExtension isEqualToString:@"metallib"];
+    NSString *source = prebuilt ? nil : [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:error];
 #ifdef VICE_RENDERER_TEST
-    if (failure && strcmp(failure, "shader") == 0) source = @"invalid Metal shader";
+    if (failure && strcmp(failure, "shader") == 0) {
+        source = @"invalid Metal shader";
+        prebuilt = NO;
+    }
 #endif
-    id<MTLLibrary> library = source ? [device newLibraryWithSource:source options:nil error:error] : nil;
+    id<MTLLibrary> library = prebuilt ? [device newLibraryWithURL:[NSURL fileURLWithPath:path] error:error] :
+        source ? [device newLibraryWithSource:source options:nil error:error] : nil;
     id<MTLFunction> vertex = [library newFunctionWithName:@"vice_vertex"];
     id<MTLFunction> fragment = [library newFunctionWithName:@"vice_nearest"];
     MTLRenderPipelineDescriptor *descriptor = [[MTLRenderPipelineDescriptor alloc] init];
@@ -95,14 +100,132 @@ static double metal_now(void)
     [descriptor release];
     [vertex release];
     [fragment release];
+    BOOL crtReady = !prebuilt || [self loadCRTLibrary:library error:error];
     [library release];
-    if (!rgbaPipeline || !bgraPipeline) {
+    if (!rgbaPipeline || !bgraPipeline || !crtReady) {
         if (error && !*error) *error = [NSError errorWithDomain:@"VICE Metal" code:2
             userInfo:@{NSLocalizedDescriptionKey: @"Bundled Metal shader functions or pipelines are unavailable"}];
         [self release];
         return nil;
     }
     return self;
+}
+- (BOOL)loadCRTFromDirectory:(NSString *)directory error:(NSError **)error
+{
+    return [self loadCRTFunctions:^id<MTLFunction>(NSString *entry) {
+        NSString *path = [[directory stringByAppendingPathComponent:@"generated"]
+            stringByAppendingPathComponent:[entry stringByAppendingString:@".metal"]];
+        NSString *source = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:error];
+        id<MTLLibrary> library = source ? [device newLibraryWithSource:source options:nil error:error] : nil;
+        id<MTLFunction> function = [library newFunctionWithName:[@"vice_crt_" stringByAppendingString:entry]];
+        [library release];
+        return function;
+    } error:error];
+}
+- (BOOL)loadCRTLibrary:(id<MTLLibrary>)library error:(NSError **)error
+{
+    return [self loadCRTFunctions:^id<MTLFunction>(NSString *entry) {
+        return [library newFunctionWithName:[@"vice_crt_" stringByAppendingString:entry]];
+    } error:error];
+}
+- (BOOL)loadCRTFunctions:(id<MTLFunction> (^)(NSString *entry))load error:(NSError **)error
+{
+    NSString *entries[] = {@"vs_main", @"ps_afterglow", @"ps_glow_h", @"ps_glow_v", @"ps_screen"};
+    id<MTLFunction> functions[5] = {nil};
+    for (int i = 0; i < 5 && (i == 0 || functions[i - 1]); i++) functions[i] = load(entries[i]);
+    BOOL success = [self createCRTPipelines:functions error:error];
+    for (int i = 0; i < 5; i++) [functions[i] release];
+    return success;
+}
+- (BOOL)createCRTPipelines:(id<MTLFunction> *)functions error:(NSError **)error
+{
+    for (int i = 0; i < 5; i++) if (!functions[i]) return NO;
+    MTLRenderPipelineDescriptor *descriptor = [[MTLRenderPipelineDescriptor alloc] init];
+    descriptor.vertexFunction = functions[0];
+    id<MTLRenderPipelineState> *pipelines[] = {&crtAfterglow, &crtGlowH, &crtGlowV, &crtScreenRGBA, &crtScreenBGRA};
+    BOOL success = YES;
+    for (int i = 0; i < 5; i++) {
+        descriptor.fragmentFunction = functions[i < 3 ? i + 1 : 4];
+        descriptor.colorAttachments[0].pixelFormat = i < 3 ? MTLPixelFormatRGBA16Float :
+            i == 3 ? MTLPixelFormatRGBA8Unorm : MTLPixelFormatBGRA8Unorm;
+        *pipelines[i] = [device newRenderPipelineStateWithDescriptor:descriptor error:error];
+        if (!*pipelines[i]) success = NO;
+    }
+    [descriptor release];
+    return success;
+}
+- (void)crtPass:(id<MTLRenderPipelineState>)pipeline command:(id<MTLCommandBuffer>)command
+    output:(id<MTLTexture>)output constants:(crt_shader_constants_t)constants
+    frame:(id<MTLTexture>)input previous:(id<MTLTexture>)previous
+    history:(id<MTLTexture>)history glow:(id<MTLTexture>)glow
+{
+    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+    pass.colorAttachments[0].texture = output;
+    pass.colorAttachments[0].loadAction = MTLLoadActionDontCare;
+    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+    id<MTLRenderCommandEncoder> encoder = [command renderCommandEncoderWithDescriptor:pass];
+    [encoder setRenderPipelineState:pipeline];
+    [encoder setFragmentBytes:&constants length:sizeof(constants) atIndex:0];
+    [encoder setFragmentTexture:input atIndex:0];
+    [encoder setFragmentTexture:previous atIndex:1];
+    [encoder setFragmentTexture:history atIndex:2];
+    [encoder setFragmentTexture:glow atIndex:3];
+    [encoder drawPrimitives:MTLPrimitiveTypeTriangle vertexStart:0 vertexCount:3];
+    [encoder endEncoding];
+}
+- (void)drawCRT:(ViceMetalFrame)frame upload:(id<MTLTexture>)upload
+    output:(id<MTLTexture>)output command:(id<MTLCommandBuffer>)command
+{
+    BOOL reset = !crtActive || crtHistory[0].width != frame.width || crtHistory[0].height != frame.height;
+    if (reset) {
+        for (int i = 0; i < 4; i++) {
+            id<MTLTexture> *texture = i < 2 ? &crtHistory[i] : &crtGlow[i - 2];
+            [*texture release];
+            MTLTextureDescriptor *descriptor = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:
+                MTLPixelFormatRGBA16Float width:frame.width height:frame.height mipmapped:NO];
+            descriptor.usage = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+            *texture = [device newTextureWithDescriptor:descriptor];
+            MTLRenderPassDescriptor *clear = [MTLRenderPassDescriptor renderPassDescriptor];
+            clear.colorAttachments[0].texture = *texture;
+            clear.colorAttachments[0].loadAction = MTLLoadActionClear;
+            clear.colorAttachments[0].storeAction = MTLStoreActionStore;
+            clear.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1);
+            [[command renderCommandEncoderWithDescriptor:clear] endEncoding];
+        }
+        [crtPrevious release];
+        crtPrevious = nil;
+        [crtFieldTexture release];
+        crtFieldTexture = nil;
+        crtCurrent = 0;
+    }
+    crtActive = YES;
+    crt_shader_constants_t constants = frame.shader;
+    constants.frame[0] = frame.width;
+    constants.frame[1] = frame.height;
+    if (reset || frame.sequence != crtSequence) {
+        if (reset || frame.field != crtField) {
+            [crtPrevious release];
+            crtPrevious = crtFieldTexture;
+            crtFieldTexture = nil;
+        }
+        [crtFieldTexture release];
+        crtFieldTexture = [upload retain];
+        crtField = frame.field;
+        unsigned int next = crtCurrent ^ 1;
+        [self crtPass:crtAfterglow command:command output:crtHistory[next] constants:constants
+            frame:upload previous:crtPrevious ?: upload history:crtHistory[crtCurrent] glow:nil];
+        crtCurrent = next;
+        crtSequence = frame.sequence;
+    }
+    if (constants.halation > 0) {
+        [self crtPass:crtGlowH command:command output:crtGlow[0] constants:constants
+            frame:nil previous:nil history:crtHistory[crtCurrent] glow:nil];
+        [self crtPass:crtGlowV command:command output:crtGlow[1] constants:constants
+            frame:nil previous:nil history:nil glow:crtGlow[0]];
+    }
+    [self crtPass:output.pixelFormat == MTLPixelFormatRGBA8Unorm ? crtScreenRGBA : crtScreenBGRA
+        command:command output:output constants:constants frame:nil previous:nil
+        history:crtHistory[crtCurrent] glow:crtGlow[1]];
 }
 - (id<MTLTexture>)offscreenWidth:(unsigned int)width height:(unsigned int)height
 {
@@ -127,26 +250,31 @@ static double metal_now(void)
     submission->frame.pixels = NULL;
     submission->started = started;
     submission->command = [[queue commandBuffer] retain];
-    MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
-    pass.colorAttachments[0].texture = output;
-    pass.colorAttachments[0].loadAction = MTLLoadActionClear;
-    pass.colorAttachments[0].storeAction = MTLStoreActionStore;
-    pass.colorAttachments[0].clearColor = MTLClearColorMake(frame.background, frame.background, frame.background, 1);
-    float vertices[4][4] = {{-1, 1, 0, 0}, {1, 1, 1, 0}, {-1, -1, 0, 1}, {1, -1, 1, 1}};
-    for (int i = 0; i < 4; i++) {
-        if (frame.flipX) vertices[i][2] = 1 - vertices[i][2];
-        if (frame.flipY) vertices[i][3] = 1 - vertices[i][3];
-        float x = vertices[i][0] * frame.scaleX;
-        float y = vertices[i][1] * frame.scaleY;
-        vertices[i][0] = frame.rotate ? y : x;
-        vertices[i][1] = frame.rotate ? -x : y;
+    if (frame.crt && !frame.rotate) {
+        [self drawCRT:frame upload:upload output:output command:submission->command];
+    } else {
+        crtActive = NO;
+        MTLRenderPassDescriptor *pass = [MTLRenderPassDescriptor renderPassDescriptor];
+        pass.colorAttachments[0].texture = output;
+        pass.colorAttachments[0].loadAction = MTLLoadActionClear;
+        pass.colorAttachments[0].storeAction = MTLStoreActionStore;
+        pass.colorAttachments[0].clearColor = MTLClearColorMake(frame.background, frame.background, frame.background, 1);
+        float vertices[4][4] = {{-1, 1, 0, 0}, {1, 1, 1, 0}, {-1, -1, 0, 1}, {1, -1, 1, 1}};
+        for (int i = 0; i < 4; i++) {
+            if (frame.flipX) vertices[i][2] = 1 - vertices[i][2];
+            if (frame.flipY) vertices[i][3] = 1 - vertices[i][3];
+            float x = vertices[i][0] * frame.scaleX;
+            float y = vertices[i][1] * frame.scaleY;
+            vertices[i][0] = frame.rotate ? y : x;
+            vertices[i][1] = frame.rotate ? -x : y;
+        }
+        id<MTLRenderCommandEncoder> encoder = [submission->command renderCommandEncoderWithDescriptor:pass];
+        [encoder setRenderPipelineState:output.pixelFormat == MTLPixelFormatRGBA8Unorm ? rgbaPipeline : bgraPipeline];
+        [encoder setVertexBytes:vertices length:sizeof(vertices) atIndex:0];
+        [encoder setFragmentTexture:upload atIndex:0];
+        [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
+        [encoder endEncoding];
     }
-    id<MTLRenderCommandEncoder> encoder = [submission->command renderCommandEncoderWithDescriptor:pass];
-    [encoder setRenderPipelineState:output.pixelFormat == MTLPixelFormatRGBA8Unorm ? rgbaPipeline : bgraPipeline];
-    [encoder setVertexBytes:vertices length:sizeof(vertices) atIndex:0];
-    [encoder setFragmentTexture:upload atIndex:0];
-    [encoder drawPrimitives:MTLPrimitiveTypeTriangleStrip vertexStart:0 vertexCount:4];
-    [encoder endEncoding];
     [submission->command addCompletedHandler:^(id<MTLCommandBuffer> completed) {
         [submission->condition lock];
         submission->gpuTime = metal_now();
@@ -188,6 +316,17 @@ static double metal_now(void)
     [inflight release];
     [rgbaPipeline release];
     [bgraPipeline release];
+    [crtAfterglow release];
+    [crtGlowH release];
+    [crtGlowV release];
+    [crtScreenRGBA release];
+    [crtScreenBGRA release];
+    for (int i = 0; i < 2; i++) {
+        [crtHistory[i] release];
+        [crtGlow[i] release];
+    }
+    [crtPrevious release];
+    [crtFieldTexture release];
     [queue release];
     [device release];
     [super dealloc];
@@ -204,7 +343,9 @@ static double metal_now(void)
 #include "palette.h"
 #include "render_queue.h"
 #include "render_thread.h"
+#include "screenshot.h"
 #include "opengl_pacing.h"
+#include "crt_shader_params.h"
 #include "sysfile.h"
 #include "ui.h"
 #include "uistatusbar.h"
@@ -212,6 +353,13 @@ static double metal_now(void)
 #include "vsyncapi.h"
 
 NSView *gdk_quartz_window_get_nsview(GdkWindow *window);
+
+typedef enum {
+    METAL_CAPTURE_IDLE,
+    METAL_CAPTURE_REQUESTED,
+    METAL_CAPTURE_DONE,
+    METAL_CAPTURE_FAILED
+} metal_capture_state;
 
 typedef struct {
     video_canvas_t *canvas;
@@ -232,7 +380,47 @@ typedef struct {
     float background;
     BOOL stopping, redraw;
     backbuffer_t *last;
+    pthread_mutex_t capture_lock;
+    pthread_cond_t capture_cond;
+    metal_capture_state capture_state;
+    unsigned int capture_width, capture_height;
+    uint8_t *capture_rgb;
 } metal_context;
+
+static BOOL metal_capture_frame(metal_context *context, ViceMetalFrame frame,
+    unsigned int width, unsigned int height, uint8_t *rgb)
+{
+    if (!frame.crt || frame.rotate || !width || !height) return NO;
+    float aspect = (frame.shader.rect[2] - frame.shader.rect[0]) /
+        (frame.shader.rect[3] - frame.shader.rect[1]);
+    float pic_w = fminf(width, height * aspect);
+    float pic_h = pic_w / aspect;
+    frame.shader.rect[0] = (width - pic_w) * 0.5f;
+    frame.shader.rect[1] = (height - pic_h) * 0.5f;
+    frame.shader.rect[2] = frame.shader.rect[0] + pic_w;
+    frame.shader.rect[3] = frame.shader.rect[1] + pic_h;
+    memset(frame.shader.bg, 0, sizeof(frame.shader.bg));
+    frame.shader.bg[3] = 1;
+    frame.shader.sharpness = fmaxf(1, pic_w / frame.width * 0.5f);
+    pthread_mutex_lock(&context->canvas->lock);
+    video_render_config_t *config = context->canvas->videoconfig;
+    int size = config->crt_shader_mask_size;
+    if (size != 2 && size != 3 && size != 4 && size != 6) size = 3;
+    crt_shader_mask_t mask;
+    crt_shader_mask_params(frame.shader.mono ? 0 : config->crt_shader_mask_type,
+        config->crt_shader_mask, size, config->crt_shader_bloom, pic_h, &mask);
+    pthread_mutex_unlock(&context->canvas->lock);
+    frame.shader.mask_type = mask.type; frame.shader.mask_size = mask.size;
+    frame.shader.mask_dark = mask.dark; frame.shader.mask_light = mask.light; frame.shader.mask_spill = mask.spill;
+    id<MTLTexture> output = [context->renderer offscreenWidth:width height:height];
+    ViceMetalSubmission *submission = [context->renderer drawFrame:frame texture:output drawable:nil target:0];
+    if (!submission.commandSucceeded) return NO;
+    unsigned char *pixels = lib_malloc((size_t)width * height * 4);
+    [output getBytes:pixels bytesPerRow:width * 4 fromRegion:MTLRegionMake2D(0, 0, width, height) mipmapLevel:0];
+    for (size_t i = 0; i < (size_t)width * height; i++) memcpy(rgb + i * 3, pixels + i * 4, 3);
+    lib_free(pixels);
+    return YES;
+}
 
 static void metal_flush_stats(metal_context *context, BOOL final)
 {
@@ -325,6 +513,7 @@ static void metal_worker(void *job_data, void *pool_data)
             .height = buffer->height, .scaleX = 1, .scaleY = 1,
             .flipX = canvas->videoconfig->flipx, .flipY = canvas->videoconfig->flipy,
             .rotate = canvas->videoconfig->rotate, .sequence = buffer->sequence,
+            .field = buffer->interlace_field,
             .presentID = ++context->present_id,
             .background = context->background,
             .completed = buffer->completed_time_ms, .kind = is_new ? 'N' : 'D',
@@ -348,6 +537,42 @@ static void metal_worker(void *job_data, void *pool_data)
         canvas->screen_display_h = vh * (frame.rotate ? frame.scaleX : frame.scaleY);
         canvas->screen_origin_x = (vw - canvas->screen_display_w) / 2;
         canvas->screen_origin_y = (vh - canvas->screen_display_h) / 2;
+        frame.crt = canvas->videoconfig->filter == VIDEO_FILTER_GPU;
+        if (frame.crt) {
+            video_render_config_t *config = canvas->videoconfig;
+            crt_shader_constants_t *p = &frame.shader;
+            float width = context->layer.drawableSize.width;
+            float height = context->layer.drawableSize.height;
+            p->rect[0] = width * (1 - frame.scaleX) * 0.5f;
+            p->rect[1] = height * (1 - frame.scaleY) * 0.5f;
+            p->rect[2] = width - p->rect[0];
+            p->rect[3] = height - p->rect[1];
+            p->bg[0] = p->bg[1] = p->bg[2] = frame.background;
+            p->bg[3] = 1;
+            p->flip[0] = frame.flipX != 0;
+            p->flip[1] = frame.flipY != 0;
+            p->gamma = 2.2f;
+            p->interlaced = buffer->interlaced;
+            p->mono = crt_shader_monitor_tint(config->crt_shader_monitor, p->tint);
+            float decay[3];
+            crt_shader_afterglow_decay(config->crt_shader_afterglow,
+                p->mono ? 0 : config->crt_shader_afterglow_colour, frame.nominal, decay);
+            p->decay = decay[0]; p->decay_g = decay[1]; p->decay_b = decay[2];
+            p->curvature = config->crt_shader_curved ? config->crt_shader_curvature * 0.0012f : 0;
+            p->corner = config->crt_shader_corner * 0.0012f;
+            p->scanlines = config->crt_shader_scanlines * 0.01f;
+            p->sharpness = fmaxf(1, width * frame.scaleX / frame.width * 0.5f);
+            crt_shader_beam_sigmas(config->crt_shader_beam_width, config->crt_shader_beam_grow,
+                &p->beam_dark, &p->beam_bright);
+            crt_shader_mask_t mask;
+            crt_shader_mask_params(p->mono ? 0 : config->crt_shader_mask_type, config->crt_shader_mask,
+                config->crt_shader_mask_size, config->crt_shader_bloom, height * frame.scaleY, &mask);
+            p->mask_type = mask.type; p->mask_size = mask.size;
+            p->mask_dark = mask.dark; p->mask_light = mask.light; p->mask_spill = mask.spill;
+            p->halation = config->crt_shader_halation * 0.005f;
+            p->vignette = config->crt_shader_vignette * 0.01f;
+            p->convergence = p->mono ? 0 : config->crt_shader_convergence * 0.01f;
+        }
         CAMetalLayer *layer = [context->layer retain];
         pthread_mutex_unlock(&canvas->lock);
         if (is_new && paced) {
@@ -371,6 +596,21 @@ static void metal_worker(void *job_data, void *pool_data)
             if (metal_now() < frame.target) {
                 frame.presentID = ++context->present_id;
                 metal_submit(context, frame, layer);
+            }
+        }
+        pthread_mutex_lock(&context->capture_lock);
+        if (context->capture_state == METAL_CAPTURE_REQUESTED) {
+            context->capture_state = metal_capture_frame(context, frame, context->capture_width,
+                context->capture_height, context->capture_rgb) ? METAL_CAPTURE_DONE : METAL_CAPTURE_FAILED;
+            pthread_cond_signal(&context->capture_cond);
+        }
+        pthread_mutex_unlock(&context->capture_lock);
+        if (is_new && frame.crt && screenshot_shader_stream_active()) {
+            uint8_t *slot = screenshot_shader_stream_slot();
+            if (slot) {
+                if (metal_capture_frame(context, frame, SCREENSHOT_SHADER_WIDTH, SCREENSHOT_SHADER_HEIGHT, slot))
+                    screenshot_shader_stream_commit(slot, buffer->frame_tag);
+                else screenshot_shader_stream_cancel(slot);
             }
         }
         [layer release];
@@ -446,20 +686,23 @@ static void metal_unrealize(GtkWidget *widget, gpointer data)
 
 static void metal_initialise(video_canvas_t *canvas)
 {
-    if (canvas->videoconfig->filter == VIDEO_FILTER_GPU) {
-        log_message(LOG_DEFAULT, "GPU CRT shader selected; using OpenGL");
-        canvas->renderer_backend = &vice_opengl_backend;
-        vice_opengl_backend.initialise(canvas);
-        return;
-    }
     metal_context *context = lib_calloc(1, sizeof(*context));
     char *path = NULL;
-    FILE *shader = sysfile_open("nearest.metal", "Metal", &path, "rb");
+    FILE *shader = sysfile_open("vice.metallib", "Metal", &path, "rb");
+    if (!shader) shader = sysfile_open("nearest.metal", "Metal", &path, "rb");
     if (shader) fclose(shader);
     NSError *error = nil;
     id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    NSString *shaderPath = path ? @(path) : @"";
     context->renderer = [[ViceMetalRenderer alloc] initWithDevice:device
-        shaderPath:path ? @(path) : @"" error:&error];
+        shaderPath:shaderPath error:&error];
+    if (context->renderer && ![shaderPath.pathExtension isEqualToString:@"metallib"] &&
+        ![context->renderer loadCRTFromDirectory:shaderPath.stringByDeletingLastPathComponent error:&error]) {
+        [context->renderer release];
+        context->renderer = nil;
+        if (!error) error = [NSError errorWithDomain:@"VICE Metal" code:2
+            userInfo:@{NSLocalizedDescriptionKey: @"Metal CRT shader sources are unavailable"}];
+    }
     [device release];
     lib_free(path);
     if (!context->renderer) {
@@ -473,6 +716,8 @@ static void metal_initialise(video_canvas_t *canvas)
         return;
     }
     context->canvas = canvas;
+    pthread_mutex_init(&context->capture_lock, NULL);
+    pthread_cond_init(&context->capture_cond, NULL);
     context->queue = render_queue_create();
     context->pending = [[NSMutableArray alloc] init];
     opengl_pacing_init(&context->pacing);
@@ -522,6 +767,9 @@ static void metal_refresh(video_canvas_t *canvas, unsigned int xs, unsigned int 
     buffer->width = w;
     buffer->height = h;
     buffer->pixel_aspect_ratio = context->aspect;
+    buffer->interlaced = canvas->videoconfig->interlaced;
+    buffer->interlace_field = canvas->videoconfig->interlace_field;
+    buffer->frame_tag = screenshot_frame_counter();
     video_canvas_render(canvas, buffer->pixel_data, width, height, xs, ys, xi, yi, w * 4);
     buffer->completed_time_ms = metal_now();
     render_queue_enqueue_for_display(context->queue, buffer);
@@ -531,21 +779,6 @@ static void metal_refresh(video_canvas_t *canvas, unsigned int xs, unsigned int 
 
 static void metal_redraw(GdkFrameClock *clock, video_canvas_t *canvas)
 {
-    if (canvas->videoconfig->filter == VIDEO_FILTER_GPU) {
-        mainlock_obtain();
-        gtk_widget_unrealize(canvas->event_box);
-        canvas->renderer_backend->destroy_context(canvas);
-        canvas->renderer_backend = &vice_opengl_backend;
-        canvas->renderer_backend->initialise(canvas);
-        video_canvas_resize(canvas, 0);
-        gtk_widget_realize(canvas->event_box);
-        gtk_widget_map(canvas->event_box);
-        video_canvas_refresh_all(canvas);
-        log_message(LOG_DEFAULT, "GPU CRT shader enabled live; using OpenGL for this session");
-        mainlock_release();
-        vice_opengl_backend.queue_redraw(clock, canvas);
-        return;
-    }
     ui_update_statusbars();
     pthread_mutex_lock(&canvas->lock);
     metal_context *context = canvas->renderer_context;
@@ -575,6 +808,8 @@ static void metal_destroy(video_canvas_t *canvas)
     [context->renderer release];
     [context->pending release];
     if (context->stats) fclose(context->stats);
+    pthread_mutex_destroy(&context->capture_lock);
+    pthread_cond_destroy(&context->capture_cond);
     lib_free(context);
     canvas->renderer_context = NULL;
 }
@@ -599,7 +834,33 @@ unsigned int vice_metal_frame_width(video_canvas_t *canvas)
     return context->frame_width;
 }
 
+static int metal_capture_shader(video_canvas_t *canvas, unsigned int width,
+    unsigned int height, uint8_t *rgb)
+{
+    metal_context *context = canvas->renderer_context;
+    if (!context || canvas->videoconfig->filter != VIDEO_FILTER_GPU) return -1;
+    pthread_mutex_lock(&context->capture_lock);
+    context->capture_width = width;
+    context->capture_height = height;
+    context->capture_rgb = rgb;
+    context->capture_state = METAL_CAPTURE_REQUESTED;
+    pthread_mutex_lock(&canvas->lock);
+    if (context->thread) render_thread_push_job(context->thread, render_thread_render);
+    pthread_mutex_unlock(&canvas->lock);
+    struct timespec deadline;
+    clock_gettime(CLOCK_REALTIME, &deadline);
+    deadline.tv_sec += 2;
+    while (context->capture_state == METAL_CAPTURE_REQUESTED) {
+        if (pthread_cond_timedwait(&context->capture_cond, &context->capture_lock, &deadline) != 0) break;
+    }
+    int result = context->capture_state == METAL_CAPTURE_DONE ? 0 : -1;
+    context->capture_state = METAL_CAPTURE_IDLE;
+    context->capture_rgb = NULL;
+    pthread_mutex_unlock(&context->capture_lock);
+    return result;
+}
+
 vice_renderer_backend_t vice_metal_backend = {
-    metal_initialise, metal_update, metal_destroy, metal_refresh, metal_redraw, metal_palette
+    metal_initialise, metal_update, metal_destroy, metal_refresh, metal_redraw, metal_palette, metal_capture_shader
 };
 #endif

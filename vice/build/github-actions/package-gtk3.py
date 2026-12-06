@@ -46,7 +46,7 @@ def linux(output, name, jobs):
         build.mkdir()
         run("bash", "./autogen.sh", cwd=SOURCE)
         run(
-            str(SOURCE / "configure"), "--prefix=/usr", "--enable-gtk3ui",
+            str(SOURCE / "configure"), "--prefix=/usr", "--enable-gtk3ui", "--enable-x64",
             "--enable-option-checking=fatal", "--disable-arch",
             "--disable-html-docs", "--disable-pdf-docs", "--with-fastsid",
             "--enable-midi", cwd=build,
@@ -95,6 +95,20 @@ def linux(output, name, jobs):
         return output / f"{name}.tar.gz"
 
 
+def macos_archive(image):
+    archive_path = image.with_suffix(".tar.gz")
+    with tempfile.TemporaryDirectory(prefix="vice-archive-") as temporary:
+        mount = Path(temporary) / "mount"
+        run("hdiutil", "attach", "-readonly", "-nobrowse", "-mountpoint", str(mount), str(image))
+        try:
+            app, = mount.glob("*/VICE.app")
+            with tarfile.open(archive_path, "w:gz") as archive:
+                archive.add(app, arcname=f"{image.stem}/VICE.app")
+        finally:
+            run("hdiutil", "detach", str(mount))
+    return archive_path
+
+
 def macos(output, name, jobs):
     bison_bin = Path(subprocess.check_output(["brew", "--prefix", "bison"], text=True).strip()) / "bin"
     env = {
@@ -139,6 +153,9 @@ def main():
     name = f"vice-gsync-{version()}-{'macos' if system == 'Darwin' else 'linux'}-{arch}-{sha}"
     asset = (macos if system == "Darwin" else linux)(output, name, args.jobs)
     run(sys.executable, str(Path(__file__).with_name("smoke-package.py")), str(asset))
+    if system == "Darwin":
+        archive = macos_archive(asset)
+        run(sys.executable, str(Path(__file__).with_name("smoke-package.py")), str(archive))
 
 
 if __name__ == "__main__":
