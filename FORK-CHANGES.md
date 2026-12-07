@@ -669,6 +669,20 @@ reSIDfp used one value for both capacitors.
   near 15 kHz (the chip ~19 kHz). On real R4 recordings, none used in the
   fit, it is closer than chip 13 on most (Anal'ogue, maybe this very chip,
   3.80 -> 3.14; Hard Track, Ode to C64, BMX Kidz, Gloria too).
+- **Cutoff-map refits as new profiles "... map"** (2026-12-07): "6581 1283
+  grue map", "6581 2185 grue map", "6581R4AR 3488 grue map" and "6581 0586
+  Rixa map", listed right after the profile they come from, which stays
+  unchanged. Only the cutoff map is new (snake, curve knots; filter range
+  on 1283 too), refitted to warm recordings of the one-run test (v10) at
+  resonance 0 (where low-pass and high-pass noise cross) and at resonance
+  15 (slow saw sweeps, low-pass and band-pass), so a map fitted at
+  resonance 0 alone no longer breaks the resonant low-cutoff sounds of
+  tunes such as Wizball and BMX Kidz. Warm tunes recorded on the chips (17,
+  Dune left out), released -> map: 2185 2.673 -> 2.512 (BMX 1.84 -> 1.75,
+  Hard Track 2.93 -> 2.24), 6581R4AR 3488 2.864 -> 2.786 (Wizball, Gloria and
+  Hard Track still a little better with the released profile), 1283 2.511 ->
+  2.456. The 0586 map is fitted to Rixa's v10 recording (cutoff error at
+  resonance 0 0.17 -> 0.05 octaves); no tunes of that chip to check it on.
 - **Fix: the 8580 filter curve setting (SidResid8580FilterCurve) did
   nothing** on a plain 8580 (2026-12-03): upstream's `residfp_init()` passed
   it to the 6581 filter for model 1, so only "8580 + digi boost" used it.
