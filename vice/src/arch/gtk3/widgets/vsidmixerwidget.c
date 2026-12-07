@@ -31,6 +31,15 @@
  * $VICERES SidFilters              vsid
  * $VICERES SidEngine               vsid
  * $VICERES SidModel                vsid
+ * $VICERES SidStereo               vsid
+ * $VICERES SidPanning              vsid
+ * $VICERES SidPan                  vsid
+ * $VICERES Sid2Pan                 vsid
+ * $VICERES Sid2AddressStart        vsid
+ * $VICERES Sid2Model               vsid
+ * $VICERES Sid2Profile             vsid
+ * $VICERES Sid2ProfileData         vsid
+ *  (and up to Sid10...)
  */
 
 /*
@@ -70,8 +79,12 @@
 #include "log.h"
 #include "resources.h"
 #include "sid.h"
+#include "mainlock.h"
+
+#include "sound.h"
 
 #include "sidfilterpresets.h"
+#include "sidenginemodelwidget.h"
 #include "sidcurvewidget.h"
 #include "vsidmixerwidget.h"
 
@@ -79,10 +92,16 @@
 #if defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP)
 
 /*
- * SID panel of the VSID main window: engine and model, filter on/off, all
- * filter sliders of the current engine and model, and (reSIDfp) the filter
- * capacitors C1/C2 with their presets. The panel is rebuilt when the engine or
- * the model changes, so it only shows what applies.
+ * SID panel of the VSID main window: engine and model, filter on/off, Export,
+ * and a table of the SIDs (SID #1 and the extra ones: address, model, chip
+ * profile, pan), the number of extra SIDs and stereo panning. Rebuilt when the
+ * SID setup changes (a tune with several SIDs sets its own). Below the table:
+ * Import profile... / Export profile... (reSIDfp).
+ *
+ * SID #1's "Edit..." opens a separate window with all filter sliders of the
+ * current engine and model (SID #1's, and those of every extra SID set to
+ * "Same as SID #1"), and (reSIDfp) the filter capacitors C1/C2 with their
+ * presets. That window is rebuilt when the engine or the model changes.
  */
 
 /** \brief  CSS for the scales: less vertical space, fixed width value */
@@ -110,7 +129,7 @@ static GtkCssProvider *label_css_provider;
 /** \brief  CSS provider for a scale  */
 static GtkCssProvider *scale_css_provider;
 
-/** \brief  The panel (a GtkGrid) */
+/** \brief  The slider panel (a GtkGrid) in the filter settings window */
 static GtkWidget *main_grid;
 
 /** \brief  Sliders on the panel now, for "Reset to defaults" */
@@ -299,14 +318,6 @@ static void on_destroy(GtkWidget *self, gpointer data)
         g_source_remove(rebuild_source);
         rebuild_source = 0;
     }
-    if (label_css_provider != NULL) {
-        g_object_unref(label_css_provider);
-        label_css_provider = NULL;
-    }
-    if (scale_css_provider != NULL) {
-        g_object_unref(scale_css_provider);
-        scale_css_provider = NULL;
-    }
     main_grid = NULL;
 }
 
@@ -370,47 +381,42 @@ static int add_scales(GtkWidget *grid, int row, const mixer_scale_t *scales)
     return row;
 }
 
-/** \brief  Engine/model combo box changed */
+/** \brief  Engine combo box changed (the model is kept if the engine has it) */
 static void on_engine_model_changed(GtkComboBox *combo, gpointer data)
 {
     const char *id = gtk_combo_box_get_active_id(combo);
-    int value;
-    int engine;
-    int model;
-    int cur_engine = 0;
-    int cur_model = 0;
 
-    if (id == NULL) {
-        return;
-    }
-    value = atoi(id);
-    engine = (value >> 8) & 0xff;
-    model = value & 0xff;
-    resources_get_int("SidEngine", &cur_engine);
-    resources_get_int("SidModel", &cur_model);
-    if (engine != cur_engine || model != cur_model) {
-        sid_set_engine_model(engine, model);
+    if (id != NULL && sid_engine_select(atoi(id)) > 0) {
         vsid_mixer_widget_update();
     }
 }
 
-/** \brief  Create the engine/model combo box */
+/** \brief  SID #1's model was picked in its model box */
+static void on_first_model_changed(void)
+{
+    vsid_mixer_widget_update();
+}
+
+/** \brief  Create the engine combo box (engines only: SID #1's model is in
+ *          the table)
+ */
 static GtkWidget *create_engine_model_combo(void)
 {
     GtkWidget *combo = gtk_combo_box_text_new();
-    sid_engine_model_t **list = sid_get_engine_model_list();
+    int engines[16];
+    const char *names[16];
+    int count;
     int engine = 0;
-    int model = 0;
     char id[16];
     int i;
 
     resources_get_int("SidEngine", &engine);
-    resources_get_int("SidModel", &model);
-    for (i = 0; list[i] != NULL; i++) {
-        g_snprintf(id, sizeof id, "%d", list[i]->value);
-        gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), id, list[i]->name);
+    count = sid_engines_get(engines, names, 16);
+    for (i = 0; i < count; i++) {
+        g_snprintf(id, sizeof id, "%d", engines[i]);
+        gtk_combo_box_text_append(GTK_COMBO_BOX_TEXT(combo), id, names[i]);
     }
-    g_snprintf(id, sizeof id, "%d", (engine << 8) | model);
+    g_snprintf(id, sizeof id, "%d", engine);
     gtk_combo_box_set_active_id(GTK_COMBO_BOX(combo), id);
     gtk_widget_set_hexpand(combo, TRUE);
     g_signal_connect(combo, "changed", G_CALLBACK(on_engine_model_changed), NULL);
@@ -501,6 +507,15 @@ static GtkWidget *create_cap_presets(void)
 
 
 static void queue_rebuild(void);
+static void queue_panel_rebuild(void);
+
+/* SID #1's profile was set or a profile imported: both panels show it (the
+   extra SIDs' lists get the new profile) */
+static void on_profile_applied(void)
+{
+    queue_rebuild();
+    queue_panel_rebuild();
+}
 
 /** \brief  Opens the export dialog; set by VSID itself (see
  *          vsid_mixer_widget_set_export_handler), since this file is also
@@ -521,7 +536,18 @@ static void on_export_clicked(GtkWidget *button, gpointer data)
     }
 }
 
-/** \brief  Fill the panel for the current engine and model */
+/** \brief  CSS providers, made once (both panels use them) */
+static void css_init(void)
+{
+    if (label_css_provider == NULL) {
+        label_css_provider = vice_gtk3_css_provider_new(LABEL_CSS);
+    }
+    if (scale_css_provider == NULL) {
+        scale_css_provider = vice_gtk3_css_provider_new(SLIDER_CSS);
+    }
+}
+
+/** \brief  Fill the slider panel for the current engine and model */
 static void populate(GtkWidget *grid)
 {
     GtkWidget *label;
@@ -542,24 +568,13 @@ static void populate(GtkWidget *grid)
     cap_scales[1] = NULL;
 #endif
 
-    label = create_label("<b>SID</b>");
-    gtk_grid_attach(GTK_GRID(grid), label, 0, row, 1, 1);
-    if (export_handler != NULL) {
-        widget = gtk_button_new_with_label("Export tune...");
-        gtk_widget_set_tooltip_text(widget,
-                "Save the tune (or all its subtunes) as MP3, FLAC, Ogg Vorbis or WAV,"
-                " with the current SID and filter settings");
-        gtk_widget_set_halign(widget, GTK_ALIGN_END);
-        g_signal_connect(widget, "clicked", G_CALLBACK(on_export_clicked), NULL);
-        gtk_grid_attach(GTK_GRID(grid), widget, 1, row, 1, 1);
-    }
-    row++;
-
-    gtk_grid_attach(GTK_GRID(grid), create_label("Engine"), 0, row, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), create_engine_model_combo(), 1, row++, 1, 1);
-
-    widget = vice_gtk3_resource_check_button_new("SidFilters", "Filter emulation");
-    gtk_grid_attach(GTK_GRID(grid), widget, 1, row++, 1, 1);
+    label = gtk_label_new("These are the filter settings of SID #1, and of every extra SID"
+                          " set to \"Same as SID #1\". An extra SID with a chip profile"
+                          " of its own keeps it.");
+    gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(label), 0.0);
+    gtk_widget_set_margin_bottom(label, 8);
+    gtk_grid_attach(GTK_GRID(grid), label, 0, row++, 2, 1);
 
 #ifdef HAVE_RESID
     if (engine == SID_ENGINE_RESID) {
@@ -580,7 +595,7 @@ static void populate(GtkWidget *grid)
         if (!is_8580) {
             /* chip profiles (shared with Settings > Audio > SID) */
             gtk_grid_attach(GTK_GRID(grid), create_label("6581 profile"), 0, row, 1, 1);
-            gtk_grid_attach(GTK_GRID(grid), sid_chip_profile_combo_create(queue_rebuild),
+            gtk_grid_attach(GTK_GRID(grid), sid_chip_profile_combo_create(on_profile_applied),
                             1, row++, 1, 1);
         }
         row = add_scales(grid, row, is_8580 ? fp_scales_8580 : fp_scales_6581);
@@ -613,6 +628,11 @@ static void populate(GtkWidget *grid)
         }
     }
 #endif
+    if (engine != SID_ENGINE_RESID && engine != SID_ENGINE_RESIDFP) {
+        gtk_grid_attach(GTK_GRID(grid),
+                        create_label("This SID engine has no filter settings."),
+                        0, row++, 2, 1);
+    }
 
     /* saved filter settings (shared with Settings > Audio > SID) */
     widget = create_label("My settings");
@@ -630,7 +650,7 @@ static void populate(GtkWidget *grid)
     gtk_widget_show_all(grid);
 }
 
-/** \brief  Remove everything from the panel and fill it again */
+/** \brief  Remove everything from the slider panel and fill it again */
 static void rebuild(void)
 {
     GList *children;
@@ -655,8 +675,8 @@ static gboolean rebuild_idle(gpointer data)
     return G_SOURCE_REMOVE;
 }
 
-/** \brief  Rebuild the panel from the main loop (the caller may be one of
- *          the widgets the rebuild destroys)
+/** \brief  Rebuild the slider panel from the main loop (the caller may be one
+ *          of the widgets the rebuild destroys)
  */
 static void queue_rebuild(void)
 {
@@ -665,17 +685,15 @@ static void queue_rebuild(void)
     }
 }
 
-/** \brief  Create VSID SID panel
+/** \brief  Create the slider panel
  *
  * \return  GtkGrid
  */
-GtkWidget *vsid_mixer_widget_create(void)
+static GtkWidget *create_slider_panel(void)
 {
     GtkWidget *grid;
 
-    label_css_provider = vice_gtk3_css_provider_new(LABEL_CSS);
-    scale_css_provider = vice_gtk3_css_provider_new(SLIDER_CSS);
-
+    css_init();
     grid = gtk_grid_new();
     gtk_grid_set_column_spacing(GTK_GRID(grid), 8);
     gtk_grid_set_row_spacing(GTK_GRID(grid), 2);
@@ -688,26 +706,865 @@ GtkWidget *vsid_mixer_widget_create(void)
     return grid;
 }
 
-/** \brief  Update the panel if the SID engine or model changed
+
+/* ---- filter settings window ---------------------------------------------- */
+
+/** \brief  The filter settings window, or NULL when closed */
+static GtkWidget *slider_window = NULL;
+
+/** \brief  The filter settings window was closed */
+static void on_slider_window_destroy(GtkWidget *widget, gpointer data)
+{
+    slider_window = NULL;
+}
+
+/** \brief  "Filter settings...": open the window (or bring it to the front) */
+static void on_filter_settings_clicked(GtkWidget *button, gpointer data)
+{
+    GtkWidget *top;
+    GtkWidget *scroll;
+
+    if (slider_window != NULL) {
+        gtk_window_present(GTK_WINDOW(slider_window));
+        return;
+    }
+    slider_window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_window_set_title(GTK_WINDOW(slider_window), "SID #1 filter settings");
+    top = gtk_widget_get_toplevel(button);
+    if (GTK_IS_WINDOW(top)) {
+        gtk_window_set_transient_for(GTK_WINDOW(slider_window), GTK_WINDOW(top));
+        gtk_window_set_destroy_with_parent(GTK_WINDOW(slider_window), TRUE);
+    }
+    gtk_window_set_default_size(GTK_WINDOW(slider_window), 560, 720);
+
+    scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),
+                                   GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_container_set_border_width(GTK_CONTAINER(scroll), 8);
+    gtk_container_add(GTK_CONTAINER(scroll), create_slider_panel());
+    gtk_container_add(GTK_CONTAINER(slider_window), scroll);
+    g_signal_connect(G_OBJECT(slider_window), "destroy",
+                     G_CALLBACK(on_slider_window_destroy), NULL);
+    gtk_widget_show_all(slider_window);
+}
+
+
+/* ---- SID panel of the main window ---------------------------------------- */
+
+/** \brief  Models for the extra SIDs */
+static const vice_gtk3_combo_entry_int_t extra_sid_models[] = {
+    { "Same as SID #1",    SID_MODEL_SAME_AS_FIRST },
+    { "6581",              SID_MODEL_6581 },
+    { "8580",              SID_MODEL_8580 },
+    { "8580 + digi boost", SID_MODEL_8580D },
+    VICE_GTK3_COMBO_ENTRY_INT_LIST_END
+};
+
+/** \brief  I/O addresses of the extra SIDs ($D400: together with SID #1) */
+static const int extra_sid_addresses[] = {
+    0xd400, 0xd420, 0xd440, 0xd460, 0xd480, 0xd4a0, 0xd4c0, 0xd4e0,
+    0xd500, 0xd520, 0xd540, 0xd560, 0xd580, 0xd5a0, 0xd5c0, 0xd5e0,
+    0xd600, 0xd620, 0xd640, 0xd660, 0xd680, 0xd6a0, 0xd6c0, 0xd6e0,
+    0xd700, 0xd720, 0xd740, 0xd760, 0xd780, 0xd7a0, 0xd7c0, 0xd7e0,
+    0xde00, 0xde20, 0xde40, 0xde60, 0xde80, 0xdea0, 0xdec0, 0xdee0,
+    0xdf00, 0xdf20, 0xdf40, 0xdf60, 0xdf80, 0xdfa0, 0xdfc0, 0xdfe0,
+    -1
+};
+
+/** \brief  What the SID panel shows: engine, model, number of extra SIDs,
+ *          panning, and the address and model of each extra SID
+ */
+#define PANEL_SIG_LEN (4 + 2 * SOUND_SIDS_MAX)
+
+/** \brief  The SID panel (a GtkGrid) */
+static GtkWidget *panel_grid = NULL;
+
+/** \brief  The setup the panel was built for */
+static int panel_sig[PANEL_SIG_LEN];
+
+/** \brief  A panel rebuild is queued */
+static guint panel_rebuild_source = 0;
+
+/** \brief  The current SID setup, see PANEL_SIG_LEN */
+static void panel_signature(int *sig)
+{
+    int n;
+
+    memset(sig, 0, sizeof(int) * PANEL_SIG_LEN);
+    resources_get_int("SidEngine", &sig[0]);
+    resources_get_int("SidModel", &sig[1]);
+    resources_get_int("SidStereo", &sig[2]);
+    resources_get_int("SidPanning", &sig[3]);
+    for (n = 1; n < SOUND_SIDS_MAX; n++) {
+        resources_get_int_sprintf("Sid%dAddressStart", &sig[4 + 2 * n], n + 1);
+        resources_get_int_sprintf("Sid%dModel", &sig[5 + 2 * n], n + 1);
+    }
+}
+
+static void populate_panel(GtkWidget *grid);
+
+/** \brief  Idle callback: rebuild the SID panel */
+static gboolean panel_rebuild_idle(gpointer data)
+{
+    GList *children;
+    GList *iter;
+
+    panel_rebuild_source = 0;
+    if (panel_grid == NULL) {
+        return G_SOURCE_REMOVE;
+    }
+    children = gtk_container_get_children(GTK_CONTAINER(panel_grid));
+    for (iter = children; iter != NULL; iter = g_list_next(iter)) {
+        gtk_widget_destroy(GTK_WIDGET(iter->data));
+    }
+    g_list_free(children);
+    populate_panel(panel_grid);
+    return G_SOURCE_REMOVE;
+}
+
+/** \brief  Rebuild the SID panel from the main loop */
+static void queue_panel_rebuild(void)
+{
+    if (panel_grid != NULL && panel_rebuild_source == 0) {
+        panel_rebuild_source = g_idle_add(panel_rebuild_idle, NULL);
+    }
+}
+
+/** \brief  Number of extra SIDs or panning changed */
+static void on_panel_setup_changed(GtkWidget *widget, gpointer data)
+{
+    queue_panel_rebuild();
+}
+
+/** \brief  The SID panel is destroyed (VSID quits) */
+static void on_panel_destroy(GtkWidget *widget, gpointer data)
+{
+    if (panel_rebuild_source != 0) {
+        g_source_remove(panel_rebuild_source);
+        panel_rebuild_source = 0;
+    }
+    panel_grid = NULL;
+}
+
+/** \brief  "Edit..." of an extra SID: its own sliders */
+static void on_edit_profile_clicked(GtkWidget *button, gpointer data)
+{
+    sid_profile_editor_open(GPOINTER_TO_INT(data), button, queue_panel_rebuild);
+}
+
+/** \brief  Pan spin button of a SID (0 = SID #1) */
+static GtkWidget *create_pan_spin(int chipno, int panning)
+{
+    GtkWidget *spin;
+
+    if (chipno == 0) {
+        spin = vice_gtk3_resource_spin_int_new("SidPan", -100, 100, 10);
+    } else {
+        spin = vice_gtk3_resource_spin_int_new_sprintf("Sid%dPan", -100, 100, 10, chipno + 1);
+    }
+    gtk_widget_set_hexpand(spin, FALSE);
+    gtk_widget_set_tooltip_text(spin, "-100: left, 0: middle, 100: right"
+                                " (with \"Stereo panning\" on)");
+    gtk_widget_set_sensitive(spin, panning);
+    return spin;
+}
+
+/** \brief  Fill the SID panel */
+static void populate_panel(GtkWidget *grid)
+{
+    GtkWidget *widget;
+    GtkWidget *box;
+    int engine = 0;
+    int model = 0;
+    int extras = 0;
+    int panning = 0;
+    int is_residfp;
+    int row = 0;
+    int n;
+
+    panel_signature(panel_sig);
+    engine = panel_sig[0];
+    model = panel_sig[1];
+    extras = panel_sig[2];
+    panning = panel_sig[3];
+    is_residfp = (engine == SID_ENGINE_RESIDFP);
+    if (extras > SOUND_SIDS_MAX - 1) {
+        extras = SOUND_SIDS_MAX - 1;
+    }
+
+    /* title, Export */
+    gtk_grid_attach(GTK_GRID(grid), create_label("<b>SID</b>"), 0, row, 1, 1);
+    if (export_handler != NULL) {
+        widget = gtk_button_new_with_label("Export tune...");
+        gtk_widget_set_tooltip_text(widget,
+                "Save the tune (or all its subtunes) as MP3, FLAC, Ogg Vorbis or WAV,"
+                " with the current SID and filter settings");
+        gtk_widget_set_halign(widget, GTK_ALIGN_END);
+        g_signal_connect(widget, "clicked", G_CALLBACK(on_export_clicked), NULL);
+        gtk_grid_attach(GTK_GRID(grid), widget, 1, row, 4, 1);
+    }
+    row++;
+
+    /* engine and model of SID #1, filter on/off, filter settings window */
+    gtk_grid_attach(GTK_GRID(grid), create_label("Engine"), 0, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), create_engine_model_combo(), 1, row++, 4, 1);
+
+    widget = vice_gtk3_resource_check_button_new("SidFilters", "Filter emulation");
+    gtk_grid_attach(GTK_GRID(grid), widget, 1, row++, 4, 1);
+
+    /* the SIDs */
+    widget = create_label("Address");
+    gtk_widget_set_margin_top(widget, 6);
+    gtk_grid_attach(GTK_GRID(grid), widget, 1, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), create_label("Model"), 2, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), create_label(is_residfp ? "6581 profile" : "Filter"),
+                    3, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), create_label("Pan"), 4, row++, 1, 1);
+
+    gtk_grid_attach(GTK_GRID(grid), create_label("SID #1"), 0, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), create_label("$D400"), 1, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), sid_model_box_create(on_first_model_changed), 2, row, 1, 1);
+    {
+        /* SID #1: its profile (reSIDfp 6581), "Edit...": its filter window */
+        GtkWidget *cell = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+
+#ifdef HAVE_RESIDFP
+        if (is_residfp) {
+            if (model == SID_MODEL_6581) {
+                widget = sid_chip_profile_combo_create(on_profile_applied);
+            } else {
+                widget = create_label("(6581 only)");
+            }
+            gtk_widget_set_hexpand(widget, TRUE);
+            gtk_box_pack_start(GTK_BOX(cell), widget, TRUE, TRUE, 0);
+        }
+#endif
+        widget = gtk_button_new_with_label("Edit...");
+        gtk_widget_set_tooltip_text(widget,
+                "All filter sliders of SID #1 (and of every extra SID set to"
+                " \"Same as SID #1\"), in a window of their own");
+        g_signal_connect(widget, "clicked", G_CALLBACK(on_filter_settings_clicked), NULL);
+        gtk_box_pack_end(GTK_BOX(cell), widget, FALSE, FALSE, 0);
+        gtk_grid_attach(GTK_GRID(grid), cell, 3, row, 1, 1);
+    }
+    gtk_grid_attach(GTK_GRID(grid), create_pan_spin(0, panning), 4, row++, 1, 1);
+
+    for (n = 1; n <= extras; n++) {
+        char text[16];
+
+        g_snprintf(text, sizeof text, "SID #%d", n + 1);
+        gtk_grid_attach(GTK_GRID(grid), create_label(text), 0, row, 1, 1);
+        {
+            char resource[32];
+
+            g_snprintf(resource, sizeof resource, "Sid%dAddressStart", n + 1);
+            widget = vice_gtk3_resource_combo_hex_new_list(resource, extra_sid_addresses);
+        }
+        gtk_grid_attach(GTK_GRID(grid), widget, 1, row, 1, 1);
+        widget = vice_gtk3_resource_combo_int_new_sprintf("Sid%dModel", extra_sid_models, n + 1);
+        gtk_grid_attach(GTK_GRID(grid), widget, 2, row, 1, 1);
+#ifdef HAVE_RESIDFP
+        if (is_residfp) {
+            GtkWidget *cell = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+            GtkWidget *edit;
+
+            widget = sid_extra_profile_combo_create(n);
+            gtk_widget_set_hexpand(widget, TRUE);
+            gtk_box_pack_start(GTK_BOX(cell), widget, TRUE, TRUE, 0);
+            edit = gtk_button_new_with_label("Edit...");
+            gtk_widget_set_tooltip_text(edit,
+                    "This SID's own filter sliders (reSIDfp, 6581 only)");
+            gtk_widget_set_sensitive(edit, sid_profile_editor_possible(n));
+            g_signal_connect(G_OBJECT(edit), "clicked",
+                             G_CALLBACK(on_edit_profile_clicked), GINT_TO_POINTER(n));
+            gtk_box_pack_start(GTK_BOX(cell), edit, FALSE, FALSE, 0);
+            gtk_grid_attach(GTK_GRID(grid), cell, 3, row, 1, 1);
+        }
+#endif
+        gtk_grid_attach(GTK_GRID(grid), create_pan_spin(n, panning), 4, row++, 1, 1);
+    }
+
+#ifdef HAVE_RESIDFP
+    /* profile files, below the list */
+    if (is_residfp) {
+        widget = sid_profile_io_buttons_create(on_profile_applied);
+        gtk_widget_set_halign(widget, GTK_ALIGN_END);
+        gtk_grid_attach(GTK_GRID(grid), widget, 3, row++, 1, 1);
+    }
+#endif
+
+    /* number of extra SIDs, panning */
+    box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    gtk_widget_set_margin_top(box, 4);
+    gtk_box_pack_start(GTK_BOX(box), create_label("Extra SIDs"), FALSE, FALSE, 0);
+    widget = vice_gtk3_resource_spin_int_new("SidStereo", 0, SOUND_SIDS_MAX - 1, 1);
+    gtk_widget_set_tooltip_text(widget,
+            "Your extra SIDs, for tunes with one SID; a tune with several SIDs"
+            " sets its own while it plays");
+    g_signal_connect_after(G_OBJECT(widget), "value-changed",
+                           G_CALLBACK(on_panel_setup_changed), NULL);
+    gtk_box_pack_start(GTK_BOX(box), widget, FALSE, FALSE, 0);
+    widget = vice_gtk3_resource_check_button_new("SidPanning", "Stereo panning");
+    gtk_widget_set_tooltip_text(widget,
+            "On: each SID at its own pan. Off: SID #1 left, SID #2 right, ...");
+    g_signal_connect_after(G_OBJECT(widget), "toggled",
+                           G_CALLBACK(on_panel_setup_changed), NULL);
+    gtk_box_pack_end(GTK_BOX(box), widget, FALSE, FALSE, 0);
+    gtk_grid_attach(GTK_GRID(grid), box, 0, row++, 5, 1);
+
+    gtk_widget_show_all(grid);
+}
+
+/** \brief  Create the SID panel of the VSID main window
  *
- * Called on tune load, after the settings dialog changed the engine/model,
- * and by the panel's own engine selector. The rebuild runs from the main loop,
- * since the caller may be a widget the rebuild destroys.
+ * \return  GtkGrid
+ */
+GtkWidget *vsid_mixer_widget_create(void)
+{
+    GtkWidget *grid;
+
+    css_init();
+    grid = gtk_grid_new();
+    gtk_grid_set_column_spacing(GTK_GRID(grid), 8);
+    gtk_grid_set_row_spacing(GTK_GRID(grid), 2);
+    gtk_widget_set_hexpand(grid, TRUE);
+    panel_grid = grid;
+
+    populate_panel(grid);
+
+    g_signal_connect_unlocked(G_OBJECT(grid), "destroy", G_CALLBACK(on_panel_destroy), NULL);
+    return grid;
+}
+
+/** \brief  Update the panels if the SID setup changed
+ *
+ * Called on tune load, after the settings dialog changed the engine/model, by
+ * the panel's own engine selector, and from the VSID UI update (a tune's SID
+ * setup is set when its driver starts, after the load). Cheap when nothing
+ * changed. The rebuilds run from the main loop, since the caller may be a
+ * widget a rebuild destroys.
  */
 void vsid_mixer_widget_update(void)
 {
     int engine = 0;
     int model = 0;
 
-    if (main_grid == NULL) {
-        return;
+    if (main_grid != NULL) {
+        resources_get_int("SidEngine", &engine);
+        resources_get_int("SidModel", &model);
+        if ((engine != shown_engine || model != shown_model) && rebuild_source == 0) {
+            rebuild_source = g_idle_add(rebuild_idle, NULL);
+        }
     }
-    resources_get_int("SidEngine", &engine);
-    resources_get_int("SidModel", &model);
-    if ((engine != shown_engine || model != shown_model) && rebuild_source == 0) {
-        rebuild_source = g_idle_add(rebuild_idle, NULL);
+    if (panel_grid != NULL && panel_rebuild_source == 0) {
+        int sig[PANEL_SIG_LEN];
+
+        panel_signature(sig);
+        if (memcmp(sig, panel_sig, sizeof sig) != 0) {
+            queue_panel_rebuild();
+        }
     }
 }
+
+#ifdef HAVE_RESIDFP
+/* ---- editor of an extra SID's own filter settings ------------------------ */
+
+/** \brief  Most sliders in the editor */
+#define EDITOR_MAX_SCALES 16
+
+/** \brief  An open editor of an extra SID's settings */
+typedef struct profile_editor_s {
+    int          chipno;                        /**< 1 = SID #2 */
+    GtkWidget   *window;                        /**< its window */
+    GtkWidget   *title;                         /**< whose settings these are */
+    gchar      **keys;                          /**< setting names, in order */
+    int         *values;                        /**< their values */
+    int          count;                         /**< number of settings */
+    GtkWidget   *scale[EDITOR_MAX_SCALES];      /**< sliders */
+    const mixer_scale_t *decl[EDITOR_MAX_SCALES]; /**< what each slider is */
+    int          nscales;                       /**< number of sliders */
+    GtkWidget   *combined;                      /**< combined waves list */
+    guint        write_source;                  /**< a write is queued */
+    gboolean     loading;                       /**< setting the widgets: no writes */
+    void       (*on_changed)(void);             /**< the SID's profile name changed */
+} profile_editor_t;
+
+/** \brief  Open editors, by SID number */
+static profile_editor_t *editors[SOUND_SIDS_MAX];
+
+/** \brief  Slider tables of the editor (all reSIDfp 6581 profile settings with
+ *          a slider on SID #1's window)
+ */
+static const mixer_scale_t * const editor_tables[] = {
+    fp_scales_6581, fp_scales_resonance, fp_scales_caps, NULL
+};
+
+/** \brief  Take "Resource=value;..." (all settings) as the editor's values */
+static void editor_parse(profile_editor_t *ed, const char *full)
+{
+    gchar **pairs = g_strsplit(full, ";", -1);
+    int n = 0;
+    int i;
+
+    g_strfreev(ed->keys);
+    g_free(ed->values);
+    ed->count = (int)g_strv_length(pairs);
+    ed->keys = g_new0(gchar *, ed->count + 1);
+    ed->values = g_new0(int, ed->count + 1);
+    for (i = 0; pairs[i] != NULL; i++) {
+        gchar *eq = strchr(pairs[i], '=');
+
+        if (eq != NULL) {
+            *eq = '\0';
+            ed->keys[n] = g_strdup(pairs[i]);
+            ed->values[n] = atoi(eq + 1);
+            n++;
+        }
+    }
+    ed->count = n;
+    g_strfreev(pairs);
+}
+
+/** \brief  The editor's values as "Resource=value;..." (g_free()) */
+static char *editor_values_string(profile_editor_t *ed)
+{
+    GString *s = g_string_new(NULL);
+    int i;
+
+    for (i = 0; i < ed->count; i++) {
+        g_string_append_printf(s, "%s%s=%d", i ? ";" : "", ed->keys[i], ed->values[i]);
+    }
+    return g_string_free(s, FALSE);
+}
+
+/** \brief  Index of a setting in the editor, or -1 */
+static int editor_find(profile_editor_t *ed, const char *name)
+{
+    int i;
+
+    for (i = 0; i < ed->count; i++) {
+        if (strcmp(ed->keys[i], name) == 0) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+/** \brief  Resource value -> slider value */
+static double editor_to_display(const mixer_scale_t *d, int value)
+{
+    return d->display_low + (double)(value - d->resource_low)
+           * (d->display_high - d->display_low) / (d->resource_high - d->resource_low);
+}
+
+/** \brief  Slider value -> resource value */
+static int editor_from_display(const mixer_scale_t *d, double value)
+{
+    double v = d->resource_low + (value - d->display_low)
+               * (d->resource_high - d->resource_low) / (d->display_high - d->display_low);
+
+    return (int)floor(v + 0.5);
+}
+
+/** \brief  Show the values on the widgets */
+static void editor_sync_widgets(profile_editor_t *ed)
+{
+    int i;
+    int idx;
+
+    ed->loading = TRUE;
+    for (i = 0; i < ed->nscales; i++) {
+        idx = editor_find(ed, ed->decl[i]->resource_name);
+        if (idx >= 0) {
+            gtk_range_set_value(GTK_RANGE(ed->scale[i]),
+                                editor_to_display(ed->decl[i], ed->values[idx]));
+        }
+    }
+    idx = editor_find(ed, "SidResidCombinedWaveformStrength");
+    if (idx >= 0 && ed->combined != NULL) {
+        gtk_combo_box_set_active(GTK_COMBO_BOX(ed->combined), ed->values[idx]);
+    }
+    ed->loading = FALSE;
+}
+
+/** \brief  Say whose settings the editor shows */
+static void editor_update_title(profile_editor_t *ed)
+{
+    const char *name = NULL;
+    char *text;
+
+    resources_get_string_sprintf("Sid%dProfile", &name, ed->chipno + 1);
+    if (name == NULL || *name == '\0') {
+        text = g_strdup_printf("SID #%d uses the settings of SID #1. Moving a slider"
+                               " gives it settings of its own, starting from these.",
+                               ed->chipno + 1);
+    } else if (sid_profile_is_listed(name)) {
+        text = g_strdup_printf("SID #%d: profile \"%s\". Moving a slider makes an"
+                               " edited copy of it for this SID.", ed->chipno + 1, name);
+    } else {
+        text = g_strdup_printf("SID #%d: its own settings \"%s\". Changes apply"
+                               " while it plays.", ed->chipno + 1, name);
+    }
+    gtk_label_set_text(GTK_LABEL(ed->title), text);
+    g_free(text);
+}
+
+/** \brief  Write the values to the SID (Sid<n>ProfileData); the first change of
+ *          "Same as SID #1" or a listed profile gives the SID a name of its own
+ *          (a listed name would get the list's values back)
+ */
+static void editor_write(profile_editor_t *ed)
+{
+    const char *name = NULL;
+    char *values = editor_values_string(ed);
+    char *new_name = NULL;
+
+    if (ed->write_source != 0) {
+        g_source_remove(ed->write_source);
+        ed->write_source = 0;
+    }
+    mainlock_obtain();
+    resources_get_string_sprintf("Sid%dProfile", &name, ed->chipno + 1);
+    if (name == NULL || *name == '\0') {
+        new_name = g_strdup_printf("My SID #%d", ed->chipno + 1);
+    } else if (sid_profile_is_listed(name)) {
+        new_name = g_str_has_suffix(name, " (edited)")
+                   ? g_strdup_printf("%s again", name)
+                   : g_strdup_printf("%s (edited)", name);
+    }
+    /* values first: the name makes the SID use them */
+    resources_set_string_sprintf("Sid%dProfileData", values, ed->chipno + 1);
+    if (new_name != NULL) {
+        resources_set_string_sprintf("Sid%dProfile", new_name, ed->chipno + 1);
+    }
+    mainlock_release();
+    g_free(values);
+    if (new_name != NULL) {
+        g_free(new_name);
+        editor_update_title(ed);
+        if (ed->on_changed != NULL) {
+            ed->on_changed();
+        }
+    }
+}
+
+/** \brief  Timeout: the slider stopped long enough, write */
+static gboolean editor_write_timeout(gpointer data)
+{
+    profile_editor_t *ed = data;
+
+    ed->write_source = 0;
+    editor_write(ed);
+    return G_SOURCE_REMOVE;
+}
+
+/** \brief  Write soon (the setters of op-amp gain and resonance strength are
+ *          slow: those when the slider has stopped)
+ */
+static void editor_queue_write(profile_editor_t *ed, const char *key)
+{
+    guint delay = (strcmp(key, "SidResid6581OpampGain") == 0
+                   || strcmp(key, "SidResidResonanceStrength") == 0) ? 400 : 120;
+
+    if (ed->write_source != 0) {
+        g_source_remove(ed->write_source);
+    }
+    ed->write_source = g_timeout_add(delay, editor_write_timeout, ed);
+}
+
+/** \brief  A slider moved */
+static void on_editor_scale_changed(GtkRange *range, gpointer data)
+{
+    profile_editor_t *ed = data;
+    const mixer_scale_t *d = g_object_get_data(G_OBJECT(range), "decl");
+    int idx;
+
+    if (ed->loading || d == NULL) {
+        return;
+    }
+    idx = editor_find(ed, d->resource_name);
+    if (idx >= 0) {
+        ed->values[idx] = editor_from_display(d, gtk_range_get_value(range));
+        editor_queue_write(ed, d->resource_name);
+    }
+}
+
+/** \brief  Show a slider's value in its display format */
+static gchar *on_editor_format_value(GtkScale *scale, gdouble value, gpointer data)
+{
+    const mixer_scale_t *d = g_object_get_data(G_OBJECT(scale), "decl");
+
+    return g_strdup_printf(d != NULL ? d->display_format : "%f", value);
+}
+
+/** \brief  Combined waves changed */
+static void on_editor_combined_changed(GtkComboBox *combo, gpointer data)
+{
+    profile_editor_t *ed = data;
+    int idx = editor_find(ed, "SidResidCombinedWaveformStrength");
+
+    if (ed->loading || idx < 0 || gtk_combo_box_get_active(combo) < 0) {
+        return;
+    }
+    ed->values[idx] = gtk_combo_box_get_active(combo);
+    editor_queue_write(ed, "SidResidCombinedWaveformStrength");
+}
+
+/** \brief  "Copy SID #1's settings" */
+static void on_editor_copy_clicked(GtkWidget *button, gpointer data)
+{
+    profile_editor_t *ed = data;
+    char *full = sid_profile_full_values(NULL);
+
+    editor_parse(ed, full);
+    g_free(full);
+    editor_sync_widgets(ed);
+    editor_write(ed);
+}
+
+/** \brief  "Save as profile...": keep the values as a listed profile, and the
+ *          SID uses it under that name
+ */
+static void on_editor_save_clicked(GtkWidget *button, gpointer data)
+{
+    profile_editor_t *ed = data;
+    const char *name = NULL;
+    char *values;
+    char *suggested;
+    char *saved;
+
+    if (ed->write_source != 0) {
+        editor_write(ed);
+    }
+    resources_get_string_sprintf("Sid%dProfile", &name, ed->chipno + 1);
+    suggested = (name != NULL && *name != '\0') ? g_strdup(name)
+                : g_strdup_printf("My SID #%d", ed->chipno + 1);
+    values = editor_values_string(ed);
+    saved = sid_profile_save_values(button, values, suggested);
+    if (saved != NULL) {
+        mainlock_obtain();
+        resources_set_string_sprintf("Sid%dProfileData", values, ed->chipno + 1);
+        resources_set_string_sprintf("Sid%dProfile", saved, ed->chipno + 1);
+        mainlock_release();
+        editor_update_title(ed);
+        if (ed->on_changed != NULL) {
+            ed->on_changed();
+        }
+        g_free(saved);
+    }
+    g_free(values);
+    g_free(suggested);
+}
+
+/** \brief  Close: write what is pending first */
+static void editor_close(profile_editor_t *ed)
+{
+    if (ed->write_source != 0) {
+        editor_write(ed);
+    }
+    gtk_widget_destroy(ed->window);
+}
+
+/** \brief  "Close" button */
+static void on_editor_close_clicked(GtkWidget *button, gpointer data)
+{
+    editor_close(data);
+}
+
+/** \brief  The window's close button */
+static gboolean on_editor_delete(GtkWidget *window, GdkEvent *event, gpointer data)
+{
+    editor_close(data);
+    return TRUE;
+}
+
+/** \brief  The window is gone (closed, or with its parent) */
+static void on_editor_destroy(GtkWidget *window, gpointer data)
+{
+    profile_editor_t *ed = data;
+
+    if (ed->write_source != 0) {
+        g_source_remove(ed->write_source);
+    }
+    editors[ed->chipno] = NULL;
+    g_strfreev(ed->keys);
+    g_free(ed->values);
+    g_free(ed);
+}
+
+/** \brief  Open the editor of an extra SID's filter settings
+ *
+ * The sliders of SID #1's window, for this SID only: they write its own
+ * settings (Sid<n>ProfileData), which apply while it plays.
+ *
+ * \param[in]   chipno      number of the SID, 1 for SID #2
+ * \param[in]   from        widget it is opened from (its window is the parent;
+ *                          a modal parent makes the editor modal too)
+ * \param[in]   on_changed  called when the SID's profile name changed (the
+ *                          host shows it in its list), may be NULL
+ */
+void sid_profile_editor_open(int chipno, GtkWidget *from, void (*on_changed)(void))
+{
+    profile_editor_t *ed;
+    GtkWidget *top;
+    GtkWidget *box;
+    GtkWidget *grid;
+    GtkWidget *scroll;
+    GtkWidget *buttons;
+    GtkWidget *widget;
+    const char *name = NULL;
+    char *full;
+    char *title;
+    int row = 0;
+    int t;
+
+    if (chipno < 1 || chipno >= SOUND_SIDS_MAX) {
+        return;
+    }
+    if (editors[chipno] != NULL) {
+        editors[chipno]->on_changed = on_changed;
+        gtk_window_present(GTK_WINDOW(editors[chipno]->window));
+        return;
+    }
+    css_init();
+    ed = g_new0(profile_editor_t, 1);
+    ed->chipno = chipno;
+    ed->on_changed = on_changed;
+    editors[chipno] = ed;
+
+    /* this SID's values; "Same as SID #1": SID #1's, all of them */
+    resources_get_string_sprintf("Sid%dProfile", &name, chipno + 1);
+    if (name == NULL || *name == '\0') {
+        full = sid_profile_full_values(NULL);
+    } else {
+        const char *data = NULL;
+
+        resources_get_string_sprintf("Sid%dProfileData", &data, chipno + 1);
+        full = sid_profile_full_values(data != NULL ? data : "");
+    }
+    editor_parse(ed, full);
+    g_free(full);
+
+    ed->window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    title = g_strdup_printf("SID #%d filter settings", chipno + 1);
+    gtk_window_set_title(GTK_WINDOW(ed->window), title);
+    g_free(title);
+    top = from != NULL ? gtk_widget_get_toplevel(from) : NULL;
+    if (top != NULL && GTK_IS_WINDOW(top)) {
+        gtk_window_set_transient_for(GTK_WINDOW(ed->window), GTK_WINDOW(top));
+        gtk_window_set_destroy_with_parent(GTK_WINDOW(ed->window), TRUE);
+        gtk_window_set_modal(GTK_WINDOW(ed->window), gtk_window_get_modal(GTK_WINDOW(top)));
+    }
+    gtk_window_set_default_size(GTK_WINDOW(ed->window), 560, 640);
+
+    box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_container_set_border_width(GTK_CONTAINER(box), 8);
+    ed->title = gtk_label_new(NULL);
+    gtk_label_set_line_wrap(GTK_LABEL(ed->title), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(ed->title), 0.0);
+    gtk_box_pack_start(GTK_BOX(box), ed->title, FALSE, FALSE, 0);
+    editor_update_title(ed);
+
+    grid = gtk_grid_new();
+    gtk_grid_set_column_spacing(GTK_GRID(grid), 8);
+    gtk_grid_set_row_spacing(GTK_GRID(grid), 2);
+    gtk_widget_set_hexpand(grid, TRUE);
+    for (t = 0; editor_tables[t] != NULL; t++) {
+        const mixer_scale_t *d;
+
+        for (d = editor_tables[t]; d->label != NULL && ed->nscales < EDITOR_MAX_SCALES; d++) {
+            GtkWidget *scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL,
+                                                        d->display_low, d->display_high,
+                                                        d->display_step);
+
+            gtk_widget_set_hexpand(scale, TRUE);
+            gtk_scale_set_value_pos(GTK_SCALE(scale), GTK_POS_RIGHT);
+            g_object_set_data(G_OBJECT(scale), "decl", (gpointer)d);
+            vice_gtk3_css_provider_add(scale, scale_css_provider);
+            if (d->tooltip != NULL) {
+                gtk_widget_set_tooltip_text(scale, d->tooltip);
+            }
+            g_signal_connect_unlocked(G_OBJECT(scale), "format-value",
+                                      G_CALLBACK(on_editor_format_value), NULL);
+            g_signal_connect(G_OBJECT(scale), "value-changed",
+                             G_CALLBACK(on_editor_scale_changed), ed);
+            gtk_grid_attach(GTK_GRID(grid), create_label(d->label), 0, row, 1, 1);
+            gtk_grid_attach(GTK_GRID(grid), scale, 1, row++, 1, 1);
+            ed->decl[ed->nscales] = d;
+            ed->scale[ed->nscales++] = scale;
+        }
+    }
+    ed->combined = gtk_combo_box_text_new();
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ed->combined), "Weak");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ed->combined), "Average");
+    gtk_combo_box_text_append_text(GTK_COMBO_BOX_TEXT(ed->combined), "Strong");
+    gtk_widget_set_tooltip_text(ed->combined, "How strongly combined waveforms come through");
+    g_signal_connect(G_OBJECT(ed->combined), "changed",
+                     G_CALLBACK(on_editor_combined_changed), ed);
+    gtk_grid_attach(GTK_GRID(grid), create_label("Combined waves"), 0, row, 1, 1);
+    gtk_grid_attach(GTK_GRID(grid), ed->combined, 1, row++, 1, 1);
+    widget = gtk_label_new("The curve knots and the settings without a slider keep their"
+                           " values (from SID #1 or the profile this started from).");
+    gtk_label_set_line_wrap(GTK_LABEL(widget), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(widget), 0.0);
+    gtk_widget_set_margin_top(widget, 6);
+    gtk_grid_attach(GTK_GRID(grid), widget, 0, row++, 2, 1);
+    editor_sync_widgets(ed);
+
+    scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),
+                                   GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_container_add(GTK_CONTAINER(scroll), grid);
+    gtk_box_pack_start(GTK_BOX(box), scroll, TRUE, TRUE, 0);
+
+    buttons = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 8);
+    widget = gtk_button_new_with_label("Copy SID #1's settings");
+    gtk_widget_set_tooltip_text(widget, "Start again from the settings of SID #1");
+    g_signal_connect(G_OBJECT(widget), "clicked", G_CALLBACK(on_editor_copy_clicked), ed);
+    gtk_box_pack_start(GTK_BOX(buttons), widget, FALSE, FALSE, 0);
+    widget = gtk_button_new_with_label("Save as profile...");
+    gtk_widget_set_tooltip_text(widget,
+            "Keep these settings as a profile: in every SID's list, and Export... can"
+            " save it for others");
+    g_signal_connect(G_OBJECT(widget), "clicked", G_CALLBACK(on_editor_save_clicked), ed);
+    gtk_box_pack_start(GTK_BOX(buttons), widget, FALSE, FALSE, 0);
+    widget = gtk_button_new_with_label("Close");
+    g_signal_connect(G_OBJECT(widget), "clicked", G_CALLBACK(on_editor_close_clicked), ed);
+    gtk_box_pack_end(GTK_BOX(buttons), widget, FALSE, FALSE, 0);
+    gtk_box_pack_start(GTK_BOX(box), buttons, FALSE, FALSE, 0);
+
+    gtk_container_add(GTK_CONTAINER(ed->window), box);
+    g_signal_connect(G_OBJECT(ed->window), "delete-event", G_CALLBACK(on_editor_delete), ed);
+    g_signal_connect_unlocked(G_OBJECT(ed->window), "destroy",
+                              G_CALLBACK(on_editor_destroy), ed);
+    gtk_widget_show_all(ed->window);
+}
+
+/** \brief  Close the editor of a SID, if open (its profile was picked in a
+ *          list: the editor would write its old values over it)
+ */
+void sid_profile_editor_close(int chipno)
+{
+    if (chipno >= 1 && chipno < SOUND_SIDS_MAX && editors[chipno] != NULL) {
+        profile_editor_t *ed = editors[chipno];
+
+        if (ed->write_source != 0) {
+            g_source_remove(ed->write_source);
+            ed->write_source = 0;
+        }
+        gtk_widget_destroy(ed->window);
+    }
+}
+
+/** \brief  Can the SID's own settings be edited (reSIDfp, a 6581)? */
+gboolean sid_profile_editor_possible(int chipno)
+{
+    int engine = 0;
+
+    resources_get_int("SidEngine", &engine);
+    return engine == SID_ENGINE_RESIDFP && sid_get_chip_model(chipno) == SID_MODEL_6581;
+}
+#endif  /* HAVE_RESIDFP */
 
 #else   /* no reSID engine */
 
@@ -725,4 +1582,19 @@ void vsid_mixer_widget_update(void)
 {
 }
 
+#endif
+
+#ifndef HAVE_RESIDFP
+void sid_profile_editor_open(int chipno, GtkWidget *from, void (*on_changed)(void))
+{
+}
+
+void sid_profile_editor_close(int chipno)
+{
+}
+
+gboolean sid_profile_editor_possible(int chipno)
+{
+    return FALSE;
+}
 #endif

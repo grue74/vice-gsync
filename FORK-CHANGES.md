@@ -259,10 +259,23 @@ time then goes into the CPU).
 - **Badlines off** option: the CPU keeps running while the VIC-II fetches
   (about 7 % faster). x64sc ignores BA; x64 skips the VIC-II's cycle
   stealing (`dma_maincpu_steal_disabled` in `dma.c`).
-- **IEC slowdown** (a VICE-only heuristic, on by default): any `$DD00/$DD01`
-  access drops the CPU to 1 MHz for 1000 cycles. Without it, KERNAL and
+- **IEC slowdown** (a VICE-only heuristic, on by default): IEC bus activity
+  drops the CPU to 1 MHz for 1000 cycles. Without it, KERNAL and
   JiffyDOS loads hang at high speeds, because their timing loops are
-  CPU-timed.
+  CPU-timed. What counts as activity: a write to `$DD00` or `$DD02` that
+  changes ATN, CLK or DATA out (bits 3-5), a read of `$DD00` that sees
+  CLK or DATA in (bits 6-7) change since the last read, and any `$DD01`
+  access (parallel cables). Switching the VIC-II bank through `$DD00`
+  (read, change bits 0-1, write back) keeps the turbo speed while the bus is
+  quiet (since 2026-12-05; before, every `$DD00` access slowed down). Once
+  slowed down, other `$DD00` accesses keep it at 1 MHz for up to 20000
+  cycles (about a frame) after the last line change, so a fast loader that
+  reads the same bits for a while (a run of `$00` bytes) doesn't speed up in
+  the middle of a block, but a loop that switches banks all the time can't
+  hold the CPU at 1 MHz for ever. Measured at 48 MHz (x64 and x64sc, a loop
+  counting passes per frame): read `$DD00` 3 -> 14, switch the bank 2 -> 9
+  (the same as with the slowdown off), toggle CLK or ATN stays 2 (1 MHz);
+  KERNAL, JiffyDOS and trap loads still work.
 - Snapshot module `C64TURBO` (optional when reading, so older snapshots
   still load).
 
@@ -634,13 +647,29 @@ reSIDfp used one value for both capacitors.
 - **Every analysed 6581 is a built-in profile** (2026-12-03, branch
   `sid-profile-import`), named "type date-code submitter" so chips are easy
   to tell apart: 6581 1283, 2383, 3284, 3384, 3484, 1185, 2185 grue,
-  6581R3 4885 and 0686 grue, 6581 0586 Rixa, each fitted to the frame-exact
+  6581R3 4885 and 0686 grue, 6581 0586 Rixa, 6581R3 4885 Rixa (chip 21,
+  Rixa's C128, added 2026-12-04: filter test 6.49 -> 1.99 dB), each fitted to the frame-exact
   filter test recorded on that chip (filter test about 4-10 -> 1.8-3.4 dB;
   for grue's chips also six tunes recorded on the chip, not used in the
   fit, about 3.7-7.0 -> 2.3-3.2 dB, defaults -> profile). "6581R4AR chip 13"
   is now "6581R4AR 3488 grue" and "6581 0784 chip 18" is "6581 0784 Trurl"
   (same values). Faulty chips (1, 7, 8), the SID replacements and the
   8580s have no profile.
+- **6581R4AR 3488 grue (dead)** chip profile (2026-12-03, branch
+  `residfp-dead-r4ar`): grue's own 6581R4AR, long dead. grue recorded it
+  in 2008 and Antti Lankila analysed the recording into a cutoff curve
+  (reSID-fp fc-curves `grue/6581r4ar.txt`); the profile is fitted to that
+  curve, with VICE measured the same way (white noise through the low-pass
+  and the high-pass, where the two cross). That measurement gives Antti's
+  numbers on Trurl's 0784 (chip 18, recorded by Trurl), so the curve is used
+  as it is.
+  Only the cutoff exists, so everything else is chip 13's (a 6581R4AR of
+  the same week); FilterRange 412, Vth +121 mV, DAC slope x1.825 and the
+  upper curve knots are fitted. Curve 1.54 -> 0.19 octaves RMS (chip 13 ->
+  this); a dark chip, ~250-300 Hz up to FC ~700, 2 kHz at FC 1280, tops out
+  near 15 kHz (the chip ~19 kHz). On real R4 recordings, none used in the
+  fit, it is closer than chip 13 on most (Anal'ogue, maybe this very chip,
+  3.80 -> 3.14; Hard Track, Ode to C64, BMX Kidz, Gloria too).
 - **Fix: the 8580 filter curve setting (SidResid8580FilterCurve) did
   nothing** on a plain 8580 (2026-12-03): upstream's `residfp_init()` passed
   it to the 6581 filter for model 1, so only "8580 + digi boost" used it.
@@ -1036,6 +1065,19 @@ what runs under the shader, the SDL builds use its 2x renderers, and it is
 the fallback without Direct3D 11 / OpenGL 3.2; removing it would also make
 every upstream merge conflict.
 
+**One shader source for every renderer (PR #2 by Roope Kangas / muhmi,
+merged 2026-12-06):** the CRT shader is written once, in
+`vice/data/Metal/crt.hlsl`; the GLSL, GLSL ES and Metal versions in
+`vice/data/Metal/generated/` (and `crt_sources.h`) are generated from it with
+pinned compilers (`tools/build-crt-shaders.ts`, `vice/build/shader-tools.py`;
+CI checks that they are up to date). DirectX uses the HLSL itself, OpenGL the
+generated GLSL. **macOS** gets the GPU CRT on the native Metal renderer
+(`metal_renderer_macos.m`, prebuilt or compiled at run time), with frame tests
+against the OpenGL output (`make crt-reference`, `tests/metal_crt.m`).
+Optional **WebAssembly** builds (`wasm/`) use the GLSL ES shaders. Checked on
+Windows by the user before the merge (build gsync37-pr2): the DirectX CRT looks
+the same as before.
+
 ## 14. GTK3 on Windows: keep the GUI fonts cached
 
 File: `src/arch/gtk3/ui.c`
@@ -1312,6 +1354,9 @@ Tested: the merged tree builds (MinGW64, the release options), x64sc lists the
 engine and its options, and the CPU/Lorenz tests give the same results as
 before the merge. Tested on real hardware on Windows by a user (reported
 2026-11-30): HardSID USB works.
+
+**Sockets by address (2026-12-06):** each socket now plays the SID at the
+address chosen for it, and the engine is listed once; see section 24.
 
 ## 18. Monitor: screen editor, C64 font, PETSCII or screen code text
 
@@ -1604,3 +1649,94 @@ iso-8859-x"); `*.cmd`/`*.bat` get CRLF; the 69 files upstream keeps as CRLF
 are left alone. Tested from a fresh clone with Git for Windows' defaults:
 first run 8.5 min, second run 18 s, the folder has the same 1226 files as the
 release zip and x64sc starts.
+
+
+## 23. reSIDfp-grue: the fork's reSIDfp under its own name; VSID-only player
+
+Files: `src/sid/sid-resources.c`, `src/arch/gtk3/widgets/sidsoundwidget.c`,
+`src/arch/gtk3/widgets/mixerwidget.c`
+
+**Why:** the fork's reSIDfp has a different 6581 filter model, settings and
+chip profiles from upstream's reSIDfp (sections 6 and on). A listener comparing
+the two needs to see which one plays.
+
+**What:** the engine is shown as "reSIDfp-grue" in the SID model list
+("6581 (reSIDfp-grue)", also when it is the only engine), the SID settings
+headings and the mixer sliders. Resource and command-line names are unchanged
+(`SidEngine` 2 = reSIDfp), so settings files and scripts still work; texts such
+as "the reSIDfp default" still mean upstream's values.
+Since section 24 the engine list shows engines only ("reSIDfp-grue"); SID #1's
+model is chosen in the SID table.
+
+
+## 24. Multi-SID: $D400 sharing, stereo panning, per-SID chip profiles; clearer SID settings
+
+Files: `src/sid/sid.c/.h`, `src/sid/sid-resources.c/.h`,
+`src/sid/sid-cmdline-options.c`, `src/sid/residfp.cc`,
+`src/lib/libresidfp/src/` (Filter6581, FilterModelConfig6581, SID),
+`src/c64/psid.c`, `src/sid/hardsidusb.c`, `src/hardsidusb.h`,
+`src/arch/gtk3/widgets/` (sidsoundwidget, sidenginemodelwidget,
+sidfilterpresets, vsidmixerwidget, settings_hardsidusb, settings_usbsid
+(new)), `src/arch/gtk3/uisettings.c`, `src/arch/gtk3/uivsidwindow.c`,
+`src/arch/sdl/menu_sid.c`, `doc/vice.texi`
+
+**Why:** extra SIDs could only sit at addresses of their own, always played
+hard left/right, and all used SID #1's filter settings, so two different 6581s
+(or a 6581 and its fitted profile next to another chip) couldn't be heard
+together. VSID ignored a tune's own SID setup. And the SID settings had grown
+into one long page: three engine entries per engine, profile import/export
+buttons squeezed next to one list, the USBSID-Pico options at the bottom of
+the SID page, and SID #1's model only "above" in the engine list.
+
+**What, sound:**
+
+- **Several SIDs at $D400:** an extra SID can share an address with SID #1 or
+  another SID; all of them get the writes (e.g. two chips playing the same
+  tune, one per side).
+- **Stereo panning:** `SidPanning` on: each SID at its own pan, `SidPan`,
+  `Sid2Pan` ... `Sid10Pan` (-100 left .. 100 right, e.g. -30/+30). Off: the
+  classic layout, SID #1 left, SID #2 right, ...
+- **VSID takes the SID setup from the tune header** (2SID/3SID: the extra
+  SIDs' count, addresses and models) and puts the user's own extra SIDs back
+  for the next single-SID tune.
+- **Per-SID reSIDfp 6581 chip profiles:** `Sid2Profile`/`Sid2ProfileData` ...
+  `Sid10Profile`/`Sid10ProfileData` (`-sid2profile`, `-sid2profiledata` ...).
+  An extra SID is "Same as SID #1" or has a profile of its own. Changes to a
+  SID's own values apply while it plays (no chip restart: sample-identical to
+  starting with the new values, tested headless); values out of range are
+  clamped to the sliders' limits.
+- `SidProfile`: the name of SID #1's last chosen profile, so the settings show
+  it again after a restart (it doesn't change the sound).
+
+**What, settings (GTK3), less cluttered and clearer:**
+
+- **One entry per engine** (Fast SID, ReSID, reSIDfp-grue, HardSID USB,
+  USBSID-Pico ...) instead of "6581 (reSIDfp-grue)", "8580 (reSIDfp-grue)",
+  "8580 + digi boost (reSIDfp-grue)" and so on. **SID #1's model** is chosen
+  in its own row of the SID table: 6581 or 8580 with a **Digi boost** tick box
+  (8580 only); switching engine keeps the model if the engine has it. Pages
+  without the SID table (VIC-20, Plus/4, PET, CBM-II, DTV) get a "SID model"
+  row. `SidEngine`/`SidModel` and `-sidenginemodel` are unchanged.
+- **One SID table** (Settings > Audio > SID and the VSID main window): for
+  each SID its address, model, 6581 profile and pan, and an **Edit...** button
+  per SID: SID #1's opens its filter window (all sliders, capacitors, curve,
+  saved settings), an extra SID's opens sliders of its own that change only
+  that SID, live, with "Copy SID #1's settings" and "Save as profile...".
+- **Import profile... / Export profile...** in one row under the table;
+  Export asks which SID's settings go into the file (SID #1 or an extra 6581
+  with settings of its own).
+- **HardSID USB page:** each socket has its chip and the **address** it plays
+  (the SID at that address); "Plays" shows the SID or why a socket is silent.
+  One "HardSID USB" engine entry (the model doesn't matter for it). The old
+  "which socket each SID plays on" and "auto: a 6581 tries ..." settings are
+  gone (`SidHardSIDUSBSocket<n>`, `SidHardSIDUSBPrefer6581/8580`,
+  `-hsusbsidN`, `-hsusbprefer*`); new: `SidHardSIDUSBSocketAddress1-4`,
+  `-hsusbaddress1-4` (socket 1 plays $D400 by default).
+- **USBSID-Pico page:** its read mode, stereo mode, buffer diff and buffer
+  size moved off the SID page to a page of their own, next to HardSID USB.
+
+Tested headless: classic two-SID output bit-identical to before, the profile
+checks, live profile changes, the HardSID USB socket mapping (log of every
+case, a SID added while running; `vice/out/multisid/hsusb/hsusb_test.py`), and
+`SidProfile` load/save. The new GTK windows and the HardSID USB mapping on a
+real unit are not tested yet.

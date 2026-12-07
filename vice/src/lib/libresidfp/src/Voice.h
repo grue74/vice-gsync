@@ -48,6 +48,9 @@ private:
     /// The DAC LUT for analog envelope output
     float* envDAC; //-V730_NOINIT this is initialized in the SID constructor
 
+    /// waveform DAC value of the last output() call (the oscillator leak)
+    float lastWav = 0.f;
+
 public:
     /**
      * Amplitude modulated waveform output.
@@ -71,8 +74,17 @@ public:
 
         // DAC imperfections are emulated by using the digital output
         // as an index into a DAC lookup table.
-        return wavDAC[wav] * envDAC[env];
+        // the waveform DAC value is kept for the oscillator leak
+        // (Filter::clock; output() has side effects, so it isn't called twice)
+        lastWav = wavDAC[wav];
+        return lastWav * envDAC[env];
     }
+
+    /// The waveform DAC output of the last output() call (before the envelope).
+    float wavOut() const { return lastWav; }
+
+    /// The envelope DAC at full level.
+    float envFull() const { return envDAC[255]; }
 
     /**
      * Set the analog DAC emulation for waveform generator.

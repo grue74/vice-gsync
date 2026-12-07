@@ -45,8 +45,9 @@
  *   ("live": not paused, not in warp, at 100 % speed);
  * - epochs: after a reset, a snapshot, a pause or warp, or when the library
  *   asks, the shadow is sent as the image a new timeline starts from;
- * - which socket each SID plays on (SidHardSIDUSBSocket<n>, with "auto" by
- *   the SID's model and SidHardSIDUSBSocketChip<n>);
+ * - which SID each socket plays: the SID at the socket's address
+ *   (SidHardSIDUSBSocketAddress<n>), if the socket holds a chip
+ *   (SidHardSIDUSBSocketChip<n>);
  * - forwarding the library's log lines to VICE's log, on this thread;
  * - telling the user, on the status bar, when the unit can't be played
  *   (not connected, in use by another program, failed) and when it can
@@ -113,8 +114,7 @@ static int res_latency = HSUSB_DEFAULT_LATENCY_MS;
 static int res_pitch = HARDSIDUSB_PITCH_CORRECTED;
 static int res_clock_ppm = 0;
 static int res_socket_chip[HARDSIDUSB_SOCKETS];
-static int res_socket[HARDSIDUSB_MAXSID];
-static char *res_prefer[2] = { NULL, NULL };    /* 6581, 8580: "2 3 1" */
+static int res_socket_address[HARDSIDUSB_SOCKETS];   /* 0: not played */
 
 /* Heartbeats between two looks at the configuration (SidStereo and the
  * models change without telling the engine) */
@@ -133,6 +133,9 @@ static char notice_text[200];
 /* The configuration last given to the library */
 static hsusb_config_t last_config;
 static int have_last_config = 0;
+
+/* The silent sockets last logged (see resolve_sockets()) */
+static char last_note[256];
 
 /* ------------------------------------------------------------------------- */
 /* Helpers */
@@ -228,15 +231,6 @@ static void clear_notice(void)
 /* ------------------------------------------------------------------------- */
 /* Configuration */
 
-/* The model a SID asks for: 0 for a 6581, 1 for an 8580 (8580D counts as
- * an 8580; the DTV's SID isn't a choice here). */
-static int sid_wants_8580(int chipno)
-{
-    int model = sid_get_chip_model(chipno);
-
-    return model == SID_MODEL_8580 || model == SID_MODEL_8580D;
-}
-
 static int sid_count(void)
 {
     int stereo = 0;
@@ -251,132 +245,101 @@ static int sid_count(void)
     return stereo;
 }
 
-/* The sockets of a preference list ("2 3 1", "2,3,1"): their numbers - 1,
- * in order, each once; anything else in the text is skipped. */
-static int parse_prefer(const char *text, int *out)
+/* The address of VICE's SID chipno: $D400 for SID #1, Sid<n>AddressStart
+ * for the others. */
+static int sid_address(int chipno)
 {
-    int n = 0;
-    unsigned seen = 0;
+    int address = 0xd400;
 
-    for (; text != NULL && *text != '\0'; text++) {
-        int s = *text - '1';
-        if (s >= 0 && s < HARDSIDUSB_SOCKETS && !(seen & (1u << s))) {
-            seen |= 1u << s;
-            out[n++] = s;
-        }
+    if (chipno > 0 && resources_get_int_sprintf("Sid%dAddressStart", &address,
+                                                chipno + 1) < 0) {
+        return -1;
     }
-    return n;
+    return address;
 }
 
-static void add_note(char *note, size_t note_size, size_t *len, const char *fmt, int a, int b,
-                     const char *c)
+/* Which SID each socket plays (socket_sid[], see hardsidusb_socket_sid())
+ * and so which socket each SID plays on (map[]): a socket that holds a chip
+ * and has an address plays the first SID at that address that no lower
+ * socket plays yet. Two sockets on one address need two SIDs there (an
+ * extra SID can share $D400 and the others with SID #1). */
+static void resolve_sockets(uint8_t *map, int *socket_sid, int sids,
+                            char *note, size_t note_size)
 {
-    int n;
-
-    if (*len >= note_size - 1) {
-        return;
-    }
-    n = snprintf(note + *len, note_size - *len, "%s", *len ? "; " : "");
-    if (n > 0) {
-        *len += (size_t)n;
-    }
-    if (*len >= note_size - 1) {
-        *len = note_size - 1;
-        return;
-    }
-    n = snprintf(note + *len, note_size - *len, fmt, a, c, b);
-    if (n > 0) {
-        *len += (size_t)n;
-    }
-    if (*len >= note_size) {
-        *len = note_size - 1;
-    }
-}
-
-/* Which socket each SID plays on: the fixed ones first, then the "auto"
- * SIDs in order, each on
- * 1. the first free socket of the preference list of its model
- *    (SidHardSIDUSBPrefer6581, SidHardSIDUSBPrefer8580), whatever chip the
- *    socket is set to hold, as long as it holds one;
- * 2. else the lowest free socket holding its model;
- * 3. else the lowest free socket holding the other model (noted);
- * 4. else none (noted). */
-static void resolve_sockets(uint8_t *map, int sids, char *note, size_t note_size)
-{
-    unsigned used = 0;
     size_t len = 0;
     int i;
     int s;
 
-    note[0] = '\0';
+    if (note_size > 0) {
+        note[0] = '\0';
+    }
     for (i = 0; i < HSUSB_MAX_CHIPS; i++) {
         map[i] = HSUSB_SOCKET_NONE;
     }
-    for (i = 0; i < sids; i++) {
-        int want = res_socket[i];
-        if (want >= 1 && want <= HARDSIDUSB_SOCKETS) {
-            if (used & (1u << (want - 1))) {
-                add_note(note, note_size, &len, "SID %d%s shares socket %d", i + 1, want, "");
-            }
-            map[i] = (uint8_t)(want - 1);
-            used |= 1u << (want - 1);
-        }
-    }
-    for (i = 0; i < sids; i++) {
-        int is8580;
-        int chip;
-        int prefer[HARDSIDUSB_SOCKETS];
-        int nprefer;
+    for (s = 0; s < HARDSIDUSB_SOCKETS; s++) {
+        int address = res_socket_address[s];
+        int at_address = 0;
         int found = -1;
-        int k;
+        const char *why = NULL;
 
-        if (res_socket[i] != HARDSIDUSB_SOCKET_AUTO) {
+        socket_sid[s] = HARDSIDUSB_SOCKET_UNUSED;
+        if (address == 0 || res_socket_chip[s] == HARDSIDUSB_CHIP_NONE) {
             continue;
         }
-        is8580 = sid_wants_8580(i);
-        chip = is8580 ? HARDSIDUSB_CHIP_8580 : HARDSIDUSB_CHIP_6581;
-        nprefer = parse_prefer(res_prefer[is8580], prefer);
-        for (k = 0; k < nprefer && found < 0; k++) {
-            s = prefer[k];
-            if (!(used & (1u << s)) && res_socket_chip[s] != HARDSIDUSB_CHIP_NONE) {
-                found = s;
-            }
-        }
-        for (s = 0; s < HARDSIDUSB_SOCKETS && found < 0; s++) {
-            if (!(used & (1u << s)) && res_socket_chip[s] == chip) {
-                found = s;
-            }
-        }
-        if (found < 0) {
-            for (s = 0; s < HARDSIDUSB_SOCKETS && found < 0; s++) {
-                if (!(used & (1u << s)) && res_socket_chip[s] != HARDSIDUSB_CHIP_NONE) {
-                    found = s;
+        for (i = 0; i < sids && found < 0; i++) {
+            if (sid_address(i) == address) {
+                at_address++;
+                if (map[i] == HSUSB_SOCKET_NONE) {
+                    found = i;
                 }
             }
-            if (found >= 0) {
-                add_note(note, note_size, &len,
-                         "SID %d (%s) plays on socket %d, which holds the other model",
-                         i + 1, found + 1, is8580 ? "8580" : "6581");
-            }
         }
-        if (found < 0) {
-            add_note(note, note_size, &len, "SID %d%s has no free socket and is not played",
-                     i + 1, 0, "");
+        if (found >= 0) {
+            map[found] = (uint8_t)s;
+            socket_sid[s] = found;
             continue;
         }
-        map[i] = (uint8_t)found;
-        used |= 1u << found;
+        if (at_address == 0) {
+            socket_sid[s] = HARDSIDUSB_SOCKET_NO_SID;
+            why = "there is no SID at this address";
+        } else {
+            socket_sid[s] = HARDSIDUSB_SOCKET_TAKEN;
+            why = "the SID there plays on another socket";
+        }
+        if (note_size > 0 && len < note_size - 1) {
+            int n = snprintf(note + len, note_size - len, "%ssocket %d ($%04X) is silent: %s",
+                             len ? "; " : "", s + 1, (unsigned int)address, why);
+            if (n > 0) {
+                len += (size_t)n;
+                if (len >= note_size) {
+                    len = note_size - 1;
+                }
+            }
+        }
     }
 }
 
-static void build_config(hsusb_config_t *cfg, char *note, size_t note_size)
+int hardsidusb_socket_sid(int socket)
+{
+    uint8_t map[HSUSB_MAX_CHIPS];
+    int socket_sid[HARDSIDUSB_SOCKETS];
+    char note[4];
+
+    if (socket < 0 || socket >= HARDSIDUSB_SOCKETS) {
+        return HARDSIDUSB_SOCKET_UNUSED;
+    }
+    resolve_sockets(map, socket_sid, sid_count(), note, sizeof note);
+    return socket_sid[socket];
+}
+
+static void build_config(hsusb_config_t *cfg, int *socket_sid, char *note, size_t note_size)
 {
     int s;
 
     hsusb_config_init(cfg);
     cfg->active = 1;
     copy_text(cfg->location, res_device != NULL ? res_device : "auto", sizeof cfg->location);
-    resolve_sockets(cfg->sid_socket, sid_count(), note, note_size);
+    resolve_sockets(cfg->sid_socket, socket_sid, sid_count(), note, note_size);
     cfg->socket_mask = 0;
     for (s = 0; s < HARDSIDUSB_SOCKETS; s++) {
         if (res_socket_chip[s] != HARDSIDUSB_CHIP_NONE) {
@@ -397,31 +360,43 @@ static void build_config(hsusb_config_t *cfg, char *note, size_t note_size)
 static void apply_config(void)
 {
     hsusb_config_t cfg;
+    int socket_sid[HARDSIDUSB_SOCKETS];
     char note[256];
-    unsigned i;
+    int s;
 
     if (hsusb == NULL) {
         return;
     }
-    build_config(&cfg, note, sizeof note);
+    build_config(&cfg, socket_sid, note, sizeof note);
+    if (strcmp(note, last_note) != 0) {
+        /* a silent socket: say so once, when it changes */
+        if (note[0] != '\0') {
+            log_warning(hsusb_log, "%s", note);
+        }
+        memcpy(last_note, note, sizeof last_note);     /* both 256, terminated */
+    }
     if (have_last_config && memcmp(&cfg, &last_config, sizeof cfg) == 0) {
         return;
     }
-    if (note[0] != '\0') {
-        log_warning(hsusb_log, "%s", note);
+    if (have_last_config
+        && memcmp(cfg.sid_socket, last_config.sid_socket, sizeof cfg.sid_socket) != 0) {
+        /* a socket plays another SID now: it starts from that SID's registers */
+        need_begin = 1;
     }
     {
-        char text[160];
+        char text[200];
         size_t len = 0;
         text[0] = '\0';
-        for (i = 0; i < (unsigned)sid_count() && len < sizeof text - 24; i++) {
-            if (cfg.sid_socket[i] < HSUSB_MAX_SOCKETS) {
-                len += (size_t)snprintf(text + len, sizeof text - len, "%sSID %u on socket %u",
-                                        len ? ", " : "", i + 1, cfg.sid_socket[i] + 1u);
+        for (s = 0; s < HARDSIDUSB_SOCKETS && len < sizeof text - 40; s++) {
+            if (socket_sid[s] >= 0) {
+                len += (size_t)snprintf(text + len, sizeof text - len,
+                                        "%ssocket %d plays $%04X (SID #%d)", len ? ", " : "",
+                                        s + 1, (unsigned int)res_socket_address[s],
+                                        socket_sid[s] + 1);
             }
         }
         log_message(hsusb_log, "%s; %s, latency %d ms, pitch %s, clock %ld Hz",
-                    len ? text : "no SID mapped",
+                    len ? text : "no socket plays",
                     cfg.timing == HSUSB_TIMING_TIMELINE ? "cycle exact" : "low latency",
                     res_latency, cfg.pitch == HSUSB_PITCH_RAW ? "raw" : "corrected",
                     cycles_per_sec);
@@ -589,6 +564,7 @@ int hardsidusb_open(void)
         atexit(hardsidusb_atexit);
     }
     have_last_config = 0;
+    last_note[0] = '\0';
     need_begin = 1;
     live = 0;
     last_clk = maincpu_clk;
@@ -773,56 +749,6 @@ static int set_device(const char *val, void *param)
     return 0;
 }
 
-int hardsidusb_prefer_check(const char *text, char *normalised, size_t size)
-{
-    char out[16];
-    size_t len = 0;
-    unsigned seen = 0;
-    int need_separator = 0;
-
-    for (; text != NULL && *text != '\0'; text++) {
-        if (*text == ' ' || *text == ',' || *text == '\t') {
-            need_separator = 0;
-            continue;
-        }
-        if (*text < '1' || *text > '4' || need_separator) {
-            return -1;      /* not a socket, or "23" (two in a row) */
-        }
-        if (seen & (1u << (*text - '1'))) {
-            return -1;      /* the same socket twice */
-        }
-        seen |= 1u << (*text - '1');
-        if (len > 0) {
-            out[len++] = ' ';
-        }
-        out[len++] = *text;
-        need_separator = 1;
-    }
-    out[len] = '\0';
-    if (normalised != NULL && size > 0) {
-        copy_text(normalised, out, size);
-    }
-    return 0;
-}
-
-static int set_prefer(const char *val, void *param)
-{
-    int model = vice_ptr_to_int(param);
-    char normalised[16];
-
-    if (hardsidusb_prefer_check(val != NULL ? val : "", normalised, sizeof normalised) < 0) {
-        if (hsusb_log == LOG_DEFAULT) {
-            hsusb_log = log_open("HardSID USB");
-        }
-        log_error(hsusb_log, "\"%s\" isn't a list of sockets 1-4 (for example \"2 3\")",
-                  val != NULL ? val : "");
-        return -1;
-    }
-    util_string_set(&res_prefer[model], normalised);
-    apply_config();
-    return 0;
-}
-
 static int set_timing(int val, void *param)
 {
     (void)param;
@@ -880,15 +806,20 @@ static int set_socket_chip(int val, void *param)
     return 0;
 }
 
-static int set_socket(int val, void *param)
+/* A socket's address: 0 (not played), or a SID's I/O address: $D400-$D7E0
+ * or $DE00-$DFE0, on a 32 byte boundary */
+static int set_socket_address(int val, void *param)
 {
-    int sid = vice_ptr_to_int(param);
+    int socket = vice_ptr_to_int(param);
 
-    if (val < HARDSIDUSB_SOCKET_OFF || val > HARDSIDUSB_SOCKETS
-        || sid < 0 || sid >= HARDSIDUSB_MAXSID) {
+    if (socket < 0 || socket >= HARDSIDUSB_SOCKETS) {
         return -1;
     }
-    res_socket[sid] = val;
+    if (val != 0 && ((val & 0x1f) != 0
+                     || !((val >= 0xd400 && val <= 0xd7e0) || (val >= 0xde00 && val <= 0xdfe0)))) {
+        return -1;
+    }
+    res_socket_address[socket] = val;
     apply_config();
     return 0;
 }
@@ -896,10 +827,6 @@ static int set_socket(int val, void *param)
 static const resource_string_t resources_string[] = {
     { "SidHardSIDUSBDevice", "auto", RES_EVENT_NO, NULL,
       &res_device, set_device, NULL },
-    { "SidHardSIDUSBPrefer6581", "", RES_EVENT_NO, NULL,
-      &res_prefer[0], set_prefer, (void *)0 },
-    { "SidHardSIDUSBPrefer8580", "", RES_EVENT_NO, NULL,
-      &res_prefer[1], set_prefer, (void *)1 },
     RESOURCE_STRING_LIST_END
 };
 
@@ -917,9 +844,9 @@ static const resource_int_t resources_int[] = {
 
 /* Names of the per-socket and per-SID resources, made once */
 static char *socket_chip_names[HARDSIDUSB_SOCKETS];
-static char *socket_names[HARDSIDUSB_MAXSID];
+static char *socket_address_names[HARDSIDUSB_SOCKETS];
 static char *chip_option_names[HARDSIDUSB_SOCKETS];
-static char *socket_option_names[HARDSIDUSB_MAXSID];
+static char *address_option_names[HARDSIDUSB_SOCKETS];
 
 int hardsidusb_resources_init(void)
 {
@@ -943,13 +870,14 @@ int hardsidusb_resources_init(void)
             return -1;
         }
     }
-    for (i = 0; i < HARDSIDUSB_MAXSID; i++) {
-        socket_names[i] = lib_msprintf("SidHardSIDUSBSocket%d", i + 1);
-        one[0].name = socket_names[i];
-        one[0].factory_value = HARDSIDUSB_SOCKET_AUTO;
+    for (i = 0; i < HARDSIDUSB_SOCKETS; i++) {
+        socket_address_names[i] = lib_msprintf("SidHardSIDUSBSocketAddress%d", i + 1);
+        one[0].name = socket_address_names[i];
+        /* socket 1 plays SID #1, the others nothing until set */
+        one[0].factory_value = i == 0 ? 0xd400 : 0;
         one[0].event_relevant = RES_EVENT_NO;
-        one[0].value_ptr = &res_socket[i];
-        one[0].set_func = set_socket;
+        one[0].value_ptr = &res_socket_address[i];
+        one[0].set_func = set_socket_address;
         one[0].param = vice_int_to_ptr(i);
         if (resources_register_int(one) < 0) {
             return -1;
@@ -966,26 +894,18 @@ void hardsidusb_resources_shutdown(void)
         lib_free(socket_chip_names[i]);
         socket_chip_names[i] = NULL;
     }
-    for (i = 0; i < HARDSIDUSB_MAXSID; i++) {
-        lib_free(socket_names[i]);
-        socket_names[i] = NULL;
-    }
     for (i = 0; i < HARDSIDUSB_SOCKETS; i++) {
+        lib_free(socket_address_names[i]);
+        socket_address_names[i] = NULL;
         lib_free(chip_option_names[i]);
         chip_option_names[i] = NULL;
-    }
-    for (i = 0; i < HARDSIDUSB_MAXSID; i++) {
-        lib_free(socket_option_names[i]);
-        socket_option_names[i] = NULL;
+        lib_free(address_option_names[i]);
+        address_option_names[i] = NULL;
     }
     /* the string values are ours to free (resources_shutdown() frees the
        names only) */
     lib_free(res_device);
     res_device = NULL;
-    lib_free(res_prefer[0]);
-    res_prefer[0] = NULL;
-    lib_free(res_prefer[1]);
-    res_prefer[1] = NULL;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -995,12 +915,6 @@ static const cmdline_option_t cmdline_options[] = {
     { "-hsusbdevice", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "SidHardSIDUSBDevice", NULL,
       "<location>", "Set the USB location of the HardSID USB unit (\"auto\": the first found)" },
-    { "-hsusbprefer6581", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
-      NULL, NULL, "SidHardSIDUSBPrefer6581", NULL,
-      "<sockets>", "Set the HardSID USB sockets a 6581 SID on auto tries first, in order (e.g. \"2 3\")" },
-    { "-hsusbprefer8580", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
-      NULL, NULL, "SidHardSIDUSBPrefer8580", NULL,
-      "<sockets>", "Set the HardSID USB sockets an 8580 SID on auto tries first, in order (e.g. \"4\")" },
     { "-hsusbtiming", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "SidHardSIDUSBTiming", NULL,
       "<mode>", "Set the HardSID USB timing (0: cycle exact, 1: low latency)" },
@@ -1043,16 +957,17 @@ int hardsidusb_cmdline_options_init(void)
             return -1;
         }
     }
-    for (i = 0; i < HARDSIDUSB_MAXSID; i++) {
-        if (socket_option_names[i] == NULL) {
-            socket_option_names[i] = lib_msprintf("-hsusbsid%d", i + 1);
+    for (i = 0; i < HARDSIDUSB_SOCKETS; i++) {
+        if (address_option_names[i] == NULL) {
+            address_option_names[i] = lib_msprintf("-hsusbaddress%d", i + 1);
         }
-        one[0].name = socket_option_names[i];
+        one[0].name = address_option_names[i];
         one[0].type = SET_RESOURCE;
         one[0].attributes = CMDLINE_ATTRIB_NEED_ARGS;
-        one[0].resource_name = socket_names[i];
-        one[0].param_name = "<socket>";
-        one[0].description = "Set the HardSID USB socket this SID plays on (-1: off, 0: auto, 1-4)";
+        one[0].resource_name = socket_address_names[i];
+        one[0].param_name = "<address>";
+        one[0].description = "Set the address of the SID this HardSID USB socket plays "
+                             "(0: none, 0xd400, 0xd420, ...)";
         if (cmdline_register_options(one) < 0) {
             return -1;
         }
@@ -1065,14 +980,6 @@ int hardsidusb_cmdline_options_init(void)
 #include <stddef.h>
 
 #include "hardsidusb.h"
-
-int hardsidusb_prefer_check(const char *text, char *normalised, size_t size)
-{
-    (void)text;
-    (void)normalised;
-    (void)size;
-    return -1;
-}
 
 int hardsidusb_available(void)
 {

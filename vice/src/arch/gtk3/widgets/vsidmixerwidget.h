@@ -37,4 +37,11 @@ void       vsid_mixer_widget_update(void);
 /* Set the function the panel's "Export tune..." button calls (VSID only) */
 void       vsid_mixer_widget_set_export_handler(void (*handler)(void));
 
+/* Editor of an extra SID's own filter settings (chipno 1 = SID #2): reSIDfp
+ * 6581 sliders that write Sid<n>ProfileData. on_changed: the SID's profile
+ * name changed (may be NULL). */
+void       sid_profile_editor_open(int chipno, GtkWidget *from, void (*on_changed)(void));
+void       sid_profile_editor_close(int chipno);
+gboolean   sid_profile_editor_possible(int chipno);
+
 #endif

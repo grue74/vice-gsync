@@ -9568,7 +9568,8 @@ String specifying the logfile name for the monitor.
 
 @vindex MonitorChisLines
 @item MonitorChisLines
-Integer specifying the number of lines to keep in the cpu history. (only when enabled in configure)
+Integer specifying the number of lines to keep in the cpu history (10 to 10000000).
+(only when enabled in configure)
 
 @vindex MonitorScrollbackLines
 @item MonitorScrollbackLines
@@ -9683,7 +9684,7 @@ Specify logfile name for the monitor.
 
 @findex -monchislines
 @item -monchislines <value>
-Set number of lines to keep in the cpu history. (only when enabled in configure)
+Set number of lines to keep in the cpu history (10 to 10000000). (only when enabled in configure)
 (@code{MonitorChisLines}).
 
 @findex -monscrollbacklines
@@ -12854,6 +12855,11 @@ almost 20kHz).
 Integer specifying the amount of emulated extra SIDs.
 (0: off, 1: 1 extra sid, 2: 2 extra sids, 3: three extra sids, 4: four extra sids,
  5: five extra sids, 6: six extra sids, 7: seven extra sids, 8: eight extra sids, 9: nine extra sids)
+Any extra SID can also be set to 0xD400, the address of the first SID, or to
+the same address as another extra SID: all SIDs at one address get every
+write (for example two SIDs playing the same music, each with its own
+model and pan), reads come from the first of them. The mirrors of the first
+SID ($D420-$D7FF) stay with the first SID.
 
 @vindex Sid2AddressStart
 @item Sid2AddressStart
@@ -13033,6 +13039,62 @@ machine is set up with. Used by the software SID engines
 (x64, x64sc, xscpu64, x128 and vsid only).
 (-1: same as the first SID, 0: 6581, 1: 8580, 2: 8580D)
 
+@vindex SidPanning
+@item SidPanning
+Boolean: with stereo sound output, place each SID with its own pan
+(@code{SidPan}, @code{Sid2Pan} and up) instead of the classic layout
+(first SID left, second right, third left, ...; a last SID without a pair
+in the middle). Used by the software SID engines
+(x64, x64sc, xscpu64, x128 and vsid only).
+
+@vindex SidPan
+@vindex Sid2Pan
+@vindex Sid3Pan
+@vindex Sid4Pan
+@vindex Sid5Pan
+@vindex Sid6Pan
+@vindex Sid7Pan
+@vindex Sid8Pan
+@vindex Sid9Pan
+@vindex Sid10Pan
+@item SidPan
+@itemx Sid2Pan
+@itemx Sid3Pan
+@itemx Sid4Pan
+@itemx Sid5Pan
+@itemx Sid6Pan
+@itemx Sid7Pan
+@itemx Sid8Pan
+@itemx Sid9Pan
+@itemx Sid10Pan
+Integer specifying the stereo position of the first to tenth SID when
+@code{SidPanning} is on: -100 is left only, 0 the middle (full level on both
+sides), 100 right only; in between, the level of the other side goes down
+linearly.
+
+@vindex SidProfile
+@item SidProfile
+String with the name of the chip profile SID #1 was last set to, so that the
+settings show it again after a restart (as long as the filter settings are
+still those of the profile). It doesn't change the sound: SID #1's filter
+values are their own resources.
+
+@vindex Sid2Profile
+@vindex Sid2ProfileData
+@item Sid2Profile
+@itemx Sid2ProfileData
+@itemx ... Sid10Profile, Sid10ProfileData
+String: a reSIDfp 6581 chip profile of that SID's own. @code{SidNProfile} is
+the profile's name; empty (the default) means the SID uses the filter
+settings of the first SID. @code{SidNProfileData} holds the profile's values,
+@code{Resource=value;...} with the names of the reSIDfp 6581 filter resources;
+any value it doesn't name is the resource's default. The GTK3 user interface
+fills both in when a profile is picked for that SID, and its "Edit..." button
+changes @code{SidNProfileData} with sliders; a change of the values applies
+while the SID plays. Such a SID keeps its own
+settings when the first SID's filter settings change (x64, x64sc, xscpu64,
+x128 and vsid, reSIDfp engine, 6581 model only).
+
 @vindex SidEngine
 @item SidEngine
 Integer specifying what SID engine will be used.
@@ -13143,18 +13205,6 @@ driver: IOKit on macOS; libusb on Linux, where the udev rule
 the WinUSB driver has to be bound to the unit with Zadig in place of the
 vendor's driver (x64, x64sc, xscpu64, x128 and vsid only).
 
-@vindex SidHardSIDUSBPrefer6581
-@vindex SidHardSIDUSBPrefer8580
-@item SidHardSIDUSBPrefer6581
-@itemx SidHardSIDUSBPrefer8580
-String listing, in order of preference, the sockets of the HardSID USB unit a
-6581 (or an 8580) SID whose socket is auto plays on, for example @code{2 3}.
-Auto takes the first free socket of the list, then the lowest free socket
-holding the SID's model, then one holding the other model. Empty (the
-default): the lowest free socket holding the model. Sockets are 1-4, each at
-most once, separated by spaces or commas; anything else is refused and the
-setting keeps its value.
-
 @vindex SidHardSIDUSBTiming
 @item SidHardSIDUSBTiming
 Integer specifying how the HardSID USB engine times the writes
@@ -13194,31 +13244,22 @@ Integer specifying the chip in a socket of the HardSID USB unit
 (@code{0}: none, @code{1}: 6581 (default), @code{2}: 8580). A socket with no
 chip is never written to.
 
-@vindex SidHardSIDUSBSocket1
-@vindex SidHardSIDUSBSocket2
-@vindex SidHardSIDUSBSocket3
-@vindex SidHardSIDUSBSocket4
-@vindex SidHardSIDUSBSocket5
-@vindex SidHardSIDUSBSocket6
-@vindex SidHardSIDUSBSocket7
-@vindex SidHardSIDUSBSocket8
-@vindex SidHardSIDUSBSocket9
-@vindex SidHardSIDUSBSocket10
-@item SidHardSIDUSBSocket1
-@itemx SidHardSIDUSBSocket2
-@itemx SidHardSIDUSBSocket3
-@itemx SidHardSIDUSBSocket4
-@itemx SidHardSIDUSBSocket5
-@itemx SidHardSIDUSBSocket6
-@itemx SidHardSIDUSBSocket7
-@itemx SidHardSIDUSBSocket8
-@itemx SidHardSIDUSBSocket9
-@itemx SidHardSIDUSBSocket10
-Integer specifying the socket of the HardSID USB unit the first to tenth SID
-plays on (@code{-1}: off, @code{0}: auto (default), @code{1}-@code{4}: a
-socket). Auto takes the lowest free socket holding the SID's model
-(@code{SidModel}, @code{Sid2Model} and up), else the lowest free socket
-holding the other model.
+@vindex SidHardSIDUSBSocketAddress1
+@vindex SidHardSIDUSBSocketAddress2
+@vindex SidHardSIDUSBSocketAddress3
+@vindex SidHardSIDUSBSocketAddress4
+@item SidHardSIDUSBSocketAddress1
+@itemx SidHardSIDUSBSocketAddress2
+@itemx SidHardSIDUSBSocketAddress3
+@itemx SidHardSIDUSBSocketAddress4
+Integer specifying the address of the SID a socket of the HardSID USB unit
+plays (@code{0}: none, or @code{0xd400}-@code{0xd7e0} and
+@code{0xde00}-@code{0xdfe0} in steps of @code{0x20}; socket 1 @code{0xd400},
+the others @code{0} by default). The socket plays the SID at that address:
+SID #1 at @code{$D400}, an extra SID at its @code{Sid<n>AddressStart}. A
+socket at an address without a SID, or without a chip, stays silent. Two
+sockets at one address play two SIDs there (an extra SID can share an
+address with another SID), the lower socket the lower SID.
 
 @end table
 
@@ -13404,8 +13445,7 @@ ParSID Port 1: 1024/parsid/parsid1/par1/lpt1,
 ParSID Port 2: 1280/parsid2/par2/lpt2,
 ParSID Port 3: 1536/parsid3/par3/lpt3,
 USBSID-Pico: 1792/usbsid/usbs/us,
-HardSID USB 6581: 2304/hardsidusb/hsusb/hsusb6581,
-HardSID USB 8580: 2305/hsusb8580,
+HardSID USB: 2304/hardsidusb/hsusb (also 2305/hsusb6581/hsusb8580),
 ReSIDfp 6581: 2048/residfp/residfpold/residfp6581,
 ReSIDfp 8580: 2049/residfpnew/residfp8580,
 ReSIDfp 8580 + digiboost: 2050/residfpdigital/residfpd/residfpnewd/residfp8580d)
@@ -13444,6 +13484,29 @@ Specify the model of the second to tenth SID chip
 (@code{Sid2Model} to @code{Sid10Model})
 (x64, x64sc, xscpu64, x128 and vsid only).
 (same as the first SID: -1, 6581: 0, 8580: 1, 8580 + digiboost: 2)
+
+@findex -sidpanning, +sidpanning
+@item -sidpanning
+@itemx +sidpanning
+Stereo output: place each SID with its own pan, or use the classic layout
+(@code{SidPanning}).
+
+@findex -sidpan
+@findex -sid2pan
+@findex -sid10pan
+@item -sidpan <-100..100>
+@itemx -sid2pan <-100..100>
+@itemx ... -sid10pan <-100..100>
+Specify the pan of the first to tenth SID chip, -100: left, 0: middle,
+100: right (@code{SidPan} to @code{Sid10Pan}).
+
+@findex -sid2profile
+@findex -sid2profiledata
+@item -sid2profile <name>
+@itemx -sid2profiledata <values>
+@itemx ... -sid10profile, -sid10profiledata
+Own reSIDfp 6581 chip profile of the second to tenth SID: its name and its
+values (@code{Sid2Profile}, @code{Sid2ProfileData} and up).
 
 @findex -sidfilters, +sidfilters
 @item -sidfilters
@@ -13546,13 +13609,6 @@ Specifies the size in bytes to use as ringbuffer to store temporary data when se
 Set the USB location of the HardSID USB unit, or @code{auto} for the first
 unit found (@code{SidHardSIDUSBDevice}).
 
-@findex -hsusbprefer6581
-@findex -hsusbprefer8580
-@item -hsusbprefer6581 <sockets>
-@itemx -hsusbprefer8580 <sockets>
-Set the sockets a 6581 (or an 8580) SID on auto tries first, in order, for
-example @code{"2 3"} (@code{SidHardSIDUSBPrefer6581}, @code{SidHardSIDUSBPrefer8580}).
-
 @findex -hsusbtiming
 @item -hsusbtiming <mode>
 Set the HardSID USB timing (0: cycle exact, 1: low latency)
@@ -13584,28 +13640,17 @@ Set the HardSID USB unit's clock against 1 MHz, -2000 to 2000 ppm
 Set the chip in a socket of the HardSID USB unit (0: none, 1: 6581,
 2: 8580) (@code{SidHardSIDUSBSocketChip1}-@code{SidHardSIDUSBSocketChip4}).
 
-@findex -hsusbsid1
-@findex -hsusbsid2
-@findex -hsusbsid3
-@findex -hsusbsid4
-@findex -hsusbsid5
-@findex -hsusbsid6
-@findex -hsusbsid7
-@findex -hsusbsid8
-@findex -hsusbsid9
-@findex -hsusbsid10
-@item -hsusbsid1 <socket>
-@itemx -hsusbsid2 <socket>
-@itemx -hsusbsid3 <socket>
-@itemx -hsusbsid4 <socket>
-@itemx -hsusbsid5 <socket>
-@itemx -hsusbsid6 <socket>
-@itemx -hsusbsid7 <socket>
-@itemx -hsusbsid8 <socket>
-@itemx -hsusbsid9 <socket>
-@itemx -hsusbsid10 <socket>
-Set the HardSID USB socket the first to tenth SID plays on (-1: off,
-0: auto, 1-4: a socket) (@code{SidHardSIDUSBSocket1}-@code{SidHardSIDUSBSocket10}).
+@findex -hsusbaddress1
+@findex -hsusbaddress2
+@findex -hsusbaddress3
+@findex -hsusbaddress4
+@item -hsusbaddress1 <address>
+@itemx -hsusbaddress2 <address>
+@itemx -hsusbaddress3 <address>
+@itemx -hsusbaddress4 <address>
+Set the address of the SID a socket of the HardSID USB unit plays (0: none,
+0xd400, 0xd420, ...)
+(@code{SidHardSIDUSBSocketAddress1}-@code{SidHardSIDUSBSocketAddress4}).
 
 @end table
 

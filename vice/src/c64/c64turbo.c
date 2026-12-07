@@ -26,8 +26,10 @@
 #include <stdio.h>
 
 #include "alarm.h"
+#include "c64.h"
 #include "c64meminit.h"
 #include "c64turbo.h"
+#include "cia.h"
 #include "cmdline.h"
 #include "dma.h"
 #include "maincpu.h"
@@ -57,14 +59,28 @@ static int turbo_enabled = 0;           /* on/off ($D030 bit 0, $D07A/$D07B) */
 static uint8_t turbo_d031 = 0;          /* speed index (bits 0-3), badlines off (bit 7) */
 static int turbo_iec_slow = 0;          /* slowed down by an IEC access */
 static alarm_t *turbo_iec_alarm = NULL;
+static uint8_t turbo_iec_last_in = 0xc0; /* IEC inputs at the last $DD00 read */
+static CLOCK turbo_iec_last_event = 0;  /* clock of the last real bus event */
 
 /*
- * System cycles at 1 MHz after an access to the IEC port ($DD00/$DD01).
- * Not something the U64 does: the KERNAL serial routines and fast loaders
- * time the bus with CPU loops, which a faster CPU breaks. Polling $DD00
- * keeps the CPU at 1 MHz for the whole transfer.
+ * System cycles at 1 MHz after IEC bus activity: a $DD00 write that changes
+ * ATN/CLK/DATA out, a $DD00 read that sees CLK/DATA in change, or any
+ * $DD01 access (see c64turbo_iec_load/store). Not something the U64 does:
+ * the KERNAL serial routines and fast loaders time the bus with CPU loops,
+ * which a faster CPU breaks. Polling $DD00 keeps the CPU at 1 MHz for the
+ * whole transfer. Switching the VIC-II bank through $DD00 does not slow
+ * down while the bus is quiet.
  */
 #define TURBO_IEC_SLOW_CYCLES   1000
+
+/*
+ * While slowed down, other $DD00 accesses (no line changed) also keep the
+ * CPU at 1 MHz, but only up to this many system cycles (about one frame)
+ * after the last real bus event. That covers a fast loader reading the same
+ * bits for a whole block (a run of $00 bytes), while a loop that switches
+ * the VIC-II bank all the time can't hold the CPU at 1 MHz for ever.
+ */
+#define TURBO_IEC_HOLD_CYCLES   20000
 
 /* Index of a speed in turbo_speeds, or -1 */
 static int turbo_speed_index(int mhz)
@@ -142,25 +158,116 @@ static void turbo_iec_stop(void)
 void c64turbo_reset(void)
 {
     turbo_iec_stop();
+    turbo_iec_last_in = 0xc0;
     maincpu_turbo_cycle = 0;
     turbo_load(0);
 }
 
-/* An access to $DD00/$DD01 (or a mirror): stay at 1 MHz for a while */
-void c64turbo_iec_access(unsigned int addr)
+/* Stay at 1 MHz for TURBO_IEC_SLOW_CYCLES from now */
+static void turbo_iec_slow_start(void)
 {
-    if ((addr & 0xff0e) == 0xdd00
-        && turbo_iec_slowdown_res
+    if (!turbo_iec_alarm) {
+        turbo_iec_alarm = alarm_new(maincpu_alarm_context, "CPUTurboIEC", turbo_iec_alarm_handler, NULL);
+    }
+    alarm_set(turbo_iec_alarm, maincpu_clk + TURBO_IEC_SLOW_CYCLES);
+    if (!turbo_iec_slow) {
+        turbo_iec_slow = 1;
+        turbo_apply();
+    }
+}
+
+/* Real bus activity: slow down (or stay slow) */
+static void turbo_iec_event(void)
+{
+    turbo_iec_last_event = maincpu_clk;
+    turbo_iec_slow_start();
+}
+
+/* Another $DD00 access: extends a running slowdown, up to
+   TURBO_IEC_HOLD_CYCLES after the last real event */
+static void turbo_iec_hold(void)
+{
+    if (turbo_iec_slow
+        && maincpu_clk - turbo_iec_last_event < TURBO_IEC_HOLD_CYCLES) {
+        turbo_iec_slow_start();
+    }
+}
+
+static int turbo_iec_slowdown_on(void)
+{
+    return turbo_iec_slowdown_res
         && turbo_enabled
-        && turbo_mode_res != MAINCPU_TURBO_MODE_OFF) {
-        if (!turbo_iec_alarm) {
-            turbo_iec_alarm = alarm_new(maincpu_alarm_context, "CPUTurboIEC", turbo_iec_alarm_handler, NULL);
+        && turbo_mode_res != MAINCPU_TURBO_MODE_OFF;
+}
+
+/*
+ * The IEC lines the C64 drives (ATN, CLK, DATA: CIA 2 port A bits 3-5), as
+ * the port puts them out: a pin set to input counts as 1 (pulled up). The
+ * VIC-II bank (bits 0-1) and RS-232 TXD (bit 2) are left out.
+ */
+uint8_t c64turbo_iec_outputs(void)
+{
+    const uint8_t *reg = machine_context.cia2->c_cia;
+
+    return (uint8_t)((reg[CIA_PRA] | (uint8_t)~reg[CIA_DDRA]) & 0x38);
+}
+
+/*
+ * A read of $DD00/$DD01 (or a mirror). $DD00 starts the slowdown only when
+ * the IEC input lines (CLK in, DATA in: bits 6-7) changed since the last
+ * read, so a program that reads $DD00 to switch the VIC-II bank keeps its
+ * speed while the bus is quiet. Other reads extend a running slowdown (see
+ * TURBO_IEC_HOLD_CYCLES). $DD01 (user port, parallel cables) always slows
+ * down.
+ */
+void c64turbo_iec_load(unsigned int addr, uint8_t value)
+{
+    if ((addr & 0xff0e) != 0xdd00 || !turbo_iec_slowdown_on()) {
+        return;
+    }
+    if ((addr & 1) == 0) {
+        uint8_t in = value & 0xc0;
+
+        if (in != turbo_iec_last_in) {
+            turbo_iec_last_in = in;
+            turbo_iec_event();
+        } else {
+            turbo_iec_hold();
         }
-        alarm_set(turbo_iec_alarm, maincpu_clk + TURBO_IEC_SLOW_CYCLES);
-        if (!turbo_iec_slow) {
-            turbo_iec_slow = 1;
-            turbo_apply();
-        }
+    } else {
+        turbo_iec_event();
+    }
+}
+
+/*
+ * A write to CIA 2. A write to $DD00 (port A) or $DD02 (its data direction)
+ * starts the slowdown only when it changed the IEC output lines; one that
+ * only switches the VIC-II bank does not, but extends a running slowdown
+ * (see TURBO_IEC_HOLD_CYCLES). $DD01 always slows down.
+ */
+void c64turbo_iec_store(unsigned int addr, uint8_t old_outputs)
+{
+    if ((addr & 0xff00) != 0xdd00 || !turbo_iec_slowdown_on()) {
+        return;
+    }
+    switch (addr & 0x0f) {
+        case 0x00:
+            if (c64turbo_iec_outputs() != old_outputs) {
+                turbo_iec_event();
+            } else {
+                turbo_iec_hold();
+            }
+            break;
+        case 0x01:
+            turbo_iec_event();
+            break;
+        case 0x02:
+            if (c64turbo_iec_outputs() != old_outputs) {
+                turbo_iec_event();
+            }
+            break;
+        default:
+            break;
     }
 }
 
@@ -304,7 +411,7 @@ static const cmdline_option_t cmdline_options[] =
       NULL, "Disable badline timing in turbo mode" },
     { "-turboiecslowdown", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
       NULL, NULL, "TurboIECSlowdown", (resource_value_t)1,
-      NULL, "Run at 1 MHz for a while after each IEC bus ($DD00) access in turbo mode" },
+      NULL, "Run at 1 MHz for a while after IEC bus activity on $DD00/$DD01 in turbo mode (VIC-II bank switches do not count)" },
     { "+turboiecslowdown", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
       NULL, NULL, "TurboIECSlowdown", (resource_value_t)0,
       NULL, "Do not slow down on IEC bus accesses in turbo mode" },

@@ -56,12 +56,6 @@
  * $VICERES SidResid6581SummerSpread    all
  * $VICERES SidResidResonanceStrength   all
  *
- * These are related to USBSID
- * $VICERES SidUSBSIDReadMode           all
- * $VICERES SidUSBSIDAudioMode          all
- * $VICERES SidUSBSIDDiffSize           all
- * $VICERES SidUSBSIDBufferSize         all
- *
  * $VICERES Sid2AddressStart            all
  * $VICERES Sid3AddressStart            all
  *
@@ -72,6 +66,17 @@
  * $VICERES Sid8AddressStart            all
  * $VICERES Sid9AddressStart            all
  * $VICERES Sid10AddressStart            all
+ * $VICERES SidPanning                  all
+ * $VICERES SidPan                      all
+ * $VICERES Sid2Pan                     all
+ * $VICERES Sid3Pan                     all
+ * $VICERES Sid4Pan                     all
+ * $VICERES Sid5Pan                     all
+ * $VICERES Sid6Pan                     all
+ * $VICERES Sid7Pan                     all
+ * $VICERES Sid8Pan                     all
+ * $VICERES Sid9Pan                     all
+ * $VICERES Sid10Pan                    all
  * $VICERES Sid2Model                   all
  * $VICERES Sid3Model                   all
  * $VICERES Sid4Model                   all
@@ -258,30 +263,6 @@ static const vice_gtk3_radiogroup_entry_t residfp_sampling_modes[] = {
 };
 #endif
 
-#ifdef HAVE_USBSID
-/** \brief  Values for the "SidUSBSIDDiffSize" resource
- */
-static const vice_gtk3_radiogroup_entry_t us_diffsizes_radio[] = {
-    { "32",   32 },
-    { "64",   64 },
-    { "128", 128 },
-    { "256", 256 },
-    { NULL,   -1 }
-};
-
-/** \brief  Values for the "SidUSBSIDBufferSize" resource
- */
-static const vice_gtk3_radiogroup_entry_t us_buffsizes_radio[] = {
-    { "512",     512 },
-    { "1024",   1024 },
-    { "2048",   2048 },
-    { "4092",   4092 },
-    { "8192",   8192 },
-    { "16384", 16384 },
-    { NULL,   -1 }
-};
-#endif
-
 #if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP)
 /** \brief  Models for extra SIDs */
 static const vice_gtk3_combo_entry_int_t sid_chip_models[] = {
@@ -294,7 +275,7 @@ static const vice_gtk3_combo_entry_int_t sid_chip_models[] = {
 
 /** \brief  I/O addresses for extra SID's for the C64 */
 static int sid_addr_list_c64[] = {
-    /*N/A*/ 0xd420, 0xd440, 0xd460, 0xd480, 0xd4a0, 0xd4c0, 0xd4e0,
+    0xd400, 0xd420, 0xd440, 0xd460, 0xd480, 0xd4a0, 0xd4c0, 0xd4e0,
     0xd500, 0xd520, 0xd540, 0xd560, 0xd580, 0xd5a0, 0xd5c0, 0xd5e0,
     0xd600, 0xd620, 0xd640, 0xd660, 0xd680, 0xd6a0, 0xd6c0, 0xd6e0,
     0xd700, 0xd720, 0xd740, 0xd760, 0xd780, 0xd7a0, 0xd7c0, 0xd7e0,
@@ -305,7 +286,7 @@ static int sid_addr_list_c64[] = {
 
 /** \brief  I/O addresses for extra SID's for the C128 */
 static int sid_addr_list_c128[] = {
-    /*N/A*/ 0xd420, 0xd440, 0xd460, 0xd480, 0xd4a0, 0xd4c0, 0xd4e0,
+    0xd400, 0xd420, 0xd440, 0xd460, 0xd480, 0xd4a0, 0xd4c0, 0xd4e0,
     0xd700, 0xd720, 0xd740, 0xd760, 0xd780, 0xd7a0, 0xd7c0, 0xd7e0,
     0xde00, 0xde20, 0xde40, 0xde60, 0xde80, 0xdea0, 0xdec0, 0xdee0,
     0xdf00, 0xdf20, 0xdf40, 0xdf60, 0xdf80, 0xdfa0, 0xdfc0, 0xdfe0,
@@ -362,30 +343,64 @@ static gulong residfp_caps_spin_handler[2];
 /** \brief  ReSIDfp 6581 chip profile drop down box */
 static GtkWidget *chip_profile;
 
-/** \brief  ReSIDfp 6581 chip profile label */
+/** \brief  ReSIDfp 6581 chip profile label (only on machines without the SID
+ *          table: there the profile list is in SID #1's row)
+ */
 static GtkWidget *chip_profile_label;
+
+/** \brief  Show the SID #1 profile list or not (when it is not in the table) */
+static void chip_profile_set_visible(gboolean visible)
+{
+    if (chip_profile_label != NULL) {
+        gtk_widget_set_visible(chip_profile, visible);
+        gtk_widget_set_visible(chip_profile_label, visible);
+    }
+}
 #endif
 
-#ifdef HAVE_USBSID
-/** \brief  USBSID read mode / audio mode checkbox */
-static GtkWidget *us_switches;
-/** \brief  USBSID diffsizes radio buttons */
-static GtkWidget *us_diffsizes;
-/** \brief  USBSID buffsizes radio buttons */
-static GtkWidget *us_buffsizes;
-#endif
+/** \brief  Filter settings window (sliders, capacitors, curve, my settings) */
+static GtkWidget *filter_window;
+
 
 #if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP)
 /** \brief  Number of extra SIDs widget */
 static GtkWidget *num_sids_widget;
 
-/** \brief  Reference to the widgets of each extra SID: label, address, model
+/** \brief  Row widgets of a SID: label, address, model, pan, chip profile */
+#define SID_ROW_WIDGETS 5
+#define SID_ROW_PAN     3
+#define SID_ROW_PROFILE 4
+
+/** \brief  Reference to the widgets of each SID: label, address, model, pan,
+ *          chip profile
  *
- * Used to enable/disable depending on the number of SIDs active
+ * Indexed by chip number (0 = SID #1). Used to enable/disable depending on
+ * the number of SIDs active and on SidPanning.
  */
-static GtkWidget *extra_sid_widgets[SOUND_SIDS_MAX][3];
+static GtkWidget *sid_row_widgets[SOUND_SIDS_MAX][SID_ROW_WIDGETS];
+
+/** \brief  Grid column of each row widget: label, address, model, pan, profile */
+static const int sid_row_column[SID_ROW_WIDGETS] = { 0, 1, 2, 4, 3 };
+
+/** \brief  The grid of the SID table */
+static GtkWidget *sid_table_grid;
+
+/** \brief  "Edit..." buttons of the extra SIDs' profiles */
+static GtkWidget *sid_edit_buttons[SOUND_SIDS_MAX];
+
+/** \brief  Import profile... / Export profile... below the SID table */
+static GtkWidget *sid_profile_io_box;
+
+static void refresh_extra_profile_lists(void);
+static void on_filter_settings_clicked(GtkWidget *button, gpointer data);
+
+/** \brief  Pan widgets on/off: SidPanning check button */
+static GtkWidget *sid_panning_check;
 
 static void update_filter_widgets(void);
+#if defined(HAVE_RESID) || defined(HAVE_RESIDFP)
+static void on_preset_loaded(void);
+#endif
 
 /** \brief  Set sensitivity of SID address widgets based on number of SIDs
  *
@@ -393,18 +408,121 @@ static void update_filter_widgets(void);
  */
 static void update_sid_addresses_sensitivity(int count)
 {
-    int n;
+    int chip;
+    int panning = 0;
+    int engine = 0;
+
     if (sid_machine_can_have_multiple_sids()) {
-        for (n = 0; n < sid_machine_get_max_sids() - 1; n++) {
+        resources_get_int("SidPanning", &panning);
+        resources_get_int("SidEngine", &engine);
+        for (chip = 0; chip < sid_machine_get_max_sids(); chip++) {
+            int active = (chip <= count);
             int w;
 
-            for (w = 0; w < 3; w++) {
-                if (extra_sid_widgets[n][w] != NULL) {
-                    gtk_widget_set_sensitive(extra_sid_widgets[n][w], count > n);
+            for (w = 0; w < SID_ROW_WIDGETS; w++) {
+                if (sid_row_widgets[chip][w] != NULL) {
+                    int on = active;
+
+                    if (w == SID_ROW_PAN) {
+                        on = active && panning;
+                    } else if (chip == 0 && w == 2) {
+                        continue;   /* SID #1's model box: sensitive by itself */
+                    } else if (w == SID_ROW_PROFILE && chip > 0) {
+                        /* chip profiles are reSIDfp 6581 settings */
+                        on = active && engine == SID_ENGINE_RESIDFP;
+                    }
+                    gtk_widget_set_sensitive(sid_row_widgets[chip][w], on);
                 }
             }
+            if (sid_edit_buttons[chip] != NULL) {
+                gtk_widget_set_sensitive(sid_edit_buttons[chip],
+                                         sid_profile_editor_possible(chip));
+            }
         }
+#ifdef HAVE_RESIDFP
+        /* SID #1's Edit... (its filter window) is always there; its profile
+           list only for a reSIDfp 6581 */
+        if (chip_profile != NULL && chip_profile_label == NULL) {
+            gtk_widget_set_sensitive(chip_profile, engine == SID_ENGINE_RESIDFP
+                                     && sid_get_chip_model(0) == SID_MODEL_6581);
+        }
+        if (sid_profile_io_box != NULL) {
+            gtk_widget_set_sensitive(sid_profile_io_box, engine == SID_ENGINE_RESIDFP);
+        }
+#endif
     }
+}
+
+/** \brief  "Edit..." of an extra SID: its own sliders */
+static void on_edit_profile_clicked(GtkWidget *button, gpointer data)
+{
+    sid_profile_editor_open(GPOINTER_TO_INT(data), button, refresh_extra_profile_lists);
+}
+
+/** \brief  Profile cell of an extra SID: its list and "Edit..." */
+static GtkWidget *create_extra_profile_cell(int chip)
+{
+    GtkWidget *cell = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+#ifdef HAVE_RESIDFP
+    GtkWidget *edit;
+
+    gtk_box_pack_start(GTK_BOX(cell), sid_extra_profile_combo_create(chip), TRUE, TRUE, 0);
+    edit = gtk_button_new_with_label("Edit...");
+    gtk_widget_set_tooltip_text(edit, "This SID's own filter sliders (reSIDfp, 6581 only)");
+    g_signal_connect(G_OBJECT(edit), "clicked",
+                     G_CALLBACK(on_edit_profile_clicked), GINT_TO_POINTER(chip));
+    gtk_box_pack_start(GTK_BOX(cell), edit, FALSE, FALSE, 0);
+    sid_edit_buttons[chip] = edit;
+#else
+    gtk_box_pack_start(GTK_BOX(cell), gtk_label_new("-"), FALSE, FALSE, 0);
+#endif
+    return cell;
+}
+
+/** \brief  Profile lists of the extra SIDs made again (a profile was
+ *          imported: they get it too)
+ */
+static void refresh_extra_profile_lists(void)
+{
+#ifdef HAVE_RESIDFP
+    int chip;
+    int count = 0;
+
+    if (sid_table_grid == NULL) {
+        return;
+    }
+    for (chip = 1; chip < sid_machine_get_max_sids(); chip++) {
+        GtkWidget *old = sid_row_widgets[chip][SID_ROW_PROFILE];
+        int left = 0;
+        int top = 0;
+
+        if (old == NULL) {
+            continue;
+        }
+        gtk_container_child_get(GTK_CONTAINER(sid_table_grid), old,
+                                "left-attach", &left, "top-attach", &top, NULL);
+        gtk_widget_destroy(old);
+        sid_row_widgets[chip][SID_ROW_PROFILE] = create_extra_profile_cell(chip);
+        gtk_grid_attach(GTK_GRID(sid_table_grid), sid_row_widgets[chip][SID_ROW_PROFILE],
+                        left, top, 1, 1);
+        gtk_widget_show_all(sid_row_widgets[chip][SID_ROW_PROFILE]);
+    }
+    resources_get_int("SidStereo", &count);
+    update_sid_addresses_sensitivity(count);
+#endif
+}
+
+/** \brief  Extra callback of the SidPanning check button
+ *
+ * \param[in]   widget  check button (unused)
+ * \param[in]   data    unused
+ */
+static void on_sid_panning_toggled(GtkWidget *widget, gpointer data)
+{
+    int count = 0;
+
+    resources_get_int("SidStereo", &count);
+    update_sid_addresses_sensitivity(count);
 }
 
 /** \brief  Extra callback registered to the 'number of SIDs' radiogroup
@@ -479,8 +597,7 @@ static void update_filter_widgets(void)
         gtk_widget_set_visible(residfp_common_grid, engine == SID_ENGINE_RESIDFP);
         gtk_widget_set_visible(residfp_caps_grid, engine == SID_ENGINE_RESIDFP);
         /* the profile and the capacitors are about the 6581 */
-        gtk_widget_set_visible(chip_profile, engine == SID_ENGINE_RESIDFP && has_6581);
-        gtk_widget_set_visible(chip_profile_label, engine == SID_ENGINE_RESIDFP && has_6581);
+        chip_profile_set_visible(engine == SID_ENGINE_RESIDFP && has_6581);
         gtk_widget_set_visible(residfp_oldcaps, engine == SID_ENGINE_RESIDFP && has_6581);
     }
 #endif
@@ -493,7 +610,26 @@ static void update_filter_widgets(void)
  */
 static void on_sid_chip_model_changed(GtkWidget *widget, gpointer data)
 {
+    int count = 0;
+
     update_filter_widgets();
+    resources_get_int("SidStereo", &count);
+    update_sid_addresses_sensitivity(count);
+}
+
+static void engine_model_changed_callback(int engine, int model);
+
+/** \brief  SID #1's model was picked in its model box (in the SID table, or on
+ *          the page without one): show what goes with it
+ */
+static void on_first_sid_model_changed(void)
+{
+    int engine = 0;
+    int model = 0;
+
+    resources_get_int("SidEngine", &engine);
+    resources_get_int("SidModel", &model);
+    engine_model_changed_callback(engine, model);
 }
 
 static void engine_model_changed_callback(int engine, int model)
@@ -516,17 +652,23 @@ static void engine_model_changed_callback(int engine, int model)
 #ifdef HAVE_RESIDFP
     gtk_widget_hide(residfp_6581_grid);
     gtk_widget_hide(residfp_8580_grid);
-    gtk_widget_hide(chip_profile);
-    gtk_widget_hide(chip_profile_label);
+    chip_profile_set_visible(FALSE);
 #endif
 
     if (is_residfp) {
 #ifdef HAVE_RESIDFP
-        gtk_widget_show(chip_profile);
-        gtk_widget_show(chip_profile_label);
+        chip_profile_set_visible(TRUE);
 #endif
     }
     update_filter_widgets();
+#if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP)
+    {
+        int count = 0;
+
+        resources_get_int("SidStereo", &count);
+        update_sid_addresses_sensitivity(count);
+    }
+#endif
 
     /* Update mixer widget in the statusbar */
     mixer_widget_sid_type_changed();
@@ -578,7 +720,9 @@ static void engine_model_changed_callback(int engine, int model)
     gtk_widget_set_sensitive(residfp_8580_grid, is_residfp);
     gtk_widget_set_sensitive(residfp_common_grid, is_residfp);
     gtk_widget_set_sensitive(residfp_caps_grid, is_residfp);
-    gtk_widget_set_sensitive(chip_profile, is_residfp);
+    if (chip_profile_label != NULL) {
+        gtk_widget_set_sensitive(chip_profile, is_residfp);
+    }
 #endif
 
     if (is_residfp) {
@@ -655,86 +799,9 @@ static GtkWidget *create_residfp_sampling_widget(void)
     grid = gtk_grid_new();
     gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
 
-    label = label_helper("<b>ReSIDfp sampling method</b>");
+    label = label_helper("<b>reSIDfp-grue sampling method</b>");
     group = vice_gtk3_resource_radiogroup_new("SidResidSampling",
                                               residfp_sampling_modes,
-                                              GTK_ORIENTATION_VERTICAL);
-
-    gtk_grid_attach(GTK_GRID(grid), label, 0, 0, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), group, 0, 1, 1, 1);
-    gtk_widget_show_all(grid);
-    return grid;
-}
-#endif
-
-#ifdef HAVE_USBSID
-/** \brief  Create widget to control USBSID switches
- *
- * \return  GtkGrid
- */
-static GtkWidget *create_us_switches_widget(void)
-{
-    GtkWidget *grid;
-    GtkWidget *label;
-    GtkWidget *us_readmode;
-    GtkWidget *us_audiomode;
-
-    grid = gtk_grid_new();
-    gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
-
-    label = label_helper("<b>USBSID options</b>");
-    us_readmode = vice_gtk3_resource_check_button_new("SidUSBSIDReadMode",
-                                                        "Enable read mode");
-    us_audiomode = vice_gtk3_resource_check_button_new("SidUSBSIDAudioMode",
-                                                        "Enable stereo mode");
-
-    gtk_grid_attach(GTK_GRID(grid), label, 0, 0, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), us_readmode, 0, 1, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), us_audiomode, 0, 2, 1, 1);
-    gtk_widget_show_all(grid);
-    return grid;
-}
-
-/** \brief  Create widget to control USBSID buffer diff
- *
- * \return  GtkGrid
- */
-static GtkWidget *create_us_diffsizes_widget(void)
-{
-    GtkWidget *grid;
-    GtkWidget *label;
-    GtkWidget *group;
-
-    grid = gtk_grid_new();
-    gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
-
-    label = label_helper("<b>USBSID buffer diff</b>");
-    group = vice_gtk3_resource_radiogroup_new("SidUSBSIDDiffSize",
-                                              us_diffsizes_radio,
-                                              GTK_ORIENTATION_VERTICAL);
-
-    gtk_grid_attach(GTK_GRID(grid), label, 0, 0, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), group, 0, 1, 1, 1);
-    gtk_widget_show_all(grid);
-    return grid;
-}
-
-/** \brief  Create widget to control USBSID buffer size
- *
- * \return  GtkGrid
- */
-static GtkWidget *create_us_buffsizes_widget(void)
-{
-    GtkWidget *grid;
-    GtkWidget *label;
-    GtkWidget *group;
-
-    grid = gtk_grid_new();
-    gtk_grid_set_row_spacing(GTK_GRID(grid), 8);
-
-    label = label_helper("<b>USBSID buffer size</b>");
-    group = vice_gtk3_resource_radiogroup_new("SidUSBSIDBufferSize",
-                                              us_buffsizes_radio,
                                               GTK_ORIENTATION_VERTICAL);
 
     gtk_grid_attach(GTK_GRID(grid), label, 0, 0, 1, 1);
@@ -781,12 +848,63 @@ static GtkWidget *create_num_sids_widget(void)
     return grid;
 }
 
-/** \brief  Create the widgets of an extra SID: label, address and model
+/** \brief  Create the pan spin button of a SID
+ *
+ * \param[in]   sid     chip number, 0 for SID #1
+ *
+ * \return  GtkSpinButton
+ */
+static GtkWidget *create_sid_pan_widget(int sid)
+{
+    GtkWidget *spin;
+
+    if (sid == 0) {
+        spin = vice_gtk3_resource_spin_int_new("SidPan", -100, 100, 10);
+    } else {
+        spin = vice_gtk3_resource_spin_int_new_sprintf("Sid%dPan", -100, 100, 10, sid + 1);
+    }
+    gtk_widget_set_halign(spin, GTK_ALIGN_START);
+    gtk_widget_set_hexpand(spin, FALSE);
+    gtk_widget_set_tooltip_text(spin, "-100: left, 0: middle, 100: right");
+    return spin;
+}
+
+/** \brief  Create the widgets of SID #1: label, address and model text, pan
+ *
+ * \param[out]  widgets label, address, model and pan widgets
+ */
+static void create_first_sid_widgets(GtkWidget *widgets[SID_ROW_WIDGETS])
+{
+    widgets[0] = gtk_label_new("SID #1");
+    gtk_widget_set_halign(widgets[0], GTK_ALIGN_START);
+    widgets[1] = gtk_label_new("$D400");
+    gtk_widget_set_halign(widgets[1], GTK_ALIGN_START);
+    widgets[2] = sid_model_box_create(on_first_sid_model_changed);
+    widgets[3] = create_sid_pan_widget(0);
+    /* profile list (reSIDfp 6581) and "Edit...": the filter window */
+    widgets[4] = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+#ifdef HAVE_RESIDFP
+    chip_profile = sid_chip_profile_combo_create(on_preset_loaded);
+    gtk_box_pack_start(GTK_BOX(widgets[4]), chip_profile, TRUE, TRUE, 0);
+#endif
+    {
+        GtkWidget *edit = gtk_button_new_with_label("Edit...");
+
+        gtk_widget_set_tooltip_text(edit,
+                "All filter sliders of SID #1 (and of every extra SID set to"
+                " \"Same as SID #1\"), the capacitors and your saved settings");
+        g_signal_connect(G_OBJECT(edit), "clicked",
+                         G_CALLBACK(on_filter_settings_clicked), NULL);
+        gtk_box_pack_end(GTK_BOX(widgets[4]), edit, FALSE, FALSE, 0);
+    }
+}
+
+/** \brief  Create the widgets of an extra SID: label, address, model and pan
  *
  * \param[in]   sid     extra SID number, 1 for SID #2
- * \param[out]  widgets label, address combo and model combo
+ * \param[out]  widgets label, address combo, model combo and pan spin button
  */
-static void create_extra_sid_widgets(int sid, GtkWidget *widgets[3])
+static void create_extra_sid_widgets(int sid, GtkWidget *widgets[SID_ROW_WIDGETS])
 {
     char text[32];
     char resource[64];
@@ -796,6 +914,7 @@ static void create_extra_sid_widgets(int sid, GtkWidget *widgets[3])
 
     widgets[0] = gtk_label_new(text);
     gtk_widget_set_halign(widgets[0], GTK_ALIGN_START);
+    widgets[3] = create_sid_pan_widget(sid);
     if (machine_class == VICE_MACHINE_C128) {
         widgets[1] = vice_gtk3_resource_combo_hex_new_list(resource,
                                                            sid_addr_list_c128);
@@ -808,6 +927,7 @@ static void create_extra_sid_widgets(int sid, GtkWidget *widgets[3])
                                                           sid + 1);
     g_signal_connect_after(G_OBJECT(widgets[2]), "changed",
                            G_CALLBACK(on_sid_chip_model_changed), NULL);
+    widgets[4] = create_extra_profile_cell(sid);
 }
 #endif
 
@@ -1067,7 +1187,7 @@ static GtkWidget *create_residfp_caps_widget(void)
     gtk_grid_set_row_spacing(GTK_GRID(grid), 4);
     gtk_widget_set_margin_top(grid, 8);
 
-    label = label_helper("<b>ReSIDfp filter capacitors C1/C2</b>");
+    label = label_helper("<b>reSIDfp-grue filter capacitors C1/C2</b>");
     gtk_grid_attach(GTK_GRID(grid), label, 0, row++, 4, 1);
 
     label = gtk_label_new(NULL);
@@ -1168,6 +1288,7 @@ static void on_preset_loaded(void)
     if (sid_filters != NULL) {
         vice_gtk3_resource_check_button_sync(sid_filters);
     }
+    refresh_extra_profile_lists();
 }
 
 /** \brief  Create the "My filter settings" block (shared with VSID) */
@@ -1195,6 +1316,15 @@ static GtkWidget *create_presets_block(void)
 #endif
 
 #if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP)
+/** \brief  The SID table is gone (the settings dialog closed) */
+static void on_sid_table_destroy(GtkWidget *widget, gpointer data)
+{
+    sid_table_grid = NULL;
+    memset(sid_row_widgets, 0, sizeof sid_row_widgets);
+    memset(sid_edit_buttons, 0, sizeof sid_edit_buttons);
+    sid_profile_io_box = NULL;
+}
+
 /** \brief  Create grid with extra SID I/O address widgets
  *
  * \return  GtkGrid
@@ -1204,39 +1334,129 @@ static GtkWidget *create_sid_address_widgets(void)
     GtkWidget *grid;
     GtkWidget *header;
     int        max = sid_machine_get_max_sids();
-    int        extras = max - 1;
-    int        blocks = (extras > 6) ? 2 : 1;
-    int        rows = (extras + blocks - 1) / blocks;
-    int        block;
-    int        extra;
+    int        chip;
     int        w;
 
-    grid = vice_gtk3_grid_new_spaced_with_label(16, 8, "SID I/O addresses and models", 3);
+    grid = vice_gtk3_grid_new_spaced_with_label(16, 8,
+            "SID I/O addresses, models, chip profiles and stereo panning",
+            SID_ROW_WIDGETS);
+    sid_table_grid = grid;
 
-    /* a table, one row for each extra SID: SID #n, address, model; more than
-       six go in two blocks side by side */
-    for (block = 0; block < blocks; block++) {
-        header = gtk_label_new("Address");
-        gtk_widget_set_halign(header, GTK_ALIGN_START);
-        gtk_grid_attach(GTK_GRID(grid), header, (block * 3) + 1, 1, 1, 1);
-        header = gtk_label_new("Model");
-        gtk_widget_set_halign(header, GTK_ALIGN_START);
-        gtk_grid_attach(GTK_GRID(grid), header, (block * 3) + 2, 1, 1, 1);
-    }
-    for (extra = 0; extra < extras; extra++) {
-        block = extra / rows;
-        create_extra_sid_widgets(extra + 1, extra_sid_widgets[extra]);
-        for (w = 0; w < 3; w++) {
-            gtk_grid_attach(GTK_GRID(grid), extra_sid_widgets[extra][w],
-                            (block * 3) + w, (extra % rows) + 2, 1, 1);
+    /* stereo panning on/off: off is the classic layout, SID #1 left,
+       SID #2 right, ... */
+    sid_panning_check = vice_gtk3_resource_check_button_new("SidPanning",
+            "Use the pan of each SID for stereo output"
+            " (-100 left, 0 middle, 100 right)");
+    g_signal_connect_after(G_OBJECT(sid_panning_check), "toggled",
+                           G_CALLBACK(on_sid_panning_toggled), NULL);
+    gtk_grid_attach(GTK_GRID(grid), sid_panning_check, 0, 1, SID_ROW_WIDGETS, 1);
+
+    /* a table, one row for each SID: SID #n, address, model, chip profile
+       (reSIDfp 6581), pan. Several SIDs can share an address ($D400 too):
+       all of them get the writes. */
+    header = gtk_label_new("Address");
+    gtk_widget_set_halign(header, GTK_ALIGN_START);
+    gtk_grid_attach(GTK_GRID(grid), header, 1, 2, 1, 1);
+    header = gtk_label_new("Model");
+    gtk_widget_set_halign(header, GTK_ALIGN_START);
+    gtk_grid_attach(GTK_GRID(grid), header, 2, 2, 1, 1);
+    header = gtk_label_new("6581 profile (reSIDfp)");
+    gtk_widget_set_halign(header, GTK_ALIGN_START);
+    gtk_grid_attach(GTK_GRID(grid), header, 3, 2, 1, 1);
+    header = gtk_label_new("Pan");
+    gtk_widget_set_halign(header, GTK_ALIGN_START);
+    gtk_grid_attach(GTK_GRID(grid), header, 4, 2, 1, 1);
+    for (chip = 0; chip < max; chip++) {
+        if (chip == 0) {
+            create_first_sid_widgets(sid_row_widgets[chip]);
+        } else {
+            create_extra_sid_widgets(chip, sid_row_widgets[chip]);
         }
-        if (block > 0) {
-            gtk_widget_set_margin_start(extra_sid_widgets[extra][0], 32);
+        for (w = 0; w < SID_ROW_WIDGETS; w++) {
+            gtk_grid_attach(GTK_GRID(grid), sid_row_widgets[chip][w],
+                            sid_row_column[w], chip + 3, 1, 1);
         }
     }
+#ifdef HAVE_RESIDFP
+    /* profile files, below the list */
+    sid_profile_io_box = sid_profile_io_buttons_create(on_preset_loaded);
+    gtk_widget_set_halign(sid_profile_io_box, GTK_ALIGN_END);
+    gtk_grid_attach(GTK_GRID(grid), sid_profile_io_box, 3, max + 3, 1, 1);
+#endif
+    g_signal_connect(G_OBJECT(grid), "destroy", G_CALLBACK(on_sid_table_destroy), NULL);
     return grid;
 }
 #endif
+
+/** \brief  "Filter settings...": show the filter window over the settings
+ *          dialog (modal like the dialog, so it gets the input)
+ */
+static void on_filter_settings_clicked(GtkWidget *button, gpointer data)
+{
+    GtkWidget *top;
+
+    if (filter_window == NULL) {
+        return;
+    }
+    top = gtk_widget_get_toplevel(button);
+    if (GTK_IS_WINDOW(top)) {
+        gtk_window_set_transient_for(GTK_WINDOW(filter_window), GTK_WINDOW(top));
+    }
+    gtk_window_present(GTK_WINDOW(filter_window));
+}
+
+/** \brief  The settings page is gone: the filter window goes too */
+static void on_sid_page_destroy(GtkWidget *widget, gpointer data)
+{
+    if (filter_window != NULL) {
+        gtk_widget_destroy(filter_window);
+        filter_window = NULL;
+    }
+}
+
+/** \brief  Create the filter window, hidden; closing it only hides it
+ *
+ * \param[in]   content grid with the filter widgets
+ */
+static void create_filter_window(GtkWidget *content)
+{
+    GtkWidget *scroll;
+    GtkWidget *box;
+    GtkWidget *label;
+    GtkWidget *close;
+
+    filter_window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+    gtk_window_set_title(GTK_WINDOW(filter_window), "SID #1 filter settings");
+    gtk_window_set_modal(GTK_WINDOW(filter_window), TRUE);
+    gtk_window_set_default_size(GTK_WINDOW(filter_window), 760, 800);
+    g_signal_connect(G_OBJECT(filter_window), "delete-event",
+                     G_CALLBACK(gtk_widget_hide_on_delete), NULL);
+
+    box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 8);
+    gtk_container_set_border_width(GTK_CONTAINER(box), 8);
+    label = gtk_label_new("These are the filter settings of SID #1, and of every extra SID"
+                          " set to \"Same as SID #1\". An extra SID with a chip profile"
+                          " of its own keeps it.");
+    gtk_label_set_line_wrap(GTK_LABEL(label), TRUE);
+    gtk_label_set_xalign(GTK_LABEL(label), 0.0);
+    gtk_box_pack_start(GTK_BOX(box), label, FALSE, FALSE, 0);
+
+    scroll = gtk_scrolled_window_new(NULL, NULL);
+    gtk_scrolled_window_set_policy(GTK_SCROLLED_WINDOW(scroll),
+                                   GTK_POLICY_NEVER, GTK_POLICY_AUTOMATIC);
+    gtk_container_add(GTK_CONTAINER(scroll), content);
+    gtk_box_pack_start(GTK_BOX(box), scroll, TRUE, TRUE, 0);
+
+    close = gtk_button_new_with_label("Close");
+    gtk_widget_set_halign(close, GTK_ALIGN_END);
+    g_signal_connect_swapped(G_OBJECT(close), "clicked",
+                             G_CALLBACK(gtk_widget_hide), filter_window);
+    gtk_box_pack_start(GTK_BOX(box), close, FALSE, FALSE, 0);
+
+    gtk_container_add(GTK_CONTAINER(filter_window), box);
+    /* everything but the window itself (and widgets kept hidden) */
+    gtk_widget_show_all(box);
+}
 
 /** \brief  Create widget to control SID settings
  *
@@ -1244,6 +1464,7 @@ static GtkWidget *create_sid_address_widgets(void)
  */
 GtkWidget *sid_sound_widget_create(void)
 {
+    GtkWidget *filter_grid;
     GtkWidget *grid;
     GtkWidget *engine;
     int        row = 0;
@@ -1254,6 +1475,13 @@ GtkWidget *sid_sound_widget_create(void)
     /* the sliders of a previous instance of the page are gone */
     page_scale_count = 0;
 #endif
+#ifdef HAVE_RESIDFP
+    chip_profile = NULL;
+    chip_profile_label = NULL;
+#endif
+    filter_grid = gtk_grid_new();
+    gtk_grid_set_column_spacing(GTK_GRID(filter_grid), 16);
+    gtk_grid_set_row_spacing(GTK_GRID(filter_grid), 8);
 
     resources_get_int("SidEngine", &current_engine);
     resources_get_int("SidStereo", &current_stereo);
@@ -1306,6 +1534,16 @@ GtkWidget *sid_sound_widget_create(void)
         gtk_widget_set_margin_top(addresses, 16);
         gtk_grid_attach(GTK_GRID(grid), num_sids,  2,   0, 1, 1); /* fixed at row 0 */
         gtk_grid_attach(GTK_GRID(grid), addresses, 0, row, 3, 1);
+    } else {
+        /* no SID table: SID #1's model on the page */
+        GtkWidget *box = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 16);
+
+        row++;
+        gtk_widget_set_margin_top(box, 16);
+        gtk_box_pack_start(GTK_BOX(box), label_helper("<b>SID model</b>"), FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(box), sid_model_box_create(on_first_sid_model_changed),
+                           FALSE, FALSE, 0);
+        gtk_grid_attach(GTK_GRID(grid), box, 0, row, 3, 1);
     }
 #endif
 
@@ -1316,6 +1554,19 @@ GtkWidget *sid_sound_widget_create(void)
     gtk_widget_set_margin_top(sid_filters, 16);
     gtk_widget_set_margin_bottom(sid_filters, 16);
     gtk_grid_attach(GTK_GRID(grid), sid_filters, 0, row, 1, 1);
+    if (!sid_machine_can_have_multiple_sids()) {
+        /* with the SID table, SID #1's "Edit..." opens the filter window */
+        GtkWidget *button = gtk_button_new_with_label("Filter settings...");
+
+        gtk_widget_set_tooltip_text(button,
+                "All filter sliders of SID #1 (and of every extra SID set to"
+                " \"Same as SID #1\"), the capacitors and your saved settings");
+        gtk_widget_set_halign(button, GTK_ALIGN_START);
+        gtk_widget_set_valign(button, GTK_ALIGN_CENTER);
+        g_signal_connect(G_OBJECT(button), "clicked",
+                         G_CALLBACK(on_filter_settings_clicked), NULL);
+        gtk_grid_attach(GTK_GRID(grid), button, 1, row, 1, 1);
+    }
 
     gtk_widget_hide(sid_filters);
 #endif
@@ -1339,8 +1590,8 @@ GtkWidget *sid_sound_widget_create(void)
 #if defined(HAVE_RESID) || defined(HAVE_RESID_DTV)
     resid_6581_grid = create_sliders(sliders_6581, "ReSID 6581 filter settings");
     resid_8580_grid = create_sliders(sliders_8580, "ReSID 8580 filter settings");
-    gtk_grid_attach(GTK_GRID(grid), resid_6581_grid, 0, row + 1, 3 ,1);
-    gtk_grid_attach(GTK_GRID(grid), resid_8580_grid, 0, row + 2, 3, 1);
+    gtk_grid_attach(GTK_GRID(filter_grid), resid_6581_grid, 0, 1, 3 ,1);
+    gtk_grid_attach(GTK_GRID(filter_grid), resid_8580_grid, 0, 2, 3, 1);
 
     /* only enable appropriate widgets */
     gtk_widget_set_no_show_all(resid_6581_grid, TRUE);
@@ -1354,38 +1605,44 @@ GtkWidget *sid_sound_widget_create(void)
                                                         "Old 6581 2200pf filter capacitors");
     gtk_widget_set_margin_top(residfp_oldcaps, 16);
     gtk_widget_set_margin_bottom(residfp_oldcaps, 16);
-    gtk_grid_attach(GTK_GRID(grid), residfp_oldcaps, 1, row , 1, 1);
+    gtk_grid_attach(GTK_GRID(filter_grid), residfp_oldcaps, 1, 0, 1, 1);
     gtk_widget_set_sensitive(residfp_oldcaps, current_engine == SID_ENGINE_RESIDFP);
 
-    chip_profile_label = label_helper("ReSIDfp 6581 profile");
-    gtk_grid_attach(GTK_GRID(grid), chip_profile_label, 0, row + 1, 1, 1);
-    chip_profile = sid_chip_profile_combo_create(on_preset_loaded);
-    gtk_widget_set_margin_top(chip_profile, 16);
-    gtk_widget_set_margin_bottom(chip_profile, 16);
-    gtk_grid_attach(GTK_GRID(grid), chip_profile, 1, row + 1 , 1, 1);
-    gtk_widget_set_sensitive(chip_profile, current_engine == SID_ENGINE_RESIDFP);
+    if (chip_profile == NULL) {
+        /* no SID table on this machine: the profile list goes on the page */
+        row++;
+        chip_profile_label = label_helper("reSIDfp-grue 6581 profile");
+        gtk_grid_attach(GTK_GRID(grid), chip_profile_label, 0, row, 1, 1);
+        chip_profile = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 4);
+        gtk_box_pack_start(GTK_BOX(chip_profile), sid_chip_profile_combo_create(on_preset_loaded),
+                           TRUE, TRUE, 0);
+        gtk_box_pack_start(GTK_BOX(chip_profile), sid_profile_io_buttons_create(on_preset_loaded),
+                           FALSE, FALSE, 0);
+        gtk_grid_attach(GTK_GRID(grid), chip_profile, 1, row, 1, 1);
+        gtk_widget_set_sensitive(chip_profile, current_engine == SID_ENGINE_RESIDFP);
+    }
 
-    residfp_6581_grid = create_sliders(fp_sliders_6581, "ReSIDfp 6581 filter settings");
+    residfp_6581_grid = create_sliders(fp_sliders_6581, "reSIDfp-grue 6581 filter settings");
     {
         /* the cutoff curve graph goes with the 6581 sliders */
         GtkWidget *curve = sid_curve_widget_create();
         gtk_grid_attach(GTK_GRID(residfp_6581_grid), curve, 0, 100, 3, 1);
         gtk_widget_show_all(curve);
     }
-    residfp_8580_grid = create_sliders(fp_sliders_8580, "ReSIDfp 8580 filter settings");
-    residfp_common_grid = create_sliders(fp_sliders_common, "ReSIDfp settings for both models");
-    gtk_grid_attach(GTK_GRID(grid), residfp_6581_grid, 0, row + 2, 3 ,1);
-    gtk_grid_attach(GTK_GRID(grid), residfp_8580_grid, 0, row + 3, 3, 1);
-    gtk_grid_attach(GTK_GRID(grid), residfp_common_grid, 0, row + 4, 3, 1);
+    residfp_8580_grid = create_sliders(fp_sliders_8580, "reSIDfp-grue 8580 filter settings");
+    residfp_common_grid = create_sliders(fp_sliders_common, "reSIDfp-grue settings for both models");
+    gtk_grid_attach(GTK_GRID(filter_grid), residfp_6581_grid, 0, 2, 3 ,1);
+    gtk_grid_attach(GTK_GRID(filter_grid), residfp_8580_grid, 0, 3, 3, 1);
+    gtk_grid_attach(GTK_GRID(filter_grid), residfp_common_grid, 0, 4, 3, 1);
     gtk_widget_set_no_show_all(residfp_common_grid, TRUE);
     residfp_caps_grid = create_residfp_caps_widget();
-    gtk_grid_attach(GTK_GRID(grid), residfp_caps_grid, 0, row + 5, 3, 1);
+    gtk_grid_attach(GTK_GRID(filter_grid), residfp_caps_grid, 0, 5, 3, 1);
     gtk_widget_set_no_show_all(residfp_caps_grid, TRUE);
     gtk_widget_set_sensitive(residfp_caps_grid, current_engine == SID_ENGINE_RESIDFP);
 #endif
 
 #if defined(HAVE_RESID) || defined(HAVE_RESIDFP)
-    gtk_grid_attach(GTK_GRID(grid), create_presets_block(), 0, row + 6, 3, 1);
+    gtk_grid_attach(GTK_GRID(filter_grid), create_presets_block(), 0, 6, 3, 1);
 #endif
 #ifdef HAVE_RESIDFP
 
@@ -1397,31 +1654,15 @@ GtkWidget *sid_sound_widget_create(void)
 
     if (current_engine == SID_ENGINE_RESIDFP) {
         gtk_widget_show(residfp_oldcaps);
-        gtk_widget_show(chip_profile);
-        gtk_widget_show(chip_profile_label);
     } else {
         gtk_widget_hide(residfp_oldcaps);
-        gtk_widget_hide(chip_profile);
-        gtk_widget_hide(chip_profile_label);
     }
+    chip_profile_set_visible(current_engine == SID_ENGINE_RESIDFP);
 #endif
 
 
 /* FIXME: HardSID options are missing */
 
-#ifdef HAVE_USBSID
-    us_switches = create_us_switches_widget();
-    us_diffsizes = create_us_diffsizes_widget();
-    us_buffsizes = create_us_buffsizes_widget();
-
-    gtk_grid_attach(GTK_GRID(grid), us_switches, 0, row + 7, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), us_diffsizes, 1, row + 7, 1, 1);
-    gtk_grid_attach(GTK_GRID(grid), us_buffsizes, 2, row + 7, 1, 1);
-
-    gtk_widget_set_sensitive(us_switches, current_engine == SID_ENGINE_USBSID);
-    gtk_widget_set_sensitive(us_diffsizes, current_engine == SID_ENGINE_USBSID);
-    gtk_widget_set_sensitive(us_buffsizes, current_engine == SID_ENGINE_USBSID);
-#endif
 
 #if defined(HAVE_FASTSID) || defined(HAVE_RESID) || defined(HAVE_RESID_DTV) || defined(HAVE_RESIDFP)
     if (machine_class != VICE_MACHINE_PLUS4 &&
@@ -1433,6 +1674,8 @@ GtkWidget *sid_sound_widget_create(void)
 #endif
 
     gtk_widget_show_all(grid);
+    create_filter_window(filter_grid);
+    g_signal_connect(G_OBJECT(grid), "destroy", G_CALLBACK(on_sid_page_destroy), NULL);
     update_filter_widgets();
     return grid;
 }

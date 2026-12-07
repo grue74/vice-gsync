@@ -187,6 +187,7 @@ libwidgets_a_SOURCES = \
 	settings_sound.c \
 	settings_soundchip.c \
 	settings_hardsidusb.c \
+	settings_usbsid.c \
 	settings_speed.c \
 	settings_supersnapshotv5.c \
 	settings_tapeport.c \
@@ -373,6 +374,7 @@ EXTRA_DIST = \
 	settings_sound.h \
 	settings_soundchip.h \
 	settings_hardsidusb.h \
+	settings_usbsid.h \
 	settings_speed.h \
 	settings_supersnapshotv5.h \
 	settings_tapeport.h \

@@ -156,6 +156,7 @@
 #include "settings_sound.h"
 #include "settings_soundchip.h"
 #include "settings_hardsidusb.h"
+#include "settings_usbsid.h"
 #include "settings_speed.h"
 #include "settings_supersnapshotv5.h"
 #include "settings_tapeport.h"
@@ -889,6 +890,9 @@ static ui_settings_tree_node_t main_nodes_vsid[] = {
 #ifdef HAVE_HARDSIDUSB
     { "HardSID USB", "hardsid-usb", settings_hardsidusb_widget_create, NULL },
 #endif
+#ifdef HAVE_USBSID
+    { "USBSID-Pico", "usbsid", settings_usbsid_widget_create, NULL },
+#endif
     /* XXX: basically a selection between 'PAL'/'NTSC' (50/60Hz) */
     { "Model",      "model",    settings_model_widget_create,       NULL },
     { "Monitor",    "monitor",  settings_monitor_widget_create,     NULL },
@@ -997,6 +1001,11 @@ static ui_settings_tree_node_t audio_nodes_c64[] = {
     { "HardSID USB",
       "hardsid-usb",
       settings_hardsidusb_widget_create, NULL },
+#endif
+#ifdef HAVE_USBSID
+    { "USBSID-Pico",
+      "usbsid",
+      settings_usbsid_widget_create, NULL },
 #endif
     { "Sampler",
       "sampler",
@@ -1133,6 +1142,11 @@ static ui_settings_tree_node_t audio_nodes_c64dtv[] = {
     { "SID",
       "sid",
       settings_soundchip_widget_create, NULL },
+#ifdef HAVE_USBSID
+    { "USBSID-Pico",
+      "usbsid",
+      settings_usbsid_widget_create, NULL },
+#endif
     { "Sampler",
       "sampler",
       settings_sampler_widget_create, NULL },
@@ -1266,6 +1280,11 @@ static ui_settings_tree_node_t audio_nodes_c128[] = {
     { "HardSID USB",
       "hardsid-usb",
       settings_hardsidusb_widget_create, NULL },
+#endif
+#ifdef HAVE_USBSID
+    { "USBSID-Pico",
+      "usbsid",
+      settings_usbsid_widget_create, NULL },
 #endif
     { "Sampler",
       "sampler",
@@ -1412,6 +1431,11 @@ static ui_settings_tree_node_t audio_nodes_scpu64[] = {
       "hardsid-usb",
       settings_hardsidusb_widget_create, NULL },
 #endif
+#ifdef HAVE_USBSID
+    { "USBSID-Pico",
+      "usbsid",
+      settings_usbsid_widget_create, NULL },
+#endif
     { "Sampler",
       "sampler",
       settings_sampler_widget_create, NULL },
@@ -1551,6 +1575,11 @@ static ui_settings_tree_node_t audio_nodes_vic20[] = {
     { "SID",
       "sid",
       settings_soundchip_widget_create, NULL },
+#ifdef HAVE_USBSID
+    { "USBSID-Pico",
+      "usbsid",
+      settings_usbsid_widget_create, NULL },
+#endif
     { "Sampler",
       "sampler",
       settings_sampler_widget_create, NULL },
@@ -1683,6 +1712,11 @@ static ui_settings_tree_node_t audio_nodes_plus4[] = {
     { "SID",
       "sid",
       settings_soundchip_widget_create, NULL },
+#ifdef HAVE_USBSID
+    { "USBSID-Pico",
+      "usbsid",
+      settings_usbsid_widget_create, NULL },
+#endif
     { "Sampler",
       "sampler",
       settings_sampler_widget_create, NULL },
@@ -1811,6 +1845,11 @@ static ui_settings_tree_node_t audio_nodes_pet[] = {
     { "SID",
       "sid",
       settings_soundchip_widget_create, NULL },
+#ifdef HAVE_USBSID
+    { "USBSID-Pico",
+      "usbsid",
+      settings_usbsid_widget_create, NULL },
+#endif
     { "Sampler",
       "sampler",
       settings_sampler_widget_create, NULL },
@@ -1939,6 +1978,11 @@ static ui_settings_tree_node_t audio_nodes_cbm5x0[] = {
     { "SID",
       "sid",
       settings_soundchip_widget_create, NULL },
+#ifdef HAVE_USBSID
+    { "USBSID-Pico",
+      "usbsid",
+      settings_usbsid_widget_create, NULL },
+#endif
     { "Sampler",
       "sampler",
       settings_sampler_widget_create, NULL },
@@ -2065,6 +2109,11 @@ static ui_settings_tree_node_t audio_nodes_cbm6x0[] = {
     { "SID",
       "sid",
       settings_soundchip_widget_create, NULL },
+#ifdef HAVE_USBSID
+    { "USBSID-Pico",
+      "usbsid",
+      settings_usbsid_widget_create, NULL },
+#endif
     { "Sampler",
       "sampler",
       settings_sampler_widget_create, NULL },

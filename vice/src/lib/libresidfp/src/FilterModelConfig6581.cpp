@@ -174,13 +174,11 @@ void FilterModelConfig6581::updateParams()
  * relative to the voices' DC: then silent voices routed into the filter
  * pull Vlp and cost gain, as a real 6581R4AR shows (voicedc test: two
  * silent routed voices -3.6 dB, at the waveform top -15.8 dB). Volts,
- * setSummerShift (0 = reSIDfp). Shared by all chips (one config).
+ * setSummerShift (0 = reSIDfp). Per config (summerShiftVolts): the shared
+ * one, or a chip's own (a SID with its own chip profile).
  */
-static double summerShiftVolts = 0.;
-
-static std::vector<Spline::Point> summerOpampPoints(std::vector<Spline::Point> pts)
+static std::vector<Spline::Point> summerOpampPoints(std::vector<Spline::Point> pts, double shift)
 {
-    const double shift = summerShiftVolts;
     if (shift == 0.)
         return pts;
     const size_t n = pts.size();
@@ -250,7 +248,7 @@ FilterModelConfig6581::FilterModelConfig6581() :
         OpAmp opampModel(
             summerOpampPoints(std::vector<Spline::Point>(
                 std::begin(opamp_voltage),
-                std::end(opamp_voltage))),
+                std::end(opamp_voltage)), summerShiftVolts),
             Vddt,
             vmin,
             vmax);
@@ -515,7 +513,7 @@ void FilterModelConfig6581::setSummerShift(double volts)
     if (std::abs(volts - summerShiftVolts) < 1e-9)
         return;
     summerShiftVolts = volts;
-    OpAmp opampModel(summerOpampPoints(opampPoints), Vddt, vmin, vmax);
+    OpAmp opampModel(summerOpampPoints(opampPoints, summerShiftVolts), Vddt, vmin, vmax);
     buildSummerTable(opampModel);
 }
 
@@ -556,7 +554,7 @@ void FilterModelConfig6581::setOpampGain(double gain)
 
     auto filterSummer = [this]
     {
-        OpAmp opampModel(summerOpampPoints(opampPoints), Vddt, vmin, vmax);
+        OpAmp opampModel(summerOpampPoints(opampPoints, summerShiftVolts), Vddt, vmin, vmax);
         buildSummerTable(opampModel);
     };
     auto filterMixer = [this]

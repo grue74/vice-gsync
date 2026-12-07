@@ -288,6 +288,9 @@ public:
      */
     uint8_t readOSC() const { return static_cast<uint8_t>(osc3 >> 4); }
 
+    /// The selected waveform bits (control register >> 4).
+    uint8_t getWaveform() const { return waveform; }
+
     /**
      * Read accumulator value.
      */

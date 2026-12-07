@@ -454,63 +454,46 @@ static int sid_dump_chip(int chipno)
 
 /* ------------------------------------------------------------------------- */
 
+/* Address ranges of the extra SIDs, SID #2 first */
+static unsigned int *const extra_sid_start[SOUND_SIDS_MAX - 1] = {
+    &sid2_address_start, &sid3_address_start, &sid4_address_start,
+    &sid5_address_start, &sid6_address_start, &sid7_address_start,
+    &sid8_address_start, &sid9_address_start, &sid10_address_start
+};
+static unsigned int *const extra_sid_end[SOUND_SIDS_MAX - 1] = {
+    &sid2_address_end, &sid3_address_end, &sid4_address_end,
+    &sid5_address_end, &sid6_address_end, &sid7_address_end,
+    &sid8_address_end, &sid9_address_end, &sid10_address_end
+};
+
+/* The registers of SID #1 itself, $d400-$d41f: an extra SID set to $d400
+   shares them (it gets the writes too), reads stay with SID #1. The I/O
+   code of x64/x64sc/x128 calls these with the register number only
+   (0x00-0x1f), which never matches an extra SID: there SID #1 gets them and
+   the extra SID gets its own write through its own I/O device. */
+static inline int sid_is_main_reg(uint16_t addr)
+{
+    return addr >= 0xd400 && addr < 0xd420;
+}
+
+/* The extra SID (chip number) an address belongs to, 0 for SID #1 */
+static int sid_chip_for_read(uint16_t addr)
+{
+    int n;
+
+    if (!sid_is_main_reg(addr)) {
+        for (n = 1; n <= sid_stereo && n < SOUND_SIDS_MAX; n++) {
+            if (addr >= *extra_sid_start[n - 1] && addr < *extra_sid_end[n - 1]) {
+                return n;
+            }
+        }
+    }
+    return 0;
+}
+
 uint8_t sid_read(uint16_t addr)
 {
-    if (sid_stereo >= 1
-        && addr >= sid2_address_start
-        && addr < sid2_address_end) {
-        return sid_read_chip(addr, 1);
-    }
-
-    if (sid_stereo >= 2
-        && addr >= sid3_address_start
-        && addr < sid3_address_end) {
-        return sid_read_chip(addr, 2);
-    }
-
-    if (sid_stereo >= 3
-        && addr >= sid4_address_start
-        && addr < sid4_address_end) {
-        return sid_read_chip(addr, 3);
-    }
-
-    if (sid_stereo >= 4
-        && addr >= sid5_address_start
-        && addr < sid5_address_end) {
-        return sid_read_chip(addr, 4);
-    }
-
-    if (sid_stereo >= 5
-        && addr >= sid6_address_start
-        && addr < sid6_address_end) {
-        return sid_read_chip(addr, 5);
-    }
-
-    if (sid_stereo >= 6
-        && addr >= sid7_address_start
-        && addr < sid7_address_end) {
-        return sid_read_chip(addr, 6);
-    }
-
-    if (sid_stereo >= 7
-        && addr >= sid8_address_start
-        && addr < sid8_address_end) {
-        return sid_read_chip(addr, 7);
-    }
-
-    if (sid_stereo >= 8
-        && addr >= sid9_address_start
-        && addr < sid9_address_end) {
-        return sid_read_chip(addr, 8);
-    }
-
-    if (sid_stereo >= 9
-        && addr >= sid10_address_start
-        && addr < sid10_address_end) {
-        return sid_read_chip(addr, 9);
-    }
-
-    return sid_read_chip(addr, 0);
+    return sid_read_chip(addr, sid_chip_for_read(addr));
 }
 
 #define SIDx_READ(sid_nr)                       \
@@ -531,60 +514,7 @@ SIDx_READ(10)
 
 uint8_t sid_peek(uint16_t addr)
 {
-    if (sid_stereo >= 1
-        && addr >= sid2_address_start
-        && addr < sid2_address_end) {
-        return sid_peek_chip(addr, 1);
-    }
-
-    if (sid_stereo >= 2
-        && addr >= sid3_address_start
-        && addr < sid3_address_end) {
-        return sid_peek_chip(addr, 2);
-    }
-
-    if (sid_stereo >= 3
-        && addr >= sid4_address_start
-        && addr < sid4_address_end) {
-        return sid_peek_chip(addr, 3);
-    }
-
-    if (sid_stereo >= 4
-        && addr >= sid5_address_start
-        && addr < sid5_address_end) {
-        return sid_peek_chip(addr, 4);
-    }
-
-    if (sid_stereo >= 5
-        && addr >= sid6_address_start
-        && addr < sid6_address_end) {
-        return sid_peek_chip(addr, 5);
-    }
-
-    if (sid_stereo >= 6
-        && addr >= sid7_address_start
-        && addr < sid7_address_end) {
-        return sid_peek_chip(addr, 6);
-    }
-
-    if (sid_stereo >= 7
-        && addr >= sid8_address_start
-        && addr < sid8_address_end) {
-        return sid_peek_chip(addr, 7);
-    }
-
-    if (sid_stereo >= 8
-        && addr >= sid9_address_start
-        && addr < sid9_address_end) {
-        return sid_peek_chip(addr, 8);
-    }
-
-    if (sid_stereo >= 9
-        && addr >= sid10_address_start
-        && addr < sid10_address_end) {
-        return sid_peek_chip(addr, 9);
-    }
-    return sid_peek_chip(addr, 0);
+    return sid_peek_chip(addr, sid_chip_for_read(addr));
 }
 
 #define SIDx_PEEK(sid_nr)                       \
@@ -603,69 +533,23 @@ SIDx_PEEK(8)
 SIDx_PEEK(9)
 SIDx_PEEK(10)
 
+/* A write goes to every SID mapped at the address, so several SIDs can
+   share one address (all of them at $d400, or two at $de00). SID #1 gets it
+   when no extra SID is there, and always for its own registers. */
 void sid_store(uint16_t addr, uint8_t byte)
 {
-    if (sid_stereo >= 1
-        && addr >= sid2_address_start
-        && addr < sid2_address_end) {
-        sid_store_chip(addr, byte, 1);
-        return;
-    }
-    if (sid_stereo >= 2
-        && addr >= sid3_address_start
-        && addr < sid3_address_end) {
-        sid_store_chip(addr, byte, 2);
-        return;
-    }
-    if (sid_stereo >= 3
-        && addr >= sid4_address_start
-        && addr < sid4_address_end) {
-        sid_store_chip(addr, byte, 3);
-        return;
-    }
+    int n;
+    int matched = 0;
 
-    if (sid_stereo >= 4
-        && addr >= sid5_address_start
-        && addr < sid5_address_end) {
-        sid_store_chip(addr, byte, 4);
-        return;
+    for (n = 1; n <= sid_stereo && n < SOUND_SIDS_MAX; n++) {
+        if (addr >= *extra_sid_start[n - 1] && addr < *extra_sid_end[n - 1]) {
+            sid_store_chip(addr, byte, n);
+            matched = 1;
+        }
     }
-
-    if (sid_stereo >= 5
-        && addr >= sid6_address_start
-        && addr < sid6_address_end) {
-        sid_store_chip(addr, byte, 5);
-        return;
+    if (!matched || sid_is_main_reg(addr)) {
+        sid_store_chip(addr, byte, 0);
     }
-
-    if (sid_stereo >= 6
-        && addr >= sid7_address_start
-        && addr < sid7_address_end) {
-        sid_store_chip(addr, byte, 6);
-        return;
-    }
-
-    if (sid_stereo >= 7
-        && addr >= sid8_address_start
-        && addr < sid8_address_end) {
-        sid_store_chip(addr, byte, 7);
-        return;
-    }
-
-    if (sid_stereo >= 8
-        && addr >= sid9_address_start
-        && addr < sid9_address_end) {
-        sid_store_chip(addr, byte, 8);
-        return;
-    }
-
-    if (sid_stereo >= 9
-        && addr >= sid10_address_start
-        && addr < sid10_address_end) {
-        sid_store_chip(addr, byte, 9);
-        return;
-    }
-    sid_store_chip(addr, byte, 0);
 }
 
 #define SIDx_STORE(sid_nr)                                \
@@ -993,6 +877,7 @@ int sid_sound_machine_calculate_samples(sound_t **psid, float *pbuf, int nr, int
 }
 #else
 static int sid_sound_machine_calculate_samples_engine(sound_t **psid, int16_t *pbuf, int nr, int soc, int scc, CLOCK *delta_t);
+static int sid_calculate_samples_panned(sound_t **psid, int16_t *pbuf, int nr, int scc, CLOCK *delta_t);
 
 int sid_sound_machine_calculate_samples(sound_t **psid, int16_t *pbuf, int nr, int soc, int scc, CLOCK *delta_t)
 {
@@ -1017,6 +902,10 @@ static int sid_sound_machine_calculate_samples_engine(sound_t **psid, int16_t *p
     int16_t *tmp_buf9;
     int tmp_nr = 0;
     CLOCK tmp_delta_t = *delta_t;
+
+    if (sid_panning && soc == SOUND_OUTPUT_STEREO) {
+        return sid_calculate_samples_panned(psid, pbuf, nr, scc, delta_t);
+    }
 
     if (soc == SOUND_OUTPUT_MONO && scc == SOUND_1_DEVICE) {
         return sid_engine.calculate_samples(psid[0], pbuf, nr, SOUND_OUTPUT_MONO, delta_t);
@@ -1436,6 +1325,42 @@ static int sid_sound_machine_calculate_samples_engine(sound_t **psid, int16_t *p
             pbuf[(i * 2) + 1] = sound_audio_mix(pbuf[(i * 2) + 1], tmp_buf2[(i * 2) + 1]);
             pbuf[(i * 2) + 1] = sound_audio_mix(pbuf[(i * 2) + 1], tmp_buf3[(i * 2) + 1]);
             pbuf[(i * 2) + 1] = sound_audio_mix(pbuf[(i * 2) + 1], tmp_buf4[(i * 2) + 1]);
+        }
+    }
+    return tmp_nr;
+}
+
+/* Stereo output with a pan position for each SID (SidPanning = 1).
+   SidPan, Sid2Pan, ...: -100 = left only, 0 = middle (full level on both
+   sides, like the middle SID of the classic layout), 100 = right only.
+   Hard left/right pans give the same output as the classic layout. */
+static int sid_calculate_samples_panned(sound_t **psid, int16_t *pbuf, int nr, int scc, CLOCK *delta_t)
+{
+    int16_t *mono = getbuf1(2 * nr);
+    int chip;
+    int i;
+    int tmp_nr = 0;
+
+    memset(pbuf, 0, (size_t)nr * 2 * sizeof(int16_t));
+
+    for (chip = 0; chip < scc && chip < SOUND_SIDS_MAX; chip++) {
+        CLOCK tmp_delta_t = *delta_t;
+        int pan = sid_pan[chip];
+        int gain_left = (pan <= 0) ? 100 : 100 - pan;
+        int gain_right = (pan >= 0) ? 100 : 100 + pan;
+
+        /* every chip runs the same cycles; the last one advances delta_t */
+        tmp_nr = sid_engine.calculate_samples(psid[chip], mono, nr, SOUND_OUTPUT_MONO,
+                                              (chip == scc - 1) ? delta_t : &tmp_delta_t);
+        for (i = 0; i < tmp_nr; i++) {
+            int sample = mono[i];
+
+            if (gain_left > 0) {
+                pbuf[i * 2] = sound_audio_mix(pbuf[i * 2], sample * gain_left / 100);
+            }
+            if (gain_right > 0) {
+                pbuf[(i * 2) + 1] = sound_audio_mix(pbuf[(i * 2) + 1], sample * gain_right / 100);
+            }
         }
     }
     return tmp_nr;
