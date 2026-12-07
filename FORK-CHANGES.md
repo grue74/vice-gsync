@@ -1571,7 +1571,7 @@ and stopped, as for pause), and from then on `sound_flush()` writes nothing
 and `sound_resume()` does nothing, so the emulation can't start it again
 before `sound_close()`. The host clock paces the emulation meanwhile.
 
-## 20. Sound: FastSID in warp mode (warp about 75 % faster)
+## 20. Sound: FastSID in warp mode (opt-in, warp about 50-75 % faster)
 
 Files: `src/sound.c`, `src/sound.h`, `src/sid/sid.c`,
 `src/arch/gtk3/widgets/settings_sound.c`
@@ -1583,11 +1583,26 @@ envelope `$D41C`) get frozen values.
 
 **What:** new setting "Use the fast FastSID engine in warp mode" on Settings >
 Audio > Sound, resource `SoundWarpFastSID` (`-soundwarpfastsid` /
-`+soundwarpfastsid`), on by default. While warp runs, reSID / reSIDfp are
+`+soundwarpfastsid`), off by default. While warp runs, reSID / reSIDfp are
 replaced by FastSID; when warp ends the chosen engine comes back. The SID
 chips are closed and opened again with the other engine from the registers
 VICE keeps (the same as changing the SidEngine setting does), but the sound
 device stays open. FastSID and hardware engines are not replaced.
+
+**Off by default** because FastSID answers SID reads differently: the voice 3
+oscillator `$D41B`, the envelope `$D41C` and the open bus value come from
+FastSID during warp, not from the chosen engine. The VICE testbench runs every
+test with `-warp`, so with the setting on its SID suite gave 133 error / 3 ok
+against upstream r45942's 22 / 147; `SID/busvalue`, `SID/osc3-wave0`,
+`SID/env_test` and `SID/envelope` (14 tests) all fail with it on and pass with
+it off. Cost of the default (headless x64sc on an Apple Silicon laptop, idle
+BASIC, 100 M cycles = 101.5 s PAL, median of 3): reSIDfp in warp 13.97 s (7.3x
+real time), FastSID in warp 9.50 s (10.7x). Keeping reSIDfp's reads while
+FastSID makes the sound would still need reSIDfp clocked every cycle, which is
+the cost FastSID saves, so the setting stays an opt-in for warp speed when the
+program doesn't depend on exact SID reads. The Linux package smoke
+(`vice/build/github-actions/smoke-package.py`) runs `busvalue.prg` and
+`osc3-wave0.prg` with `-warp` at the default settings.
 
 At warp end, notes that are still held start their envelope again (no engine
 can take over another's internal state: reSIDfp's state transfer is disabled

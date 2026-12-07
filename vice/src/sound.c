@@ -558,8 +558,9 @@ static int output_option;
 static int sound_emulation_enabled_on_warp;
 
 /* SoundWarpFastSID: the light FastSID engine instead of reSID / reSIDfp while
-   warp runs (warp about 70 % faster with reSIDfp; the SID still answers
-   reads, unlike with SoundEmulateOnWarp off) */
+   warp runs. Off by default: FastSID's OSC3, ENV3 and bus value reads differ
+   from the chosen engine's, so programs that read the SID behave differently
+   in warp (testprogs SID/osc3-wave0, SID/busvalue). */
 static int sound_warp_fastsid;
 
 /* divisors for fragment size calculation */
@@ -759,7 +760,7 @@ static const resource_int_t resources_int[] = {
       (void *)&output_option, set_output_option, NULL },
     { "SoundEmulateOnWarp", 1, RES_EVENT_NO, NULL,
       (void *)&sound_emulation_enabled_on_warp, set_sound_emulation_enabled_on_warp, NULL },
-    { "SoundWarpFastSID", 1, RES_EVENT_NO, NULL,
+    { "SoundWarpFastSID", 0, RES_EVENT_NO, NULL,
       (void *)&sound_warp_fastsid, set_sound_warp_fastsid, NULL },
     RESOURCE_INT_LIST_END
 };
