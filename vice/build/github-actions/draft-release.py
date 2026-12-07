@@ -20,6 +20,7 @@ def main():
         args.assets / f"vice-gsync-{version}-{system}-{arch}-{sha[:7]}.{extension}"
         for system, arch, extension in (
             ("macos", "arm64", "dmg"),
+            ("macos", "arm64", "tar.gz"),
             ("linux", "arm64", "tar.gz"),
             ("linux", "amd64", "tar.gz"),
         )
@@ -47,6 +48,10 @@ The applications are ad-hoc signed, not notarized. After the first blocked launc
 use System Settings → Privacy & Security → Open Anyway for the app you trust.
 Packaging can be checked without opening a window with
 `VICE.app/Contents/Resources/bin/x64sc --version` from the copied folder.
+
+The macOS tarball contains the same signed VICE.app for Homebrew installation:
+`brew tap muhmi/vice-gsync`, `brew trust muhmi/vice-gsync`, then
+`brew install vice-gsync`. Run `vice-gsync --console --help` without a window.
 
 ## Linux arm64 and amd64
 

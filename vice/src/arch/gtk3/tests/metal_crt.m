@@ -1,4 +1,5 @@
 #import "metal_renderer.h"
+#import <AppKit/AppKit.h>
 #import <OpenGL/OpenGL.h>
 #import <OpenGL/gl3.h>
 #include <assert.h>
@@ -103,9 +104,9 @@ int main(int argc, char **argv)
         assert(argc == 2 || argc == 3);
         NSError *error = nil;
         id<MTLDevice> device = MTLCreateSystemDefaultDevice();
-        BOOL prebuilt = getenv("VICE_CRT_PREBUILT") != NULL;
+        const char *prebuilt = getenv("VICE_CRT_PREBUILT");
         ViceMetalRenderer *renderer = [[ViceMetalRenderer alloc] initWithDevice:device
-            shaderPath:[@(argv[1]) stringByAppendingPathComponent:prebuilt ? @"vice.metallib" : @"nearest.metal"] error:&error];
+            shaderPath:prebuilt ? @(prebuilt) : [@(argv[1]) stringByAppendingPathComponent:@"nearest.metal"] error:&error];
         assert(renderer);
         if (!prebuilt) assert([renderer loadCRTFromDirectory:@(argv[1]) error:&error]);
         CGLPixelFormatAttribute attributes[] = {kCGLPFAOpenGLProfile,
@@ -131,8 +132,11 @@ int main(int argc, char **argv)
         glGenTextures(7, textures);
         enum { W = 64, H = 48, OW = 213, OH = 157 };
         unsigned char pixels[W * H * 4], previous[sizeof(pixels)];
-        unsigned char actual[OW * OH * 4], expected[sizeof(actual)];
+        unsigned char actual[OW * OH * 4], expected[sizeof(actual)], shown[sizeof(actual)];
         memset(previous, 0, sizeof(previous));
+        const char *fixture = getenv("VICE_CRT_FIXTURE");
+        NSBitmapImageRep *real = fixture ? [NSBitmapImageRep imageRepWithData:[NSData dataWithContentsOfFile:@(fixture)]] : nil;
+        assert(!fixture || (real.pixelsWide == W && real.pixelsHigh == H && real.bitsPerSample == 8 && !real.planar));
         for (int i = 0; i < 7; i++) {
             glBindTexture(GL_TEXTURE_2D, textures[i]);
             glTexImage2D(GL_TEXTURE_2D, 0, i < 2 || i == 6 ? GL_RGBA8 : GL_RGBA16F,
@@ -149,9 +153,13 @@ int main(int argc, char **argv)
         for (int step = 0; step < 8; step++) {
             for (int y = 0; y < H; y++) for (int x = 0; x < W; x++) {
                 int p = (y * W + x) * 4;
-                pixels[p] = (x * 17 + y * 3) % 256 / (step & 1 ? 4 : 1);
-                pixels[p + 1] = (x * 5 + y * 11) % 256 / (step & 1 ? 3 : 1);
-                pixels[p + 2] = (x * 13 + y * 7) % 256 / (step & 1 ? 2 : 1);
+                if (real) {
+                    memcpy(pixels + p, real.bitmapData + y * real.bytesPerRow + (x + step * 2) % W * real.samplesPerPixel, 3);
+                } else {
+                    pixels[p] = (x * 17 + y * 3) % 256 / (step & 1 ? 4 : 1);
+                    pixels[p + 1] = (x * 5 + y * 11) % 256 / (step & 1 ? 3 : 1);
+                    pixels[p + 2] = (x * 13 + y * 7) % 256 / (step & 1 ? 2 : 1);
+                }
                 pixels[p + 3] = step > 5 && y % 2 ? 0 : 255;
             }
             crt_shader_constants_t constants = {
@@ -193,9 +201,14 @@ int main(int argc, char **argv)
                 sum += delta;
                 if (x % 4 != 3 && actual[y * OW * 4 + x] > 64) lit++;
             }
-            printf("CRT frame %d: max=%u mean=%.6f /255\n", step, maximum, (double)sum / sizeof(actual));
+            unsigned int moved = 0;
+            for (unsigned int i = 0; step && i < sizeof(actual); i++) moved += i % 4 != 3 && actual[i] != shown[i];
+            printf("CRT frame %d: max=%u mean=%.6f /255, lit=%u, changed from previous frame=%u\n",
+                step, maximum, (double)sum / sizeof(actual), lit, moved);
             assert(maximum <= 3 && (double)sum / sizeof(actual) <= 0.25);
             assert(lit > OW * OH / 4);
+            assert(step == 0 || moved > OW * OH / 4);
+            memcpy(shown, actual, sizeof(shown));
             submission = [renderer drawFrame:frame texture:output drawable:nil target:0];
             assert(submission.commandSucceeded);
             unsigned char repeated[sizeof(actual)];

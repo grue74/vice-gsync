@@ -18,7 +18,7 @@ jobs:
     if: github.repository == 'muhmi/vice-gsync' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: [self-hosted, macOS, ARM64, mac-mini]
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
@@ -35,14 +35,22 @@ jobs:
     runs-on: [self-hosted, macOS, ARM64, mac-mini]
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ inputs.ref }}
+          fetch-depth: 0
+      - name: Compare Metal CRT with the original OpenGL CRT
+        run: |
+          python3 vice/data/Metal/build.py vice/data/Metal/vice.metallib "$RUNNER_TEMP/crt-air"
+          mkdir -p "$RUNNER_TEMP/crt-test"
+          SDKROOT="$(xcrun --show-sdk-path)" make -C vice/src/arch/gtk3/tests OUT="$RUNNER_TEMP/crt-test" crt-reference
       - run: python3 vice/build/github-actions/package-gtk3.py dist --install-deps --jobs 2
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: vice-gsync-macos-arm64
-          path: dist/*.dmg
+          path: |
+            dist/*.dmg
+            dist/*macos*.tar.gz
           if-no-files-found: error
 
   linux-arm64:
@@ -51,11 +59,11 @@ jobs:
     runs-on: [self-hosted, Linux, ARM64, mac-mini]
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ inputs.ref }}
       - run: python3 vice/build/github-actions/package-gtk3.py dist --install-deps --jobs 2
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: vice-gsync-linux-arm64
           path: dist/*.tar.gz
@@ -88,7 +96,7 @@ jobs:
               state = json.loads(subprocess.check_output(["gh", "api", endpoint], text=True))
               if state["status"] == "completed":
                   subprocess.run(["container", "rm", "--force", name], check=True)
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           ref: ${{ inputs.ref }}
       - name: Build in amd64 Debian under Rosetta
@@ -106,7 +114,7 @@ jobs:
               git config --global --add safe.directory /workspace
               python3 vice/build/github-actions/package-gtk3.py dist --install-deps --jobs 2
             '
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: vice-gsync-linux-amd64
           path: dist/*.tar.gz

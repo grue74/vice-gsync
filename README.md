@@ -69,8 +69,22 @@ the script runs that whenever it is missing or out of date. It builds in
 
 ### Build on macOS (GTK3)
 
-Install the Xcode command line tools (`xcode-select --install`) and
-[Homebrew](https://brew.sh/), then run from the clone's root:
+Prebuilt Apple Silicon releases are available through the
+[Homebrew tap](https://github.com/muhmi/homebrew-vice-gsync):
+
+```sh
+brew tap muhmi/vice-gsync
+brew trust muhmi/vice-gsync
+brew install vice-gsync
+vice-gsync --console --help
+```
+
+The formula installs the release's application, ad-hoc signs the installed copy, and provides
+`vice-gsync`, `x64sc-gsync` and `vsid-gsync`. macOS privacy consent still applies
+when accessing protected folders or optional devices.
+
+Install the Xcode Command Line Tools and [Homebrew](https://brew.sh/), then run
+from the clone's root:
 
 ```sh
 sh vice/build/macOS/install-deps.sh
@@ -151,7 +165,8 @@ shader enabled. macOS packages include the precompiled `Metal/vice.metallib`;
 (`xcodebuild -downloadComponent MetalToolchain`). Source builds without it
 compile the installed Metal shaders at startup.
 Turn it on and tune it on the **GPU CRT shader** settings page, or in
-**Settings → GPU CRT shader controls...**, a small window that stays open
+**Settings → GPU CRT shader controls...** (Command-Shift-G on macOS,
+Alt-Shift-G elsewhere), a small window that stays open
 beside the emulator so every change shows while it runs. Each setting is also a
 command line option (below for the C64; other machines use their chip name
 instead of `VICII`). All settings: [FORK-CHANGES.md](FORK-CHANGES.md), section 13.
@@ -161,7 +176,7 @@ SPIRV-Cross 1.4.363.0 generate its Metal, desktop OpenGL and WebGL2 shaders;
 DirectX compiles the same HLSL. To regenerate from a clone, run
 `bun tools/build-crt-shaders.ts --work "$(mktemp -d)"`.
 The build rejects missing or stale generated shaders. CI rebuilds the pinned
-compilers from checksum-verified sources and checks their output.
+compilers from checksum-verified sources and checks their output before packaging.
 
 ![GPU CRT shader controls window](doc/gpu-crt-shader/controls-window.png)
 

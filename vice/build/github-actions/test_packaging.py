@@ -141,7 +141,8 @@ class PackagingTests(unittest.TestCase):
         base = "abcdef1234"
         with tempfile.TemporaryDirectory() as temporary:
             assets = Path(temporary)
-            for suffix in ("macos-arm64-1234567.dmg", "linux-arm64-1234567.tar.gz", "linux-amd64-1234567.tar.gz"):
+            for suffix in ("macos-arm64-1234567.dmg", "macos-arm64-1234567.tar.gz",
+                           "linux-arm64-1234567.tar.gz", "linux-amd64-1234567.tar.gz"):
                 (assets / f"vice-gsync-3.10-{suffix}").touch()
 
             def invoke(args, **kwargs):

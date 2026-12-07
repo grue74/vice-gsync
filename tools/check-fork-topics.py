@@ -24,8 +24,11 @@ def main():
     rows = dict(matches)
     errors = [f"FORK-CHANGES.md has {count} rows for {branch}"
               for branch, count in sorted(Counter(b for b, _ in matches).items()) if count > 1]
-    if not tips:
-        errors.append("no origin/upstream/* branches fetched")
+    if not rows:
+        errors.append("FORK-CHANGES.md has no recorded topic commits")
+    for branch, commit in sorted(rows.items()):
+        if git("merge-base", "--is-ancestor", commit, args.rev).returncode != 0:
+            errors.append(f"{branch} recorded commit {commit} is not merged into {args.rev}")
     for branch, tip in sorted(tips.items()):
         if git("merge-base", "--is-ancestor", tip, args.rev).returncode != 0:
             errors.append(f"{branch} tip {tip[:10]} is not merged into {args.rev}")
@@ -33,8 +36,6 @@ def main():
             errors.append(f"{branch} has no FORK-CHANGES.md row")
         elif not tip.startswith(rows[branch]):
             errors.append(f"{branch} row names {rows[branch]}, branch tip is {tip[:10]}")
-    for branch in sorted(rows.keys() - tips.keys()):
-        errors.append(f"FORK-CHANGES.md row {branch} names no origin branch")
     for error in errors:
         print(error, file=sys.stderr)
     return 1 if errors else 0

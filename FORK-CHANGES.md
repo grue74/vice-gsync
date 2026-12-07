@@ -15,14 +15,14 @@ To update from upstream: `git fetch upstream && git merge upstream/main`.
 
 ### Topic sets in `muhmi/vice-gsync`
 
-`muhmi/vice-gsync` `main` is all of `grue74/vice-gsync` `main` plus these
-topic sets, each based on grue74 `main` and merged into fork `main` at the
-commit shown.
-`python3 tools/check-fork-topics.py` (run in CI) fails when an
-`origin/upstream/*` branch tip is not merged into the checked commit or this
-table does not match those branches and tips.
+`muhmi/vice-gsync` `main` contains these topic commits in addition to
+`grue74/vice-gsync` `main`. Topic names identify the recorded commits after their
+merged branches are removed.
+`python3 tools/check-fork-topics.py` (run in CI) verifies that every recorded
+commit is an ancestor of the checked commit and each topic has one row. Any
+fetched `origin/upstream/*` branch must also be merged and match its recorded row.
 
-| Branch | Merged commit | Change | Upstream |
+| Topic | Recorded commit | Change | Upstream |
 |---|---|---|---|
 | `upstream/macos-build` | `1ad5130649` | macOS build installs and selects Homebrew bison | not offered |
 | `upstream/repo-hygiene` | `deeedf4155` | Ignore in-tree configure and make output | not offered |
@@ -101,14 +101,15 @@ Windows only.
 **macOS:** `./configure --enable-gtk3ui` selects the native Metal renderer
 (`vice/src/arch/gtk3/metal_renderer_macos.m`) by default, without a backend
 configure option. CPU palette and video-filter rendering feed an RGBA8 nearest
-pipeline loaded from the installed `Metal/nearest.metal` resource. Aspect,
+pipeline loaded from the packaged `Metal/vice.metallib`, or compiled at startup
+from the installed `Metal/nearest.metal` and `Metal/generated/*.metal`. Aspect,
 mirroring, clockwise rotation and backing-pixel layout are per canvas. Metal
 scaling is nearest-neighbor; GL's bicubic and interlaced scaler paths are not
-Metal shader modes. The GPU CRT shader (section 13) exists only in the GL
-renderer, so selecting the GPU CRT shader uses OpenGL, paced and doubled like
-the reference below. Selecting it while running replaces Metal with OpenGL
-without restarting emulation. OpenGL remains selected for that session, so
-subsequent shader on/off changes require no backend replacement.
+Metal shader modes. The GPU CRT shader (section 13) runs its afterglow,
+horizontal and vertical halation blur, and screen passes on Metal. Selecting
+it at startup or while running retains Metal and its pacing/doubling scheduler.
+History advances once per emulated frame ID, including during frame doubling;
+resizing the emulated frame or switching back from the plain picture clears it.
 
 Metal initialization checks the device, command queue, bundled shader and
 pipelines. Any initialization failure selects the existing OpenGL backend and
@@ -204,6 +205,20 @@ and real-time analyzer regressions, plus the `threads` target's two-canvas
 worker-replacement regression after configuring the GTK3 build.
 `python3 tools/gsync-feature-test.py` checks video resources and saved settings
 without a window; `--visual` guides on-screen shader, pacing and VRR checks.
+`make render-check` (macOS, no window) runs the tests' `crt` target below:
+the renderer and its CRT pipelines, from shader source and from the packaged
+library, draw offscreen and are read back.
+`make render-check-window` needs an unlocked console and opens short emulator
+windows (`X64SC=` selects another fork binary such as an app bundle's
+`Contents/Resources/bin/x64sc`) and
+checks from logs, present statistics and `scrsh` shader captures that Metal
+initialises and presents every frame in the emulator, the GPU CRT shader
+captures and changes with its parameters, frame pacing waits for targets and
+forced doubling repeats frames. Neither sees the display's scanout or VRR
+behaviour.
+`make sanitize-test` builds a headless clang ASan+UBSan x64sc under
+`vice/out/sanitize` and runs C64 suites of VICE's testprogs testbench (r46514)
+against it, comparing results with the testbench's upstream r45942 x64sc results.
 A fork build compiled with
 `CFLAGS=-DVICE_RENDERER_TEST OBJCFLAGS=-DVICE_RENDERER_TEST` supports
 `bun vice/src/arch/gtk3/tests/metal_fallback.ts <binary> <installed-data>`:
@@ -941,7 +956,7 @@ or high-resolution screen. A GPU shader can draw these at the window's own
 resolution, which matters on a 4K screen.
 
 **What:** a fourth render filter, **GPU CRT shader** (`<CHIP>Filter=3`), for
-the DirectX (Windows) and OpenGL 3.2+ (Linux, macOS) renderers. VICE still
+Metal (macOS), DirectX (Windows) and OpenGL 3.2+ renderers. VICE still
 makes the PAL/NTSC colour on the CPU, at 1x size; the GPU then draws:
 
 - **Screen shape:** barrel curvature (can be turned off), rounded corners.
@@ -975,13 +990,51 @@ makes the PAL/NTSC colour on the CPU, at 1x size; the GPU then draws:
   of its phosphor (white 15 ms, green 40 ms, amber 60 ms), which can still be
   changed.
 
+[`vice/data/Metal/crt.hlsl`](vice/data/Metal/crt.hlsl) is the common source.
+[`tools/build-crt-shaders.ts`](tools/build-crt-shaders.ts) uses glslang 16.7.0
+and SPIRV-Cross 1.4.363.0 to generate MSL, GLSL 150 and GLSL ES 300; Windows
+compiles that same HLSL. The renderers share `crt_shader_constants_t` in
+`vice/src/arch/gtk3/crt_shader_constants.h`. macOS `make bindist` uses `xcrun metal`
+and `metallib` to compile the nearest and CRT functions into `Metal/vice.metallib`;
+ordinary builds and `make install` need no Metal compiler.
+[`.github/workflows/crt-shaders.yml`](.github/workflows/crt-shaders.yml) builds the
+pinned source compilers on hosted runners, regenerates and byte-compares the
+output and builds macOS GTK3 and headless with only the Command Line Tools.
+The macOS package job tests the prebuilt library on a physical GPU and includes
+it in the package; hosted macOS runners' virtual GPU does not match OpenGL. Source/hash mismatches
+and missing generated files fail the build.
+
+The opt-in [WebAssembly build](wasm/README.md) consumes those generated GLSL ES
+300 passes directly, including both glow directions, with WebGL2 uniform-block
+reflection. Its build checks the same source/output hashes. Headless Playwright
+compares fixed frames against the pre-switch WASM renderer, checked in as
+`wasm/tests/fixtures/crt-renderer-730c15bf.js`, fed the original GLSL of
+upstream revision `10b1630ff727`, with maximum RGB byte error 3/255 and mean 0.25/255.
+
+`make -C vice/src/arch/gtk3/tests OUT="$(tmx artifact path evidence crt-test)" crt`
+compares deterministic frames through native offscreen Metal and OpenGL,
+including afterglow, halation, masks, flips, monochrome and interlacing.
+The per-channel tolerance is 3/255 maximum and 0.25/255 mean; repeats must
+be unchanged, consecutive frames must differ, output must not be mostly
+black and shader-on must differ from shader-off. The target runs with the
+shader sources, with `vice.metallib` built into `OUT`, and with
+`VICE_CRT_FIXTURE=c64-frame.png`, which replaces the synthetic pattern with
+a 64x48 crop of a real x64sc frame (border, background and characters in all
+colours from `-exitscreenshot` after the monitor filled screen and colour RAM),
+scrolled two pixels per frame. The macOS package job runs the
+`crt-reference` target against the original GLSL extracted from immutable
+revision `10b1630ff727` by `tools/check-crt-reference.ts`. Package smoke loads
+the library copied out of the DMG and creates its nearest and CRT pipelines.
+
 All new effects are off by default, except curvature, corners, scanlines and a
 15 ms afterglow. The shader runs with the CRT beam simulation (section 1) and
 with interlaced modes. Rotation isn't supported (VICE falls back to the
 normal picture).
 
 Settings: the **GPU CRT shader** page in the settings dialog (after CRT), and
-**Settings → GPU CRT shader controls...** (action `settings-crt-shader`), a
+**Settings → GPU CRT shader controls...** (action `settings-crt-shader`,
+hotkey `<Command><Shift>g` on macOS and `<Alt><Shift>g` elsewhere in
+`hotkeys-settings.vhk`), a
 small window that stays open beside the emulator for tuning while it runs.
 Both have "GPU CRT shader on" and "Reset to defaults". Resources, all with
 the chip prefix (`VICII`, `VDC`, `VIC`, `TED`, `Crtc`) and command line options
