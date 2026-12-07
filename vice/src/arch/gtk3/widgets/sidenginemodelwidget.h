@@ -32,5 +32,29 @@
 
 GtkWidget * sid_engine_model_widget_create(void);
 void        sid_engine_model_widget_set_callback(void (*callback)(int, int));
+void        sid_engine_model_widget_sync(void);
+
+/* Engines (each once) and their names, as the engine lists show them */
+int         sid_engines_get(int *engines, const char **names, int max);
+
+/* Does the engine offer this model / a choice of models (a hardware engine
+ * doesn't: its chips are the models)? */
+gboolean    sid_engine_has_model(int engine, int model);
+gboolean    sid_engine_has_models(int engine);
+
+/* The model to keep when switching to the engine: SidModel if the engine has
+ * it, an 8580 for an 8580 + digi boost, else the engine's first model */
+int         sid_engine_pick_model(int engine);
+
+/* Switch to the engine (keeping the model if it can): 1 changed, 0 it was
+ * the engine already, -1 failed */
+int         sid_engine_select(int engine);
+
+/* SID #1's model: a list of the engine's models and "Digi boost" (8580).
+ * on_changed (may be NULL) is called after SidModel was set from it. */
+GtkWidget * sid_model_box_create(void (*on_changed)(void));
+
+/* Show SidEngine's models and SidModel in every model box */
+void        sid_model_boxes_update(void);
 
 #endif

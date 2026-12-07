@@ -369,6 +369,12 @@ static const cmdline_option_t resid_cmdline_options[] =
     { "-resid6581opampload", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "SidResid6581OpampLoad", NULL,
       "<number>", "reSIDfp 6581 op-amp output loading x1000 (0..8000, 0 default = off; 1000 = die estimate).", },
+    { "-resid6581leaklevel", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "SidResid6581LeakLevel", NULL,
+      "<number>", "reSIDfp 6581 oscillator leak x1000 (0..4000, 0 default = off; 1000 = the fork's leak test fit).", },
+    { "-resid6581leakenv0", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "SidResid6581LeakEnv0", NULL,
+      "<number>", "reSIDfp 6581 envelope DAC level 0 x1000, the routed envelope-0 leak (0..4000, 1000 default = classic).", },
     { "-resid6581volumediv", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "SidResid6581VolumeDiv", NULL,
       "<number>", "reSIDfp 6581 volume gain divisor x100 (600..1600, 1200 default = vol/12; the die gives ~980).", },
@@ -450,8 +456,78 @@ static cmdline_option_t stereo_cmdline_options[] =
     { "-sid10address", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
       NULL, NULL, "Sid10AddressStart", NULL,
       "<Base address>", NULL },
+    { "-sidpanning", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, "SidPanning", (void *)1,
+      NULL, "Stereo output: place each SID with its own pan (-sidpan, -sid2pan, ...)" },
+    { "+sidpanning", SET_RESOURCE, CMDLINE_ATTRIB_NONE,
+      NULL, NULL, "SidPanning", (void *)0,
+      NULL, "Stereo output: classic layout (SID #1 left, SID #2 right, ...)" },
+    { "-sidpan", SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, "SidPan", NULL,
+      "<-100..100>", "Pan of the first SID (-100: left, 0: middle, 100: right)" },
     CMDLINE_LIST_END
 };
+
+/* template for -sid2pan and up, registered once for each SID but the first */
+static cmdline_option_t sid_pan_cmdline_options[] =
+{
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<-100..100>", "Pan of that SID (-100: left, 0: middle, 100: right)" },
+    CMDLINE_LIST_END
+};
+
+/* template for -sid2profile / -sid2profiledata and up */
+static cmdline_option_t sid_profile_cmdline_options[] =
+{
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<Name>", "Own reSIDfp 6581 chip profile of that SID (name; empty: the settings of the first SID)" },
+    { NULL, SET_RESOURCE, CMDLINE_ATTRIB_NEED_ARGS,
+      NULL, NULL, NULL, NULL,
+      "<Values>", "Values of that SID's own chip profile: \"Resource=value;...\" (others: default)" },
+    CMDLINE_LIST_END
+};
+
+static int sid_profile_cmdline_options_init(void)
+{
+    int chipno;
+    int result;
+
+    for (chipno = 1; chipno < SOUND_SIDS_MAX; chipno++) {
+        sid_profile_cmdline_options[0].name = lib_msprintf("-sid%dprofile", chipno + 1);
+        sid_profile_cmdline_options[0].resource_name = lib_msprintf("Sid%dProfile", chipno + 1);
+        sid_profile_cmdline_options[1].name = lib_msprintf("-sid%dprofiledata", chipno + 1);
+        sid_profile_cmdline_options[1].resource_name = lib_msprintf("Sid%dProfileData", chipno + 1);
+        result = cmdline_register_options(sid_profile_cmdline_options);
+        lib_free(sid_profile_cmdline_options[0].name);
+        lib_free(sid_profile_cmdline_options[0].resource_name);
+        lib_free(sid_profile_cmdline_options[1].name);
+        lib_free(sid_profile_cmdline_options[1].resource_name);
+        if (result < 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
+static int sid_pan_cmdline_options_init(void)
+{
+    int chipno;
+    int result;
+
+    for (chipno = 1; chipno < SOUND_SIDS_MAX; chipno++) {
+        sid_pan_cmdline_options[0].name = lib_msprintf("-sid%dpan", chipno + 1);
+        sid_pan_cmdline_options[0].resource_name = lib_msprintf("Sid%dPan", chipno + 1);
+        result = cmdline_register_options(sid_pan_cmdline_options);
+        lib_free(sid_pan_cmdline_options[0].name);
+        lib_free(sid_pan_cmdline_options[0].resource_name);
+        if (result < 0) {
+            return -1;
+        }
+    }
+    return 0;
+}
 
 /* template for -sid2model and up, registered once for each SID but the first */
 static cmdline_option_t sid_chip_model_cmdline_options[] =
@@ -526,7 +602,8 @@ static char *generate_sid_address_range(int nr)
             break;
     }
 
-    temp1 = util_gen_hex_address_list(0xd420, 0xd500, 0x20);
+    /* $d400: shares the address with the first SID, both get the writes */
+    temp1 = util_gen_hex_address_list(0xd400, 0xd500, 0x20);
     temp2 = util_concat(temp3, temp1, "/", NULL);
     lib_free(temp3);
     lib_free(temp1);
@@ -877,6 +954,12 @@ int sid_cmdline_options_init(int sid_type)
             return -1;
         }
         if (sid_chip_model_cmdline_options_init() < 0) {
+            return -1;
+        }
+        if (sid_pan_cmdline_options_init() < 0) {
+            return -1;
+        }
+        if (sid_profile_cmdline_options_init() < 0) {
             return -1;
         }
     }

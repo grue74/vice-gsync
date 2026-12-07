@@ -47,7 +47,7 @@ void Filter6581::setFilterCurve(double curvePosition)
 {
     this->curvePosition = curvePosition;
     delete [] f0_dac;
-    f0_dac = FilterModelConfig6581::getInstance()->getDAC(curvePosition, curveShape, CURVE_SHAPE_KNOTS);
+    f0_dac = fmc6581.getDAC(curvePosition, curveShape, CURVE_SHAPE_KNOTS);
     updateCenterFrequency();
 }
 

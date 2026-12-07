@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Pre-switch WebGL2 CRT renderer: wasm/renderer.js from vice-gsync commit
-// 730c15bfd1f71727dd441626e8ccdfb8c89093c3, unchanged below this header.
-// Ref: https://github.com/muhmi/vice-gsync/blob/730c15bfd1f71727dd441626e8ccdfb8c89093c3/wasm/renderer.js
+// 730c15bfd1f71727dd441626e8ccdfb8c89093c3 (before the generated shaders),
+// unchanged below this header. crt-reference.spec.js feeds it the original
+// GLSL from vice/src/arch/gtk3/opengl_renderer.c at 10b1630ff727.
 export class CRTRenderer {
   constructor(canvas, sources) {
     this.canvas = canvas;

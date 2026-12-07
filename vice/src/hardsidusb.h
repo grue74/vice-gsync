@@ -43,9 +43,10 @@
 /** \brief  Sockets of a 4U */
 #define HARDSIDUSB_SOCKETS      4
 
-/* Values of SidHardSIDUSBSocket<n> */
-#define HARDSIDUSB_SOCKET_OFF   -1
-#define HARDSIDUSB_SOCKET_AUTO  0
+/* What a socket plays, besides a SID (hardsidusb_socket_sid()) */
+#define HARDSIDUSB_SOCKET_UNUSED    -1  /* no address, or no chip */
+#define HARDSIDUSB_SOCKET_NO_SID    -2  /* no SID at its address */
+#define HARDSIDUSB_SOCKET_TAKEN     -3  /* the SIDs there play on lower sockets */
 
 /* Values of SidHardSIDUSBSocketChip<n> */
 #define HARDSIDUSB_CHIP_NONE    0
@@ -94,17 +95,14 @@ void hardsidusb_state_write(int chipno, struct sid_hsusb_snapshot_state_s *sid_s
 
 int hardsidusb_list_units(hardsidusb_unit_t *units, int max);
 
-/** \brief  Check a favourite-socket list ("2 3", "2,3", "" for none)
+/** \brief  The SID a socket plays now
  *
- * Sockets 1-4, each once, separated by spaces or commas.
+ * \param[in]   socket  socket number, 0 for socket 1
  *
- * \param[in]   text        the list
- * \param[out]  normalised  the list as stored ("2 3"); may be NULL
- * \param[in]   size        size of \a normalised
- *
- * \return  0 when valid, -1 otherwise
+ * \return  VICE's SID number (0 for SID #1), or HARDSIDUSB_SOCKET_UNUSED,
+ *          HARDSIDUSB_SOCKET_NO_SID or HARDSIDUSB_SOCKET_TAKEN
  */
-int hardsidusb_prefer_check(const char *text, char *normalised, size_t size);
+int hardsidusb_socket_sid(int socket);
 void hardsidusb_status_text(char *buf, size_t size);
 
 #endif /* HAVE_HARDSIDUSB */

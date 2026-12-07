@@ -36,10 +36,32 @@
 GtkWidget *sid_filter_presets_widget_create(void (*on_loaded)(void));
 
 #ifdef HAVE_RESIDFP
-/* Create the reSIDfp 6581 chip profile list (filter settings fitted to real
- * chips) with its Import... button (profile files, see sidprofilefile.c), in
- * a box. on_applied is called after a profile was set; it may be NULL. */
+/* Create SID #1's reSIDfp 6581 chip profile list (filter settings fitted to
+ * real chips). on_applied is called after a profile was set; it may be NULL. */
 GtkWidget *sid_chip_profile_combo_create(void (*on_applied)(void));
+
+/* "Import profile..." and "Export profile..." in a box (profile files, see
+ * sidprofilefile.c). An import goes into every list and is set on SID #1,
+ * then on_applied (may be NULL) is called; Export asks which SID's settings
+ * to save. */
+GtkWidget *sid_profile_io_buttons_create(void (*on_applied)(void));
+
+/* Create the chip profile list of an extra SID (chipno 1 = SID #2): "Same as
+ * SID #1" (Sid<n>Profile empty), or a profile of its own (Sid<n>Profile and
+ * Sid<n>ProfileData). */
+GtkWidget *sid_extra_profile_combo_create(int chipno);
+
+/* Every chip profile setting as "Resource=value;...": SID #1's current
+ * settings (data NULL), or the values of data with defaults for the missing
+ * ones. g_free() the result. */
+char *sid_profile_full_values(const char *data);
+
+/* Is there a built-in or imported profile of that name? */
+gboolean sid_profile_is_listed(const char *name);
+
+/* Ask a name and keep values as an imported profile (in every profile list).
+ * Returns the name it got (g_free()) or NULL if cancelled. */
+char *sid_profile_save_values(GtkWidget *from, const char *values, const char *suggested);
 #endif
 
 #endif

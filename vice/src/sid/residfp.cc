@@ -38,6 +38,8 @@
 
 extern "C" {
 
+#include <stddef.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "sid/sid.h" /* sid_engine_t */
@@ -68,6 +70,39 @@ using namespace reSIDfp;
 
 extern "C" {
 
+/* The reSIDfp settings of a chip profile, as the resource values: the
+   global ones (SID #1 and every SID without its own profile) or a SID's own
+   (SidNProfile / SidNProfileData) */
+typedef struct residfp_params_s {
+    int caps_c1;
+    int caps_c2;
+    int dac_ratio;
+    int dac_slope;
+    int vth_offset;
+    int opamp_load;
+    int leak;
+    int env_leak;
+    int snake_scale;
+    int resonance_q;
+    int wave_offset;
+    int dac_saturation;
+    int voice_range;
+    int voice_dc;
+    int summer_shift;
+    int summer_spread;
+    int curve_knots[RESIDFP_6581_CURVE_KNOTS];
+    /* tables of the filter model config */
+    int res_strength;
+    int opamp_gain;
+    int out_div;
+    int out_kr;
+    int out_body;
+    /* read at init */
+    int filter_curve;
+    int filter_range;
+    int combined_strength;
+} residfp_params_t;
+
 struct sound_s
 {
     /* speed factor */
@@ -89,6 +124,13 @@ struct sound_s
     /* clock frequency and model, for the cutoff curve */
     double clock_hz;
     int is6581;
+
+    /* own chip profile (a 6581 with SidNProfile set): its settings, on its
+       own filter model config; applied once after each init */
+    int own_profile;
+    int own_applied;
+    unsigned int own_gen;       /* sid_get_chip_profile_gen() of psid->own */
+    residfp_params_t own;
 };
 
 typedef struct sound_s sound_t;
@@ -102,6 +144,8 @@ static volatile int residfp_dac_ratio = 2200;
 static volatile int residfp_dac_slope = 1000;
 static volatile int residfp_vth_offset = 0;
 static volatile int residfp_opamp_load = 0;
+static volatile int residfp_leak = 0;
+static volatile int residfp_env_leak = 1000;
 static volatile int residfp_snake_scale = 1000;
 static volatile int residfp_resonance_q = 1000;
 static volatile int residfp_wave_offset = 896;
@@ -167,6 +211,13 @@ void residfp_set_dac_slope(int slope)
 void residfp_set_opamp_load(int load)
 {
     residfp_opamp_load = load;
+    residfp_caps_gen = residfp_caps_gen + 1;
+}
+
+void residfp_set_leak(int level, int env0)
+{
+    residfp_leak = level;
+    residfp_env_leak = env0;
     residfp_caps_gen = residfp_caps_gen + 1;
 }
 
@@ -402,37 +453,150 @@ static void residfp_curve_step(sound_t *psid)
     }
 }
 
+/* Apply the live settings to a chip: the same calls, in the same order, for
+   the global settings and for a chip's own profile */
+static void residfp_apply_params(sound_t *psid, const residfp_params_t *p)
+{
+    double shape[RESIDFP_6581_CURVE_KNOTS];
+    int i;
+
+    psid->sid->setFilterCapacitors(1.0 + p->caps_c1 / 1000.0,
+                                   1.0 + p->caps_c2 / 1000.0);
+    psid->sid->setFilter6581DacSlope(p->dac_slope / 1000.0);
+    psid->sid->setFilter6581DacRatio(p->dac_ratio / 1000.0);
+    psid->sid->setFilter6581SnakeScale(p->snake_scale / 1000.0);
+    psid->sid->setFilter6581VthOffset(p->vth_offset / 1000.0);
+    psid->sid->setFilter6581OpampLoad(p->opamp_load / 1000.0);
+    psid->sid->setEnvLeak6581(p->env_leak / 1000.0);  /* first: rebuilds the DACs */
+    psid->sid->setLeak6581(p->leak / 1000.0);
+    psid->sid->setFilter6581ResonanceQ(p->resonance_q / 1000.0);
+    psid->sid->setOffset6581Value((unsigned int)p->wave_offset);
+    psid->sid->setWaveDacSaturation(p->dac_saturation != 0);
+    psid->sid->setFilter6581VoiceRange(p->voice_range / 1000.0);
+    psid->sid->setFilter6581VoiceDC(p->voice_dc / 1000.0);
+    psid->sid->setFilter6581SummerShift(p->summer_shift / 1000.0);
+    psid->sid->setFilter6581SummerSpread(p->summer_spread / 1000.0);
+    for (i = 0; i < RESIDFP_6581_CURVE_KNOTS; i++) {
+        shape[i] = p->curve_knots[i];
+    }
+    psid->sid->setFilter6581CurveShape(shape);
+}
+
+/* The live global settings (set from the resources by the UI thread) */
+static void residfp_global_params(residfp_params_t *p)
+{
+    int i;
+
+    p->caps_c1 = residfp_caps_c1;
+    p->caps_c2 = residfp_caps_c2;
+    p->dac_ratio = residfp_dac_ratio;
+    p->dac_slope = residfp_dac_slope;
+    p->vth_offset = residfp_vth_offset;
+    p->opamp_load = residfp_opamp_load;
+    p->leak = residfp_leak;
+    p->env_leak = residfp_env_leak;
+    p->snake_scale = residfp_snake_scale;
+    p->resonance_q = residfp_resonance_q;
+    p->wave_offset = residfp_wave_offset;
+    p->dac_saturation = residfp_dac_saturation;
+    p->voice_range = residfp_voice_range;
+    p->voice_dc = residfp_voice_dc;
+    p->summer_shift = residfp_summer_shift;
+    p->summer_spread = residfp_summer_spread;
+    for (i = 0; i < RESIDFP_6581_CURVE_KNOTS; i++) {
+        p->curve_knots[i] = residfp_curve_knots[i];
+    }
+}
+
+/* A chip with its own profile: its settings go to its own filter model
+   config once after init, in the order the global path uses (tables first).
+   It never touches the shared tables or their "applied" markers. */
+static void residfp_apply_own_profile(sound_t *psid)
+{
+    const residfp_params_t *p = &psid->own;
+
+    if (psid->own_applied) {
+        return;
+    }
+    psid->sid->setFilterResonanceStrength(p->res_strength / 1000.0);
+    psid->sid->setFilter6581OpampGain(p->opamp_gain / 1000.0);
+    psid->sid->setFilter6581OutputStage(p->out_div / 100.0, p->out_kr / 1000.0,
+                                        p->out_body / 1000.0);
+    residfp_apply_params(psid, p);
+    psid->own_applied = 1;
+}
+
+static void residfp_parse_profile(const char *data, residfp_params_t *p);
+
+/* The values of a chip's own profile changed while it plays (its editor):
+   apply what changed. The costly setters (op-amp gain, resonance strength,
+   output stage) only when their value changed. */
+static void residfp_update_own_profile(sound_t *psid, unsigned int gen)
+{
+    static const CombinedWaveforms combined_table[3] = { WEAK, AVERAGE, STRONG };
+    const char *data = sid_get_chip_profile_data(psid->chipno);
+    residfp_params_t old = psid->own;
+    residfp_params_t p;
+
+    psid->own_gen = gen;
+    if (data == NULL) {
+        return;     /* the name went too: sid_init() follows */
+    }
+    memset(&p, 0, sizeof p);
+    residfp_parse_profile(data, &p);
+    if (memcmp(&p, &old, sizeof p) == 0) {
+        return;
+    }
+    psid->own = p;
+    if (!psid->own_applied) {
+        return;     /* not applied yet: residfp_apply_own_profile() does all */
+    }
+    if (p.res_strength != old.res_strength) {
+        psid->sid->setFilterResonanceStrength(p.res_strength / 1000.0);
+    }
+    if (p.opamp_gain != old.opamp_gain) {
+        psid->sid->setFilter6581OpampGain(p.opamp_gain / 1000.0);
+    }
+    if (p.out_div != old.out_div || p.out_kr != old.out_kr || p.out_body != old.out_body) {
+        psid->sid->setFilter6581OutputStage(p.out_div / 100.0, p.out_kr / 1000.0,
+                                            p.out_body / 1000.0);
+    }
+    residfp_apply_params(psid, &p);
+    if (psid->is6581) {
+        if (p.filter_curve != old.filter_curve) {
+            psid->sid->setFilter6581Curve((double)p.filter_curve / RESIDFP_6581_FILTER_CURVE_ONE);
+        }
+        if (p.filter_range != old.filter_range) {
+            psid->sid->setFilter6581Range((double)p.filter_range / RESIDFP_6581_FILTER_RANGE_ONE);
+        }
+    }
+    if (p.combined_strength != old.combined_strength) {
+        psid->sid->setCombinedWaveforms(combined_table[p.combined_strength]);
+    }
+}
+
 static void residfp_apply_filter_caps(sound_t *psid)
 {
     unsigned int gen = residfp_caps_gen;
 
+    if (psid->own_profile) {
+        unsigned int own_gen = sid_get_chip_profile_gen(psid->chipno);
+
+        if (own_gen != psid->own_gen) {
+            residfp_update_own_profile(psid, own_gen);
+        }
+        residfp_apply_own_profile(psid);
+        return;
+    }
+
     residfp_apply_filter_tables(psid);
 
     if (psid->caps_gen != gen) {
-        psid->caps_gen = gen;
-        psid->sid->setFilterCapacitors(1.0 + residfp_caps_c1 / 1000.0,
-                                       1.0 + residfp_caps_c2 / 1000.0);
-        psid->sid->setFilter6581DacSlope(residfp_dac_slope / 1000.0);
-        psid->sid->setFilter6581DacRatio(residfp_dac_ratio / 1000.0);
-        psid->sid->setFilter6581SnakeScale(residfp_snake_scale / 1000.0);
-        psid->sid->setFilter6581VthOffset(residfp_vth_offset / 1000.0);
-        psid->sid->setFilter6581OpampLoad(residfp_opamp_load / 1000.0);
-        psid->sid->setFilter6581ResonanceQ(residfp_resonance_q / 1000.0);
-        psid->sid->setOffset6581Value((unsigned int)residfp_wave_offset);
-        psid->sid->setWaveDacSaturation(residfp_dac_saturation != 0);
-        psid->sid->setFilter6581VoiceRange(residfp_voice_range / 1000.0);
-        psid->sid->setFilter6581VoiceDC(residfp_voice_dc / 1000.0);
-        psid->sid->setFilter6581SummerShift(residfp_summer_shift / 1000.0);
-        psid->sid->setFilter6581SummerSpread(residfp_summer_spread / 1000.0);
-        {
-            double shape[RESIDFP_6581_CURVE_KNOTS];
-            int i;
+        residfp_params_t global;
 
-            for (i = 0; i < RESIDFP_6581_CURVE_KNOTS; i++) {
-                shape[i] = residfp_curve_knots[i];
-            }
-            psid->sid->setFilter6581CurveShape(shape);
-        }
+        psid->caps_gen = gen;
+        residfp_global_params(&global);
+        residfp_apply_params(psid, &global);
         if (psid == residfp_curve_owner) {
             /* the reference curve (without the shape) only needs redoing when
                something else than the shape changed; dragging a knot then
@@ -481,6 +645,98 @@ static short *getbuf(int len)
     return buf;
 }
 
+/* resource name -> field of residfp_params_t, with the range its resource
+   setter clamps to (a profile never gets more than SID #1 could) */
+typedef struct {
+    const char *name;
+    size_t offset;
+    int min;
+    int max;
+} residfp_param_name_t;
+
+#define PARAM(n, f, lo, hi) { n, offsetof(residfp_params_t, f), lo, hi }
+static const residfp_param_name_t residfp_param_names[] = {
+    PARAM("SidResidFilterC1", caps_c1, RESIDFP_FILTER_CAP_MIN, RESIDFP_FILTER_CAP_MAX),
+    PARAM("SidResidFilterC2", caps_c2, RESIDFP_FILTER_CAP_MIN, RESIDFP_FILTER_CAP_MAX),
+    PARAM("SidResid6581DacRatio", dac_ratio, RESIDFP_6581_DAC_RATIO_MIN, RESIDFP_6581_DAC_RATIO_MAX),
+    PARAM("SidResid6581DacSlope", dac_slope, RESIDFP_6581_DAC_SLOPE_MIN, RESIDFP_6581_DAC_SLOPE_MAX),
+    PARAM("SidResid6581VthOffset", vth_offset, RESIDFP_6581_VTH_OFFSET_MIN, RESIDFP_6581_VTH_OFFSET_MAX),
+    PARAM("SidResid6581OpampLoad", opamp_load, RESIDFP_6581_OPAMP_LOAD_MIN, RESIDFP_6581_OPAMP_LOAD_MAX),
+    PARAM("SidResid6581LeakLevel", leak, RESIDFP_6581_LEAK_MIN, RESIDFP_6581_LEAK_MAX),
+    PARAM("SidResid6581LeakEnv0", env_leak, RESIDFP_6581_ENV_LEAK_MIN, RESIDFP_6581_ENV_LEAK_MAX),
+    PARAM("SidResid6581Snake", snake_scale, RESIDFP_6581_SNAKE_MIN, RESIDFP_6581_SNAKE_MAX),
+    PARAM("SidResid6581ResonanceQ", resonance_q, RESIDFP_6581_RESONANCE_Q_MIN, RESIDFP_6581_RESONANCE_Q_MAX),
+    PARAM("SidResid6581WaveOffset", wave_offset, RESIDFP_6581_WAVE_OFFSET_MIN, RESIDFP_6581_WAVE_OFFSET_MAX),
+    PARAM("SidResid6581DacSaturation", dac_saturation, 0, 1),
+    PARAM("SidResid6581VoiceRange", voice_range, RESIDFP_6581_VOICE_RANGE_MIN, RESIDFP_6581_VOICE_RANGE_MAX),
+    PARAM("SidResid6581VoiceDC", voice_dc, RESIDFP_6581_VOICE_DC_MIN, RESIDFP_6581_VOICE_DC_MAX),
+    PARAM("SidResid6581SummerShift", summer_shift, RESIDFP_6581_SUMMER_SHIFT_MIN, RESIDFP_6581_SUMMER_SHIFT_MAX),
+    PARAM("SidResid6581SummerSpread", summer_spread, RESIDFP_6581_SUMMER_SPREAD_MIN, RESIDFP_6581_SUMMER_SPREAD_MAX),
+    PARAM("SidResid6581CurveK0", curve_knots[0], RESIDFP_6581_CURVE_KNOT_MIN, RESIDFP_6581_CURVE_KNOT_MAX),
+    PARAM("SidResid6581CurveK1", curve_knots[1], RESIDFP_6581_CURVE_KNOT_MIN, RESIDFP_6581_CURVE_KNOT_MAX),
+    PARAM("SidResid6581CurveK2", curve_knots[2], RESIDFP_6581_CURVE_KNOT_MIN, RESIDFP_6581_CURVE_KNOT_MAX),
+    PARAM("SidResid6581CurveK3", curve_knots[3], RESIDFP_6581_CURVE_KNOT_MIN, RESIDFP_6581_CURVE_KNOT_MAX),
+    PARAM("SidResid6581CurveK4", curve_knots[4], RESIDFP_6581_CURVE_KNOT_MIN, RESIDFP_6581_CURVE_KNOT_MAX),
+    PARAM("SidResid6581CurveK5", curve_knots[5], RESIDFP_6581_CURVE_KNOT_MIN, RESIDFP_6581_CURVE_KNOT_MAX),
+    PARAM("SidResid6581CurveK6", curve_knots[6], RESIDFP_6581_CURVE_KNOT_MIN, RESIDFP_6581_CURVE_KNOT_MAX),
+    PARAM("SidResid6581CurveK7", curve_knots[7], RESIDFP_6581_CURVE_KNOT_MIN, RESIDFP_6581_CURVE_KNOT_MAX),
+    PARAM("SidResid6581CurveK8", curve_knots[8], RESIDFP_6581_CURVE_KNOT_MIN, RESIDFP_6581_CURVE_KNOT_MAX),
+    PARAM("SidResidResonanceStrength", res_strength, RESIDFP_RESONANCE_STRENGTH_MIN, RESIDFP_RESONANCE_STRENGTH_MAX),
+    PARAM("SidResid6581OpampGain", opamp_gain, RESIDFP_6581_OPAMP_GAIN_MIN, RESIDFP_6581_OPAMP_GAIN_MAX),
+    PARAM("SidResid6581VolumeDiv", out_div, RESIDFP_6581_VOLUME_DIV_MIN, RESIDFP_6581_VOLUME_DIV_MAX),
+    PARAM("SidResid6581OutputStage", out_kr, RESIDFP_6581_OUT_KR_MIN, RESIDFP_6581_OUT_KR_MAX),
+    PARAM("SidResid6581OutputBody", out_body, RESIDFP_6581_OUT_BODY_MIN, RESIDFP_6581_OUT_BODY_MAX),
+    PARAM("SidResid6581FilterCurve", filter_curve, RESIDFP_6581_FILTER_CURVE_MIN, RESIDFP_6581_FILTER_CURVE_MAX),
+    PARAM("SidResid6581FilterRange", filter_range, RESIDFP_6581_FILTER_RANGE_MIN, RESIDFP_6581_FILTER_RANGE_MAX),
+    PARAM("SidResidCombinedWaveformStrength", combined_strength, RESIDFP_COMBINED_WAVEFORM_STRENGTH_MIN, RESIDFP_COMBINED_WAVEFORM_STRENGTH_MAX),
+    { NULL, 0, 0, 0 }
+};
+#undef PARAM
+
+/* A profile value, clamped like its resource setter does */
+static int residfp_param_clamp(const residfp_param_name_t *n, int value)
+{
+    if (value < n->min) {
+        return n->min;
+    }
+    if (value > n->max) {
+        return n->max;
+    }
+    return value;
+}
+
+/* A chip profile "Resource=value;..." into settings: every value it doesn't
+   name is the resource's factory default (as a profile does on SID #1), so
+   the sound never depends on SID #1's sliders. Unknown names are skipped. */
+static void residfp_parse_profile(const char *data, residfp_params_t *p)
+{
+    const residfp_param_name_t *n;
+    const char *s = data;
+
+    for (n = residfp_param_names; n->name != NULL; n++) {
+        int value = 0;
+
+        resources_get_default_value(n->name, &value);
+        *(int *)((char *)p + n->offset) = value;
+    }
+    while (s != NULL && *s != '\0') {
+        const char *end = strchr(s, ';');
+        const char *eq = strchr(s, '=');
+        size_t len = (end != NULL) ? (size_t)(end - s) : strlen(s);
+
+        if (eq != NULL && (size_t)(eq - s) < len) {
+            for (n = residfp_param_names; n->name != NULL; n++) {
+                if (strlen(n->name) == (size_t)(eq - s)
+                    && strncmp(n->name, s, (size_t)(eq - s)) == 0) {
+                    *(int *)((char *)p + n->offset) = residfp_param_clamp(n, atoi(eq + 1));
+                    break;
+                }
+            }
+        }
+        s = (end != NULL) ? end + 1 : NULL;
+    }
+}
+
 static sound_t *residfp_open(uint8_t *sidstate, int chipno)
 {
     sound_t *psid;
@@ -494,6 +750,9 @@ static sound_t *residfp_open(uint8_t *sidstate, int chipno)
     psid->caps_gen = 0;
     psid->clock_hz = 985248.0;
     psid->is6581 = 0;
+    psid->own_profile = 0;
+    psid->own_applied = 0;
+    psid->own_gen = 0;
 
     for (i = 0x00; i <= 0x18; i++) {
         psid->sid->write(i, sidstate[i]);
@@ -527,6 +786,36 @@ static int residfp_init(sound_t *psid, int speed, int cycles_per_sec, int factor
     model = sid_get_chip_model(psid->chipno);
     /*printf("residfp_init SidFilters:%d SidModel:%d\n", filters_enabled, model);*/
 
+    /* A 6581 with its own chip profile gets its own filter model config;
+       the chip is made again (registers from VICE's copy) when that changes */
+    {
+        const char *profile = sid_get_chip_profile_data(psid->chipno);
+        int own = (profile != NULL && model == 0);
+
+        if ((own != 0) != psid->sid->hasOwnFilterConfig6581()) {
+            uint8_t *regs = sid_get_siddata((unsigned int)psid->chipno);
+            long long t0 = residfp_now_ms();
+            int i;
+
+            delete psid->sid;
+            psid->sid = new reSIDfp::SID(own != 0);
+            for (i = 0x00; i <= 0x18; i++) {
+                psid->sid->write(i, regs[i]);
+            }
+            if (own) {
+                log_message(sound_log, "reSIDfp: SID #%d has its own chip profile (%lld ms)",
+                            psid->chipno + 1, residfp_now_ms() - t0);
+            }
+        }
+        psid->own_profile = own;
+        psid->own_applied = 0;
+        psid->own_gen = sid_get_chip_profile_gen(psid->chipno);
+        if (own) {
+            memset(&psid->own, 0, sizeof psid->own);
+            residfp_parse_profile(profile, &psid->own);
+        }
+    }
+
     /*
      * Don't even think about changing this to fast during warp :)
      * the resampled result is visible to the emulator.
@@ -537,6 +826,9 @@ static int residfp_init(sound_t *psid, int speed, int cycles_per_sec, int factor
 
     if (resources_get_int("SidResidCombinedWaveformStrength", &combined_strength_int) < 0) {
         return 0;
+    }
+    if (psid->own_profile) {
+        combined_strength_int = psid->own.combined_strength;
     }
 
     if (resources_get_int("SidResid6581OldCaps", &old_caps) < 0) {
@@ -557,6 +849,10 @@ static int residfp_init(sound_t *psid, int speed, int cycles_per_sec, int factor
 
         if (resources_get_int("SidResid6581FilterRange", &range_6581_int) < 0) {
             return 0;
+        }
+        if (psid->own_profile) {
+            curve_6581_int = psid->own.filter_curve;
+            range_6581_int = psid->own.filter_range;
         }
         curve = ((double)curve_6581_int) / RESIDFP_6581_FILTER_CURVE_ONE;
         range = ((double)range_6581_int) / RESIDFP_6581_FILTER_RANGE_ONE;

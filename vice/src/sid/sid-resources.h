@@ -43,6 +43,8 @@ int sid_set_sid10_address(int val, void *param);
 
 extern int sid_stereo;
 extern int checking_sid_stereo;
+extern int sid_panning;
+extern int sid_pan[];
 extern unsigned int sid2_address_start;
 extern unsigned int sid2_address_end;
 extern unsigned int sid3_address_start;

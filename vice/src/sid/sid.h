@@ -115,6 +115,8 @@ enum {
 #define SID_HARDSID               (SID_ENGINE_HARDSID << 8)
 #define SID_PARSID                (SID_ENGINE_PARSID << 8)
 #define SID_USBSID                (SID_ENGINE_USBSID << 8)
+#define SID_HARDSIDUSB            (SID_ENGINE_HARDSIDUSB << 8)
+/* old names (-sidenginemodel hsusb6581 / hsusb8580): the model is kept */
 #define SID_HARDSIDUSB_6581       ((SID_ENGINE_HARDSIDUSB << 8) | SID_MODEL_6581)
 #define SID_HARDSIDUSB_8580       ((SID_ENGINE_HARDSIDUSB << 8) | SID_MODEL_8580)
 #define SID_RESIDFP_6581          ((SID_ENGINE_RESIDFP << 8) | SID_MODEL_6581)
@@ -308,6 +310,18 @@ enum {
 #define RESIDFP_6581_OPAMP_LOAD_MAX               8000
 #define RESIDFP_6581_OPAMP_LOAD_DEFAULT           0
 
+/* 6581 oscillator leak x1000: a running oscillator still reaches the output
+   past its envelope, routing, 3off and the filter mode (the fork's leak test,
+   2026-12-04); 1000 = the fit of the test chips, 0 = off = classic */
+#define RESIDFP_6581_LEAK_MIN                     0
+#define RESIDFP_6581_LEAK_MAX                     4000
+#define RESIDFP_6581_LEAK_DEFAULT                 0
+
+/* 6581 envelope DAC level 0 x1000 (the routed envelope-0 leak), 1000 = classic */
+#define RESIDFP_6581_ENV_LEAK_MIN                 0
+#define RESIDFP_6581_ENV_LEAK_MAX                 4000
+#define RESIDFP_6581_ENV_LEAK_DEFAULT             1000
+
 /* 6581 resonance Q scale x1000: scales Q at every resonance value (15
    included) without moving the cutoff; the chip-model counterpart of a
    C2/C1 capacitor mismatch */
@@ -425,6 +439,8 @@ void sid_sound_machine_enable(int enable);
 sid_engine_model_t **sid_get_engine_model_list(void);
 int sid_set_engine_model(int engine, int model);
 int sid_get_chip_model(int chipno);
+const char *sid_get_chip_profile_data(int chipno);
+unsigned int sid_get_chip_profile_gen(int chipno);
 void sid_sound_chip_init(void);
 
 #ifdef SOUND_SYSTEM_FLOAT

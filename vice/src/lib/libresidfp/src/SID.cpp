@@ -150,14 +150,19 @@ T clamp(T param)
 #endif
 }
 
-SID::SID() :
-    filter6581(new Filter6581()),
+SID::SID(bool ownFilterConfig6581) :
+    ownConfig6581(ownFilterConfig6581),
+    config6581(ownFilterConfig6581 ? new FilterModelConfig6581()
+                                   : FilterModelConfig6581::getInstance()),
+    filter6581(new Filter6581(*config6581)),
     filter8580(new Filter8580()),
     resampler(nullptr),
     offset_6581(OFFSET_6581),
     cws(AVERAGE),
     dacLeakage(1.0),
     dacSaturation(true),
+    leak6581(0.),
+    envLeak6581(1.),
     p(new Params())
 {
     // defaults for the stored filter parameters (read by setFilter6581DacRatio)
@@ -179,6 +184,8 @@ SID::~SID()
     delete filter6581;
     delete filter8580;
     delete p;
+    if (ownConfig6581)
+        delete config6581;
 }
 
 void SID::setFilter6581Curve(double filterCurve)
@@ -274,6 +281,14 @@ void SID::setChipModel(ChipModel new_model)
         {
             envDAC[i] = static_cast<float>(dacBuilder.getOutput(i));
         }
+        // 6581: level 0 scaled (the routed envelope-0 leak), the whole
+        // table shifted with it
+        if (model == MOS6581 && envLeak6581 != 1.)
+        {
+            const float d = envDAC[0] * static_cast<float>(1. - envLeak6581);
+            for (unsigned int i = 0; i < (1 << ENV_DAC_BITS); i++)
+                envDAC[i] -= d;
+        }
     }
 
     // calculate oscillator DAC table
@@ -307,6 +322,8 @@ void SID::setChipModel(ChipModel new_model)
         voice[i].wave()->setWaveformModels(wavetables);
         voice[i].wave()->setPulldownModels(pulldowntables);
     }
+
+    setLeak6581(leak6581);      // its scale follows the envelope DAC
 
     filter->restart();
 }
@@ -688,35 +705,55 @@ void SID::set6581caps(CapsType type)
 
 void SID::setFilter6581DacRatio(double ratio)
 {
-    FilterModelConfig6581::getInstance()->setDacRatio(ratio);
+    config6581->setDacRatio(ratio);
     filter6581->setFilterCurve(p->filterCurve6581);
 }
 
 void SID::setFilter6581DacSlope(double slope)
 {
-    FilterModelConfig6581::getInstance()->setDacSlope(slope);
+    config6581->setDacSlope(slope);
     filter6581->setFilterCurve(p->filterCurve6581);
 }
 
 void SID::setFilterResonanceStrength(double strength)
 {
-    FilterModelConfig6581::getInstance()->setResonanceStrength(strength);
-    FilterModelConfig8580::getInstance()->setResonanceStrength(strength);
+    config6581->setResonanceStrength(strength);
+    // the 8580 config is always shared: a chip with its own (6581) profile
+    // leaves it to the others
+    if (!ownConfig6581)
+        FilterModelConfig8580::getInstance()->setResonanceStrength(strength);
 }
 
 void SID::setFilter6581OpampGain(double gain)
 {
-    FilterModelConfig6581::getInstance()->setOpampGain(gain);
+    config6581->setOpampGain(gain);
 }
 
 void SID::setFilter6581OutputStage(double volumeDiv, double kR, double gamma)
 {
-    FilterModelConfig6581::getInstance()->setOutputStage(volumeDiv, kR, gamma);
+    config6581->setOutputStage(volumeDiv, kR, gamma);
 }
 
 void SID::setFilter6581OpampLoad(double strength)
 {
     filter6581->setOpampLoad(strength);
+}
+
+void SID::setLeak6581(double level)
+{
+    leak6581 = level;
+    // the shape: leak test v2 (2026-12-04), the main test's routed steps and
+    // leak tests v3/v4 (routed voices, 2026-12-05), fitted on the fork's chip
+    // recordings
+    filter6581->setLeak(0.0057 * level, -0.00079 * level, 0.80f, 0.74f, 0.84f, 0.31f);
+}
+
+void SID::setEnvLeak6581(double scale)
+{
+    if (scale == envLeak6581)
+        return;
+    envLeak6581 = scale;
+    setChipModel(model);
 }
 
 void SID::setFilter6581SummerSpread(double strength)
@@ -726,17 +763,17 @@ void SID::setFilter6581SummerSpread(double strength)
 
 void SID::setFilter6581VoiceRange(double scale)
 {
-    FilterModelConfig6581::getInstance()->setVoiceRange(scale);
+    config6581->setVoiceRange(scale);
 }
 
 void SID::setFilter6581VoiceDC(double offset)
 {
-    FilterModelConfig6581::getInstance()->setVoiceDC(offset);
+    config6581->setVoiceDC(offset);
 }
 
 void SID::setFilter6581SummerShift(double volts)
 {
-    FilterModelConfig6581::getInstance()->setSummerShift(volts);
+    config6581->setSummerShift(volts);
 }
 
 void SID::setFilter6581SnakeScale(double scale)

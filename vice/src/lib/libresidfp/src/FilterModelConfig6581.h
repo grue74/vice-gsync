@@ -135,11 +135,17 @@ private:
 
     void buildVoiceDC();
 
+    /// summer op-amp working point shift, volts (setSummerShift)
+    double summerShiftVolts = 0.;
+
 private:
     double getDacZero(double adjustment) const { return dac_zero + 2. * adjustment - 1.; }
 
     void updateParams();
 
+public:
+    /// The shared config is getInstance(); a SID with its own chip profile
+    /// makes its own (SID(true)), so its settings don't reach other chips.
     FilterModelConfig6581();
     ~FilterModelConfig6581() = default;
 

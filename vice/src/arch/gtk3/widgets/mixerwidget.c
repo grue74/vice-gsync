@@ -957,7 +957,7 @@ GtkWidget *mixer_widget_create(gboolean minimal, GtkAlign alignment)
      * 6581 ReSIDfp resources
      */
 
-    curve6581label = create_label("ReSIDfp 6581 Filter curve", minimal, alignment);
+    curve6581label = create_label("reSIDfp-grue 6581 Filter curve", minimal, alignment);
     curve6581 = create_curve6581fp_widget(minimal);
     gtk_widget_set_sensitive(curve6581, sid_present);
     gtk_widget_set_hexpand(curve6581, TRUE);
@@ -965,7 +965,7 @@ GtkWidget *mixer_widget_create(gboolean minimal, GtkAlign alignment)
     gtk_grid_attach(GTK_GRID(grid), curve6581, 1, row, 1, 1);
     row++;
 
-    range6581label = create_label("ReSIDfp 6581 Filter range", minimal, alignment);
+    range6581label = create_label("reSIDfp-grue 6581 Filter range", minimal, alignment);
     range6581 = create_range6581fp_widget(minimal);
     gtk_widget_set_sensitive(curve6581, sid_present);
     gtk_widget_set_hexpand(curve6581, TRUE);
@@ -973,7 +973,7 @@ GtkWidget *mixer_widget_create(gboolean minimal, GtkAlign alignment)
     gtk_grid_attach(GTK_GRID(grid), range6581, 1, row, 1, 1);
     row++;
 
-    dac6581label = create_label("ReSIDfp 6581 DAC kink (2R/R)", minimal, alignment);
+    dac6581label = create_label("reSIDfp-grue 6581 DAC kink (2R/R)", minimal, alignment);
     dac6581 = create_slider("SidResid6581DacRatio", "%1.3f",
                             (double)RESIDFP_6581_DAC_RATIO_MIN / RESIDFP_6581_DAC_RATIO_ONE,
                             (double)RESIDFP_6581_DAC_RATIO_MAX / RESIDFP_6581_DAC_RATIO_ONE,
@@ -987,7 +987,7 @@ GtkWidget *mixer_widget_create(gboolean minimal, GtkAlign alignment)
     gtk_grid_attach(GTK_GRID(grid), dac6581, 1, row, 1, 1);
     row++;
 
-    snake6581label = create_label("ReSIDfp 6581 snake resistor", minimal, alignment);
+    snake6581label = create_label("reSIDfp-grue 6581 snake resistor", minimal, alignment);
     snake6581 = create_slider("SidResid6581Snake", "\xc3\x97%1.2f",
                               (double)RESIDFP_6581_SNAKE_MIN / RESIDFP_6581_SNAKE_ONE,
                               (double)RESIDFP_6581_SNAKE_MAX / RESIDFP_6581_SNAKE_ONE,
@@ -1001,7 +1001,7 @@ GtkWidget *mixer_widget_create(gboolean minimal, GtkAlign alignment)
     gtk_grid_attach(GTK_GRID(grid), snake6581, 1, row, 1, 1);
     row++;
 
-    opamp6581label = create_label("ReSIDfp 6581 op-amp gain", minimal, alignment);
+    opamp6581label = create_label("reSIDfp-grue 6581 op-amp gain", minimal, alignment);
     opamp6581 = create_slider("SidResid6581OpampGain", "\xc3\x97%1.2f",
                               (double)RESIDFP_6581_OPAMP_GAIN_MIN / RESIDFP_6581_OPAMP_GAIN_ONE,
                               (double)RESIDFP_6581_OPAMP_GAIN_MAX / RESIDFP_6581_OPAMP_GAIN_ONE,
@@ -1015,7 +1015,7 @@ GtkWidget *mixer_widget_create(gboolean minimal, GtkAlign alignment)
     gtk_grid_attach(GTK_GRID(grid), opamp6581, 1, row, 1, 1);
     row++;
 
-    resq6581label = create_label("ReSIDfp 6581 resonance Q", minimal, alignment);
+    resq6581label = create_label("reSIDfp-grue 6581 resonance Q", minimal, alignment);
     resq6581 = create_slider("SidResid6581ResonanceQ", "\xc3\x97%1.2f",
                              (double)RESIDFP_6581_RESONANCE_Q_MIN / RESIDFP_6581_RESONANCE_Q_ONE,
                              (double)RESIDFP_6581_RESONANCE_Q_MAX / RESIDFP_6581_RESONANCE_Q_ONE,
@@ -1028,7 +1028,7 @@ GtkWidget *mixer_widget_create(gboolean minimal, GtkAlign alignment)
     gtk_grid_attach(GTK_GRID(grid), resq6581, 1, row, 1, 1);
     row++;
 
-    wofs6581label = create_label("ReSIDfp 6581 wave offset", minimal, alignment);
+    wofs6581label = create_label("reSIDfp-grue 6581 wave offset", minimal, alignment);
     wofs6581 = create_slider("SidResid6581WaveOffset", "%.0f",
                              RESIDFP_6581_WAVE_OFFSET_MIN, RESIDFP_6581_WAVE_OFFSET_MAX,
                              RESIDFP_6581_WAVE_OFFSET_MIN, RESIDFP_6581_WAVE_OFFSET_MAX, 1.0f, minimal);
@@ -1045,7 +1045,7 @@ GtkWidget *mixer_widget_create(gboolean minimal, GtkAlign alignment)
      * 8580 ReSIDfp resources
      */
 
-    curve8580label = create_label("ReSIDfp 8580 Filter curve", minimal, alignment);
+    curve8580label = create_label("reSIDfp-grue 8580 Filter curve", minimal, alignment);
     curve8580 = create_curve8580fp_widget(minimal);
     gtk_widget_set_sensitive(curve8580, sid_present);
     gtk_widget_set_hexpand(curve8580, TRUE);
@@ -1053,7 +1053,7 @@ GtkWidget *mixer_widget_create(gboolean minimal, GtkAlign alignment)
     gtk_grid_attach(GTK_GRID(grid), curve8580, 1, row, 1, 1);
     row++;
 
-    combinedstrengthlabel = create_label("ReSIDfp combined waveform strength", minimal, alignment);
+    combinedstrengthlabel = create_label("reSIDfp-grue combined waveform strength", minimal, alignment);
     combinedstrength = create_combined_waveform_strength_widget(minimal);
     gtk_widget_set_sensitive(combinedstrength, sid_present);
     gtk_widget_set_hexpand(combinedstrength, TRUE);
@@ -1061,7 +1061,7 @@ GtkWidget *mixer_widget_create(gboolean minimal, GtkAlign alignment)
     gtk_grid_attach(GTK_GRID(grid), combinedstrength, 1, row, 1, 1);
     row++;
 
-    resstrengthlabel = create_label("ReSIDfp resonance strength", minimal, alignment);
+    resstrengthlabel = create_label("reSIDfp-grue resonance strength", minimal, alignment);
     resstrength = create_slider("SidResidResonanceStrength", "\xc3\x97%1.2f",
                                 (double)RESIDFP_RESONANCE_STRENGTH_MIN / RESIDFP_RESONANCE_STRENGTH_ONE,
                                 (double)RESIDFP_RESONANCE_STRENGTH_MAX / RESIDFP_RESONANCE_STRENGTH_ONE,
@@ -1076,7 +1076,7 @@ GtkWidget *mixer_widget_create(gboolean minimal, GtkAlign alignment)
     row++;
 
     /* filter capacitors, both models: C1*C2 moves the cutoff, C2/C1 the resonance */
-    capc1label = create_label("ReSIDfp filter cap C1 (lowpass)", minimal, alignment);
+    capc1label = create_label("reSIDfp-grue filter cap C1 (lowpass)", minimal, alignment);
     capc1 = create_filter_cap_widget("SidResidFilterC1", minimal);
     gtk_widget_set_sensitive(capc1, sid_present);
     gtk_widget_set_tooltip_text(capc1,
@@ -1086,7 +1086,7 @@ GtkWidget *mixer_widget_create(gboolean minimal, GtkAlign alignment)
     gtk_grid_attach(GTK_GRID(grid), capc1, 1, row, 1, 1);
     row++;
 
-    capc2label = create_label("ReSIDfp filter cap C2 (bandpass)", minimal, alignment);
+    capc2label = create_label("reSIDfp-grue filter cap C2 (bandpass)", minimal, alignment);
     capc2 = create_filter_cap_widget("SidResidFilterC2", minimal);
     gtk_widget_set_sensitive(capc2, sid_present);
     gtk_widget_set_tooltip_text(capc2,
