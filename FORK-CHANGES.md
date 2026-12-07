@@ -1268,6 +1268,24 @@ Files: `src/traps.{c,h}`, `src/6510core.c`, `src/6510dtvcore.c`,
 `src/drive/drivecpu.c`, `src/drive/drivecpu65c02.c`, `src/tape/tape.c`,
 `src/autostart.c`
 
+**2026-12-07, upstream's own fix (127676a1c5, svn r46515):** opcode fetches
+now read a separate memory table that has the trap ROM. That covers x64,
+x64sc, x128, xvic and xplus4, but not xpet (upstream: "prepared"): without
+the fork's hook, T64 autostart and LOAD from a T64 hang on xpet. The hook
+(part 1) stays. Where upstream's table already gives the trap opcode, the
+fetched bytes are not the bytes the trap replaces, so the hook does nothing
+there and a trap never fires twice. Checked headless after the merge
+(x64sc, x64, x128 in C64 and C128 mode, xvic, xplus4, xpet): T64 autostart,
+T64 attach + LOAD"NAME", disk LOAD with true drive emulation off. Two old
+failures are the same before and after: xvic LOAD"SECOND" from a 2-file T64,
+xpet disk trap LOAD.
+
+Upstream's fix also left entry `[0x100]` of x64sc's new opcode table
+(`c64memsc.c`) empty; x64's `c64mem.c` copies page 0 there like the other
+tables. x64sc crashed (access violation) in Lorenz trap16 and trap17. The
+fork sets it as x64 does; the CPU testbench is back at 413 ok + 16 expected
+timeouts.
+
 **Why:** T64 tape images no longer loaded at all: autostart hung on a blank
 screen, and LOAD searched the "tape" forever. T64 has no real tape emulation;
 VICE answers the kernal's tape routines through kernal traps. Traps are
@@ -1770,6 +1788,9 @@ the SID page, and SID #1's model only "above" in the engine list.
   `-hsusbaddress1-4` (socket 1 plays $D400 by default).
 - **USBSID-Pico page:** its read mode, stereo mode, buffer diff and buffer
   size moved off the SID page to a page of their own, next to HardSID USB.
+  Upstream's multiboard board order list (d2f1413b61, `SidUSBSIDBoards`,
+  shown with more than one board) is on this page too, not on the SID page
+  (merge 2026-12-07).
 
 Tested headless: classic two-SID output bit-identical to before, the profile
 checks, live profile changes, the HardSID USB socket mapping (log of every

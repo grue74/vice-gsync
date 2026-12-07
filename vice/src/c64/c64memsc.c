@@ -960,6 +960,7 @@ void mem_initialize_memory(void)
 #if USE_MMU_TRANSLATE
         mem_read_base_tab[i][0x100] = mem_read_base_tab[i][0];
 #endif
+        mem_read_tab_opcode[i][0x100] = mem_read_tab_opcode[i][0];
     }
 
     vicii_set_chargen_addr_options(0x7000, 0x1000);
