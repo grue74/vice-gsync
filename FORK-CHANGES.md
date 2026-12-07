@@ -1350,8 +1350,14 @@ USB protocol itself, on Windows, Linux and macOS.
 
 **What:** merged from Max Vilkki's branch
 ([gitlab.com/dahliazone/c64/vice-hardsid-usb](https://gitlab.com/dahliazone/c64/vice-hardsid-usb),
-`hardsid-usb` at 8e6dde6240, 2026-11-24), without its development notes,
-upstream patch write-ups and build scripts:
+`hardsid-usb` at 8e6dde6240, 2026-11-24; library and driver changes up to
+73ae91c81c, 2026-12-07, taken on 2026-12-07: the scheduler trim rides out a
+host that stalls for a few ms and catches up (Windows, SDL2), the library's
+Windows test suite, `copy_text()` without `strncpy`, a log line when a
+socket warning no longer applies; his socket "no chip" fix was already in
+our address mapping and his SDL menu labels are for menu items we
+replaced), without its development notes, upstream patch write-ups and
+build scripts:
 
 - **SID engine 9, "HardSID USB"** (`-sidenginemodel 2304` for a 6581, `2305`
   for an 8580). Up to four SIDs on the unit's sockets. Which chip sits in

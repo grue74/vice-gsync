@@ -5,6 +5,7 @@
 #
 # The tests need no unit and no USB library: the device and the scheduler
 # run against a mock transport and a simulated unit with a fake clock.
+# On Windows (MinGW) test_windows runs the Win32 code for real as well.
 
 CC ?= cc
 CFLAGS ?= -std=c99 -O1 -g -Wall -Wextra -Wpedantic -Wmissing-prototypes \
@@ -16,6 +17,14 @@ LIB = ../hsusb_protocol.c ../hsusb_sequences.c ../hsusb_adapter.c \
       ../hsusb_platform.c
 
 TESTS = test_protocol test_sequences test_adapter test_device test_ring test_sched
+
+# Windows (MinGW): hsusb_platform.c's fine timer needs winmm, and the Win32
+# side of the library (hsusb_platform.c's, hsusb_windows.c) has tests of its
+# own, run for real rather than against the fake clock.
+ifneq (,$(findstring MINGW,$(shell uname -s)))
+LDLIBS += -lwinmm
+TESTS += test_windows
+endif
 
 all: run
 
@@ -43,10 +52,16 @@ test_sched: test_sched.c mock_transport.c mock_transport.h $(LIB) \
 	      ../hsusb_device.c ../hsusb_transport_common.c ../hsusb_ring.c ../hsusb_sched.c \
 	      $(LDLIBS)
 
+test_windows: test_windows.c ../hsusb_windows.c ../hsusb_windows.h ../hsusb_transport_common.c \
+              $(LIB) hsusb_test.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ test_windows.c ../hsusb_windows.c \
+	      ../hsusb_transport_common.c $(LIB) \
+	      $(LDLIBS) -lcfgmgr32
+
 run: $(TESTS)
 	@set -e; for t in $(TESTS); do ./$$t; done
 
 clean:
-	rm -rf $(TESTS) *.dSYM
+	rm -rf $(TESTS) $(TESTS:=.exe) *.dSYM
 
 .PHONY: all run clean

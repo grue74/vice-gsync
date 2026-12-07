@@ -42,9 +42,13 @@
  * track() is the late envelope of the heartbeats (the host time at which the
  * emulation was at a cycle, on its real-time track). The headroom of the
  * heartbeats (play time minus arrival time) is held at L by a trim: up at
- * once when writes come close to late, down slowly (2,000 ppm) when there is
- * more than enough. Fillers carry the timeline through stretches without
- * writes, up to the latest heartbeat.
+ * once when writes come close to late (under a floor, or short at all in an
+ * epoch's first second, or short by more than 3 ms for 300 ms: time lost
+ * for good), up slowly when it is short by less in both headroom buckets
+ * (drift; a dip the emulation catches up from moves nothing), down slowly
+ * when there is more than enough (2,000 ppm; 5,000 until the trim first
+ * settles). Fillers carry the timeline through
+ * stretches without writes, up to the latest heartbeat.
  *
  * Low-latency mode: writes closer than the gap form a burst on a timeline
  * of its own, sent as soon as the heartbeat passes its end.

@@ -66,6 +66,7 @@ typedef struct expect_s {
     uint8_t reg;
     uint8_t value;
     int64_t produced_us;        /* host time the emulation got there */
+    int64_t track_us;           /* its time on the track, as it was then */
 } expect_t;
 
 typedef struct sim_s {
@@ -83,12 +84,18 @@ typedef struct sim_s {
     int64_t lead_us;            /* how far ahead a burst runs */
     int live;
     int heartbeats;             /* 0: send none (a stalled emulation) */
+    int64_t stall_until_us;     /* the emulation stands still until then */
     uint64_t next_frame;
     unsigned frame;
     expect_t *expected;
     size_t expected_count;
     size_t expected_size;
     int log_lines;
+    int64_t settled_us;         /* when the scheduler said the trim settled */
+    int trace_lag;              /* follow the reckoning against the unit */
+    int64_t lag_from_us;
+    double worst_lag_us;        /* the unit ahead of the reckoning, at most */
+    double worst_lead_us;       /* ... behind it */
 } sim_t;
 
 static void sim_log(void *context, int level, const char *text)
@@ -96,6 +103,9 @@ static void sim_log(void *context, int level, const char *text)
     sim_t *sim = context;
 
     sim->log_lines++;
+    if (strstr(text, "trim settled") != NULL && sim->settled_us < 0) {
+        sim->settled_us = mock_unit_now_us(sim->mu);
+    }
     if (getenv("HSUSB_TEST_VERBOSE") != NULL) {
         fprintf(stderr, "[sched %d] %s\n", level, text);
     }
@@ -152,6 +162,17 @@ static void push_begin(sim_t *sim, uint64_t cycle, int64_t host_us, unsigned sid
     hsusb_atomic_store32(hsusb_sched_begin_owed_flag(sim->sched), 0);
 }
 
+/* The host time at which the real-time track is at \a cycle. */
+static int64_t track_us(const sim_t *sim, uint64_t cycle)
+{
+    return sim->t0_us + (int64_t)((double)(cycle - sim->c0) * 1e6 / PAL_HZ);
+}
+
+static uint64_t track_cycle(const sim_t *sim, int64_t t_us)
+{
+    return sim->c0 + (uint64_t)((double)(t_us - sim->t0_us) * PAL_HZ / 1e6);
+}
+
 static void expect(sim_t *sim, uint64_t cycle, unsigned socket, unsigned reg, unsigned value,
                    int64_t produced_us)
 {
@@ -164,6 +185,7 @@ static void expect(sim_t *sim, uint64_t cycle, unsigned socket, unsigned reg, un
     sim->expected[sim->expected_count].reg = (uint8_t)reg;
     sim->expected[sim->expected_count].value = (uint8_t)value;
     sim->expected[sim->expected_count].produced_us = produced_us;
+    sim->expected[sim->expected_count].track_us = track_us(sim, cycle);
     sim->expected_count++;
 }
 
@@ -180,17 +202,6 @@ static void push_write(sim_t *sim, unsigned sid, uint64_t cycle, unsigned reg, u
     r.value = (uint8_t)value;
     push(sim, &r, 1);
     expect(sim, cycle, sim->cfg.sid_socket[sid], reg, value, produced_us);
-}
-
-/* The host time at which the real-time track is at \a cycle. */
-static int64_t track_us(const sim_t *sim, uint64_t cycle)
-{
-    return sim->t0_us + (int64_t)((double)(cycle - sim->c0) * 1e6 / PAL_HZ);
-}
-
-static uint64_t track_cycle(const sim_t *sim, int64_t t_us)
-{
-    return sim->c0 + (uint64_t)((double)(t_us - sim->t0_us) * PAL_HZ / 1e6);
 }
 
 static sim_t *sim_create(hsusb_timing_t timing, unsigned latency_ms, int64_t cycle_ps)
@@ -227,6 +238,7 @@ static sim_t *sim_create(hsusb_timing_t timing, unsigned latency_ms, int64_t cyc
     sim->lead_us = BURST_US;
     sim->live = 1;
     sim->heartbeats = 1;
+    sim->settled_us = -1;
     return sim;
 }
 
@@ -258,7 +270,20 @@ static void sim_begin(sim_t *sim, uint64_t c0, int64_t ahead_us,
     sim->next_burst_us = now_us(sim);
     sim->next_tick_us = now_us(sim);
     sim->next_frame = c0 + FRAME_CYCLES;
+    sim->settled_us = -1;
     push_begin(sim, c0, now_us(sim), 1, image);
+}
+
+/* The emulation stands still for \a us from now, then catches up at once,
+ * its heartbeats stamped late (a host that didn't run it). With \a lose the
+ * time is lost for good: the track moves that much later (an emulation
+ * paced by its audio, which never wins wall-clock time back). */
+static void sim_stall(sim_t *sim, int64_t us, int lose)
+{
+    sim->stall_until_us = now_us(sim) + us;
+    if (lose) {
+        sim->t0_us += us;
+    }
 }
 
 /* The tune: once a frame, voice 1's frequency (two bytes) and its control
@@ -274,6 +299,28 @@ static void produce_frame(sim_t *sim, uint64_t cycle, int64_t host_us)
     push_write(sim, 0, cycle + 30, 0x04, (f & 1) ? 0x41 : 0x40, host_us);
 }
 
+/* The reckoning against the unit, right after a tick at \a t: the queue the
+ * scheduler counts (sent minus its estimate of the unit's position, taken at
+ * t) against the true one. The simulated unit's cycle is a microsecond (its
+ * nominal), so the difference is the estimate's lag in microseconds. */
+static void sim_trace_lag(sim_t *sim, int64_t t)
+{
+    const hsusb_sched_stats_t *st = hsusb_sched_stats(sim->sched);
+    double sent = (double)hsusb_device_cycles_sent(sim->dev);
+    double executed = (double)mock_unit_executed_cycles(sim->mu) - (double)(now_us(sim) - t);
+    double lag = (double)st->queue_us - (sent - executed);
+
+    if (!hsusb_sched_playing(sim->sched)) {
+        return;
+    }
+    if (lag > sim->worst_lag_us) {
+        sim->worst_lag_us = lag;
+    }
+    if (lag < sim->worst_lead_us) {
+        sim->worst_lead_us = lag;
+    }
+}
+
 /* Run the host for \a us microseconds. */
 static void sim_run(sim_t *sim, int64_t us, int produce_writes)
 {
@@ -285,7 +332,7 @@ static void sim_run(sim_t *sim, int64_t us, int produce_writes)
         if (t >= sim->next_burst_us) {
             /* the emulation runs up to lead_us ahead of the track */
             uint64_t target = track_cycle(sim, t + sim->lead_us);
-            if (sim->live && sim->heartbeats) {
+            if (sim->live && sim->heartbeats && t >= sim->stall_until_us) {
                 while (sim->cycle < target) {
                     uint64_t step_to = target;
                     if (sim->next_heartbeat < step_to) {
@@ -311,6 +358,9 @@ static void sim_run(sim_t *sim, int64_t us, int produce_writes)
             hsusb_result_t result = hsusb_sched_tick(sim->sched, t * 1000, sim->ring);
             CHECK(result == HSUSB_OK || result == HSUSB_BUSY || result == HSUSB_TIMEOUT);
             sim->next_tick_us = t + TICK_US;
+            if (sim->trace_lag && t >= sim->lag_from_us) {
+                sim_trace_lag(sim, t);
+            }
         }
         {
             int64_t next = sim->next_burst_us < sim->next_tick_us ? sim->next_burst_us
@@ -361,7 +411,7 @@ static match_t match_writes(sim_t *sim, size_t skip, int64_t latency_us, int raw
         for (j = e; j < count; j++) {
             if (ev[j].kind == MOCK_EVENT_WRITE && ev[j].socket == x->socket
                 && ev[j].reg == x->reg && ev[j].value == x->value) {
-                double err = (double)ev[j].time_us - (double)(track_us(sim, x->cycle) + latency_us);
+                double err = (double)ev[j].time_us - (double)(x->track_us + latency_us);
                 if (m.matched == 0 || err < m.worst_early_us) {
                     m.worst_early_us = err;
                 }
@@ -466,7 +516,8 @@ HSUSB_TEST(timeline_corrects_an_early_anchor)
 }
 
 /* The unit's crystal runs 500 ppm fast: the trim keeps the timeline on the
- * track for ten minutes. */
+ * track for ten minutes, by slewing (a lasting loss of headroom, not a dip:
+ * never a step). */
 HSUSB_TEST(timeline_follows_a_fast_unit)
 {
     sim_t *sim = sim_create(HSUSB_TIMING_TIMELINE, 40, 999500);
@@ -488,6 +539,8 @@ HSUSB_TEST(timeline_follows_a_fast_unit)
     CHECK_EQ(m.missing, 0);
     CHECK(m.worst_early_us > -2000);
     CHECK(m.worst_late_us < 2500);
+    CHECK(m.worst_step_us < 100);
+    CHECK_EQ(st->trim_steps, 0);
     CHECK_EQ(st->late_writes, 0);
     CHECK_EQ(st->underruns, 0);
     sim_destroy(sim);
@@ -887,6 +940,314 @@ HSUSB_TEST(begin_while_playing_halts)
     sim_destroy(sim);
 }
 
+/* ------------------------------------------------------------------------ */
+/* A jittery host: the trim against stalls of the emulation */
+
+static void print_state(const sim_t *sim)
+{
+    const hsusb_sched_stats_t *st = hsusb_sched_stats(sim->sched);
+
+    printf("  late %llu, underruns %llu, stalls %llu, epochs %llu, trim %lld cycles (%llu steps), "
+           "headroom %lld us (worst %lld)\n",
+           (unsigned long long)st->late_writes, (unsigned long long)st->underruns,
+           (unsigned long long)st->stalls, (unsigned long long)st->epochs,
+           (long long)st->trim_cycles, (unsigned long long)st->trim_steps,
+           (long long)st->headroom_us, (long long)st->worst_headroom_us);
+}
+
+/* The BEGIN 15 ms early (the trim's baseline about 15 ms, as on SDL2), then
+ * a lone stall that catches up every 3 s or so, at every phase of the
+ * headroom buckets, for \a seconds. With \a paired every other one comes
+ * 0.45-0.65 s after the last (as in the sdl2dbg log at 4.0 and 4.5 s): the
+ * two may fall in both buckets of the window. */
+static void run_brief_stalls(unsigned latency_ms, int64_t cycle_ps, int seconds, int paired,
+                             double early_us, double late_us)
+{
+    static const int64_t stall_us[] = { 2900, 4400, 2000, 5600, 3200, 8000, 2500, 6500 };
+    sim_t *sim = sim_create(HSUSB_TIMING_TIMELINE, latency_ms, cycle_ps);
+    const hsusb_sched_stats_t *st = hsusb_sched_stats(sim->sched);
+    match_t m;
+    size_t first;
+    uint64_t steps;
+    int64_t end;
+    unsigned i;
+    char what[96];
+
+    sim_run(sim, 20000, 0);
+    sim_begin(sim, 1000000, 15000, NULL);
+    sim_run(sim, 1000000, 1);
+    steps = st->trim_steps;
+    sim_run(sim, 1000000, 1);
+    first = sim->expected_count;
+    mock_unit_clear_events(sim->mu);
+    end = now_us(sim) + (int64_t)seconds * 1000000;
+    for (i = 0; now_us(sim) < end; i++) {
+        int64_t us = stall_us[i % 8];
+        /* at most 0.3 L: what VICE's own buffer rides out */
+        if (us > (int64_t)latency_ms * 300) {
+            us = (int64_t)latency_ms * 300;
+        }
+        sim_stall(sim, us, 0);
+        sim_run(sim, paired && i % 2 == 0 ? 450000 + (int64_t)(i % 5) * 50000
+                                          : 2600000 + (int64_t)(i % 7) * 131000, 1);
+    }
+    sim_run(sim, 1000000, 1);
+    m = match_writes(sim, first, (int64_t)latency_ms * 1000, 0);
+    snprintf(what, sizeof what, "L %u ms, unit %+d ppm, %u %sstalls in %d s", latency_ms,
+             cycle_ps ? (int)(1000000 - cycle_ps) : 0, i, paired ? "paired " : "", seconds);
+    print_match(what, &m);
+    print_state(sim);
+    CHECK_EQ(m.missing, 0);
+    CHECK(m.worst_early_us > early_us);
+    CHECK(m.worst_late_us < late_us);
+    CHECK(m.worst_step_us < 100);
+    CHECK_EQ(st->trim_steps, steps);    /* none after the first second */
+    CHECK_EQ(st->late_writes, 0);
+    CHECK_EQ(st->underruns, 0);
+    CHECK_EQ(st->epochs, 1);
+    sim_destroy(sim);
+}
+
+/* Brief stalls the emulation catches up from (SDL2 on Windows, its wmm
+ * audio): the writes that dipped can't be helped, so the timeline mustn't
+ * move for them. */
+HSUSB_TEST(timeline_ignores_brief_stalls)
+{
+    run_brief_stalls(40, 0, 60, 0, -1500, 1500);
+    run_brief_stalls(20, 0, 60, 0, -1500, 1500);
+    run_brief_stalls(60, 0, 60, 0, -1500, 1500);
+    run_brief_stalls(150, 0, 60, 0, -1500, 1500);
+}
+
+/* Two stalls close together, one in each bucket of the window: short in
+ * both, they read as a lasting loss and the timeline moves later, but by the
+ * slew (at most the smaller stall, cut again at 2,000 ppm), never a step:
+ * the writes play a little late for a few seconds, smoothly. */
+HSUSB_TEST(timeline_slews_paired_stalls)
+{
+    run_brief_stalls(40, 0, 60, 1, -1500, 2500);
+    run_brief_stalls(20, 0, 60, 1, -1500, 2500);
+    run_brief_stalls(60, 0, 60, 1, -1500, 2500);
+    run_brief_stalls(150, 0, 60, 1, -1500, 2500);
+    run_brief_stalls(40, 1000500, 600, 1, -2000, 3500);
+}
+
+/* And through a unit 500 ppm off, for ten minutes: the drift is slewed. */
+HSUSB_TEST(timeline_follows_drift_through_stalls)
+{
+    run_brief_stalls(40, 999500, 600, 0, -2000, 2500);
+    run_brief_stalls(40, 1000500, 600, 0, -2000, 2500);
+}
+
+/* Time lost for good (an emulation behind its audio): short through all the
+ * short buckets (300 ms or more) by more than 3 ms, it is stepped back at
+ * once, so the next stall finds the full headroom; drift-sized shortfalls
+ * (3 ms or less) are slewed. Never late. */
+static void run_lasting_loss(unsigned latency_ms, int64_t loss_us, uint64_t steps_wanted)
+{
+    sim_t *sim = sim_create(HSUSB_TIMING_TIMELINE, latency_ms, 0);
+    const hsusb_sched_stats_t *st = hsusb_sched_stats(sim->sched);
+    match_t m;
+    size_t first;
+    uint64_t steps;
+    int64_t trim;
+    char what[96];
+
+    sim_run(sim, 20000, 0);
+    sim_begin(sim, 1000000, 0, NULL);
+    sim_run(sim, 5000000, 1);
+    steps = st->trim_steps;
+    trim = st->trim_cycles;
+    first = sim->expected_count;
+    mock_unit_clear_events(sim->mu);
+    sim_stall(sim, loss_us, 1);
+    sim_run(sim, 3000000 + loss_us * 500, 1);   /* + the loss at 2,000 ppm */
+    m = match_writes(sim, first, (int64_t)latency_ms * 1000, 0);
+    snprintf(what, sizeof what, "L %u ms, %lld ms lost, %llu steps", latency_ms,
+             (long long)(loss_us / 1000), (unsigned long long)(st->trim_steps - steps));
+    print_match(what, &m);
+    print_state(sim);
+    CHECK_EQ(m.missing, 0);
+    if (steps_wanted == 0) {
+        CHECK(m.worst_step_us < 100);   /* slewed, not stepped */
+    }
+    CHECK_EQ(st->trim_steps - steps, steps_wanted);
+    CHECK(llabs(st->trim_cycles - trim - loss_us) < 1500);     /* the loss, taken back */
+    CHECK(llabs(st->headroom_us - (int64_t)latency_ms * 1000) < 2500);
+    CHECK_EQ(st->late_writes, 0);
+    CHECK_EQ(st->underruns, 0);
+    CHECK_EQ(st->epochs, 1);
+    sim_destroy(sim);
+}
+
+HSUSB_TEST(timeline_takes_back_a_lasting_loss)
+{
+    run_lasting_loss(40, 2500, 0);      /* drift-sized: slewed */
+    run_lasting_loss(40, 5000, 1);
+    run_lasting_loss(40, 15000, 1);
+    run_lasting_loss(40, 30000, 1);     /* under the floor (20 ms) too */
+    run_lasting_loss(10, 5000, 1);
+    run_lasting_loss(200, 2500, 0);
+    run_lasting_loss(200, 90000, 1);
+    run_lasting_loss(200, 150000, 1);
+}
+
+/* SDL2's start (a blind take on Windows): in the first 150 ms the emulation
+ * loses 12, 19 and 14 ms for good, then stands still 29 ms and catches up.
+ * The steps to L are needed then (the unit would run dry without them); the
+ * 29 ms on top of the 45 ms lost goes again within seconds, at the fast
+ * slew (5,000 ppm: about 100 us a frame), and nothing steps after the first
+ * second. The brief stalls of the drain don't settle it early. */
+HSUSB_TEST(timeline_settles_an_sdl2_start)
+{
+    sim_t *sim = sim_create(HSUSB_TIMING_TIMELINE, 40, 0);
+    const hsusb_sched_stats_t *st = hsusb_sched_stats(sim->sched);
+    int64_t start;
+    uint64_t steps;
+    int64_t worst_lost;
+    int64_t peak;
+    int64_t trim_7s;
+    int64_t settled;
+    match_t m;
+    size_t first;
+
+    sim_run(sim, 20000, 0);
+    start = now_us(sim);
+    sim_begin(sim, 1000000, 0, NULL);
+    sim_run(sim, 10000, 1);
+    sim_stall(sim, 12000, 1);
+    sim_run(sim, 30000, 1);
+    sim_stall(sim, 19000, 1);
+    sim_run(sim, 35000, 1);
+    sim_stall(sim, 14000, 1);
+    sim_run(sim, 10000, 1);
+    /* each loss stepped back at once: they don't pile up */
+    worst_lost = st->worst_headroom_us;
+    sim_stall(sim, 29000, 0);
+    sim_run(sim, start + 1000000 - now_us(sim), 1);
+    steps = st->trim_steps;
+    peak = st->trim_cycles;
+    first = sim->expected_count;
+    mock_unit_clear_events(sim->mu);
+    sim_run(sim, start + 3500000 - now_us(sim), 1);
+    sim_stall(sim, 8000, 0);
+    sim_run(sim, start + 4500000 - now_us(sim), 1);
+    sim_stall(sim, 5000, 0);
+    sim_run(sim, start + 5000000 - now_us(sim), 1);
+    sim_stall(sim, 3000, 0);
+    sim_run(sim, start + 7000000 - now_us(sim), 1);
+    trim_7s = st->trim_cycles;
+    m = match_writes(sim, first, 40000, 0);
+    print_match("SDL2 start, the drain from 1 s", &m);
+    sim_run(sim, start + 15000000 - now_us(sim), 1);
+    settled = st->trim_cycles;
+    printf("  SDL2 start: %llu steps in the first second, trim %lld cycles at 1 s, "
+           "%lld at 7 s, %lld at 15 s; settled at %lld ms\n",
+           (unsigned long long)steps, (long long)peak, (long long)trim_7s, (long long)settled,
+           sim->settled_us < 0 ? -1LL : (long long)((sim->settled_us - start) / 1000));
+    print_state(sim);
+    CHECK(worst_lost > 40000 - 19000 - 2000);      /* no worse than the largest loss */
+    CHECK(llabs(settled - 45000) < 1500);          /* the time lost, within the deadband */
+    CHECK(llabs(trim_7s - settled) <= 1000);
+    CHECK(sim->settled_us - start >= 2000000 && sim->settled_us - start <= 9000000);
+    CHECK_EQ(m.missing, 0);
+    CHECK(m.worst_step_us < 150);                  /* 5,000 ppm, not more */
+    CHECK_EQ(st->trim_steps, steps);
+    CHECK_EQ(st->late_writes, 0);
+    CHECK_EQ(st->underruns, 0);
+    CHECK_EQ(st->epochs, 1);
+    sim_destroy(sim);
+}
+
+/* A stall deep enough to bring writes near late (under the floor) still
+ * steps, once. */
+HSUSB_TEST(timeline_steps_on_a_deep_stall)
+{
+    sim_t *sim = sim_create(HSUSB_TIMING_TIMELINE, 40, 0);
+    const hsusb_sched_stats_t *st = hsusb_sched_stats(sim->sched);
+    uint64_t steps;
+
+    sim_run(sim, 20000, 0);
+    sim_begin(sim, 1000000, 0, NULL);
+    sim_run(sim, 10000000, 1);
+    steps = st->trim_steps;
+    sim_stall(sim, 28000, 0);
+    sim_run(sim, 10000000, 1);
+    printf("  28 ms stall at L 40 ms: %llu steps\n", (unsigned long long)(st->trim_steps - steps));
+    print_state(sim);
+    CHECK_EQ(st->trim_steps - steps, 1);
+    CHECK_EQ(st->late_writes, 0);
+    CHECK_EQ(st->underruns, 0);
+    CHECK_EQ(st->epochs, 1);
+    sim_destroy(sim);
+}
+
+/* At L 40 ms, 15 ms lost for good, then 1 s later a stall of \a stall_us
+ * that catches up. */
+static void run_loss_then_stall(int64_t stall_us)
+{
+    sim_t *sim = sim_create(HSUSB_TIMING_TIMELINE, 40, 0);
+    const hsusb_sched_stats_t *st = hsusb_sched_stats(sim->sched);
+    uint64_t steps;
+
+    sim_run(sim, 20000, 0);
+    sim_begin(sim, 1000000, 0, NULL);
+    sim_run(sim, 5000000, 1);
+    steps = st->trim_steps;
+    sim_stall(sim, 15000, 1);
+    sim_run(sim, 1000000, 1);
+    sim_stall(sim, stall_us, 0);
+    sim_run(sim, 10000000, 1);
+    printf("  L 40 ms, 15 ms lost, then a %lld ms stall: %llu steps, %s\n",
+           (long long)(stall_us / 1000), (unsigned long long)(st->trim_steps - steps),
+           st->stalls ? "ran dry" : "rode it out");
+    print_state(sim);
+    CHECK_EQ(st->late_writes, 0);
+    CHECK_EQ(st->underruns, 0);
+    CHECK_EQ(st->stalls, 0);
+    CHECK_EQ(st->epochs, 1);
+    CHECK(st->trim_steps - steps >= 1);     /* the loss, at once */
+    sim_destroy(sim);
+}
+
+/* A lost 15 ms is stepped back within some 400 ms, so a stall the
+ * emulation catches up from 1 s later finds the full headroom: up to L
+ * minus a tick and a package, as before the loss. (Slewing the loss back
+ * instead left L minus the loss for seconds: 28 ms ran the unit dry.) */
+HSUSB_TEST(timeline_rides_a_stall_after_a_loss)
+{
+    run_loss_then_stall(20000);
+    run_loss_then_stall(28000);
+    run_loss_then_stall(33000);
+}
+
+/* The reckoning keeps up with a unit 500 ppm fast while the trim slews: the
+ * timeline is measured against where the unit truly is, not only against
+ * the reckoning's own idea of it. */
+static void run_reckoning(unsigned latency_ms, int checked)
+{
+    sim_t *sim = sim_create(HSUSB_TIMING_TIMELINE, latency_ms, 999500);
+
+    sim_run(sim, 20000, 0);
+    sim_begin(sim, 1000000, 0, NULL);
+    sim->trace_lag = 1;
+    sim->lag_from_us = now_us(sim) + 1000000;
+    sim_run(sim, 600000000, 1);
+    printf("  L %u ms, unit +500 ppm, 10 min: the reckoning %.0f..%.0f us behind the unit%s\n",
+           latency_ms, sim->worst_lead_us, sim->worst_lag_us, checked ? "" : " (not checked)");
+    if (checked) {
+        CHECK(sim->worst_lag_us < 2000);
+        CHECK(sim->worst_lead_us > -2000);
+    }
+    sim_destroy(sim);
+}
+
+HSUSB_TEST(reckoning_follows_the_unit)
+{
+    run_reckoning(40, 1);
+    run_reckoning(100, 0);              /* the known bias at 80-100 ms */
+}
+
 HSUSB_TEST_MAIN(
     HSUSB_TEST_ENTRY(timeline_plays_at_track_plus_latency),
     HSUSB_TEST_ENTRY(timeline_corrects_an_early_anchor),
@@ -902,5 +1263,13 @@ HSUSB_TEST_MAIN(
     HSUSB_TEST_ENTRY(quiesce_zeroes_volume),
     HSUSB_TEST_ENTRY(same_config_again_keeps_playing),
     HSUSB_TEST_ENTRY(halt_survives_a_timeout),
-    HSUSB_TEST_ENTRY(begin_while_playing_halts)
+    HSUSB_TEST_ENTRY(begin_while_playing_halts),
+    HSUSB_TEST_ENTRY(timeline_ignores_brief_stalls),
+    HSUSB_TEST_ENTRY(timeline_slews_paired_stalls),
+    HSUSB_TEST_ENTRY(timeline_follows_drift_through_stalls),
+    HSUSB_TEST_ENTRY(timeline_takes_back_a_lasting_loss),
+    HSUSB_TEST_ENTRY(timeline_settles_an_sdl2_start),
+    HSUSB_TEST_ENTRY(timeline_steps_on_a_deep_stall),
+    HSUSB_TEST_ENTRY(timeline_rides_a_stall_after_a_loss),
+    HSUSB_TEST_ENTRY(reckoning_follows_the_unit)
 )

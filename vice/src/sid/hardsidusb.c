@@ -146,8 +146,8 @@ static void copy_text(char *dest, const char *src, size_t size)
     if (size == 0) {
         return;
     }
-    strncpy(dest, src, size - 1);
-    dest[size - 1] = '\0';
+    /* not strncpy(): GCC's -Wstringop-truncation takes the cut for a bug */
+    snprintf(dest, size, "%s", src);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -372,6 +372,8 @@ static void apply_config(void)
         /* a silent socket: say so once, when it changes */
         if (note[0] != '\0') {
             log_warning(hsusb_log, "%s", note);
+        } else if (last_note[0] != '\0') {
+            log_message(hsusb_log, "the warning above no longer applies");
         }
         memcpy(last_note, note, sizeof last_note);     /* both 256, terminated */
     }

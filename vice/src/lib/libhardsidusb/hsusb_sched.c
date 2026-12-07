@@ -67,12 +67,17 @@
 #define STALE_MIN_NS        50000000LL  /* no heartbeat this long: gate shuts */
 #define PRIME_DELAY_CYCLES  4           /* the throwaway first delay (04 EE) */
 #define TRIM_DEADBAND_NS    1000000LL   /* headroom within L +- 1 ms: left alone */
-#define TRIM_SLEW_PPM       2000        /* down by at most this much of the time passed */
-#define TRIM_FAST_SLEW_PPM  10000       /* ... in the first seconds of an epoch */
-#define TRIM_FAST_NS        2000000000LL
+#define TRIM_SLEW_PPM       2000        /* up or down by at most this much of the time passed */
+#define TRIM_FAST_SLEW_PPM  5000        /* ... until an epoch's trim first settles */
+#define TRIM_FAST_NS        8000000000LL /* ... but no longer than this */
+#define TRIM_ACQUIRE_NS     1000000000LL /* an epoch's start: any shortfall steps */
+#define TRIM_FLOOR_MARGIN_NS 4000000LL  /* over a package span: a tick, the transfer, a wake-up */
 #define TRIM_BUDGET_MAX_NS  200000LL
 #define TRIM_STEP_MAX       50000       /* the most one op's delay grows by */
 #define HEADROOM_BUCKET_NS  500000000LL /* the window is one to two buckets */
+#define RECENT_BUCKETS      4           /* the recent headroom: short buckets ... */
+#define RECENT_BUCKET_NS    100000000LL /* ... of 100 ms, all four short: no dip */
+#define TRIM_LOSS_NS        2000000LL   /* short this much past the deadband for all of them: lost time, stepped */
 #define STUCK_NS            1000000000LL
 #define WEDGED_US           500000LL
 #define TROUBLE_LOG_NS      1000000000LL
@@ -163,6 +168,10 @@ struct hsusb_sched_s {
     int64_t last_trim_ns;
     int64_t hmin_cur;               /* headroom minus trim, this bucket */
     int64_t hmin_prev;
+    int64_t recent[RECENT_BUCKETS]; /* headroom minus trim, short buckets */
+    int recent_index;
+    int64_t recent_start_ns;
+    int trim_converged;             /* the trim has settled once this epoch */
     int64_t bucket_start_ns;
     int warned_unmapped;
 
@@ -672,9 +681,16 @@ static void push_restore(hsusb_sched_t *s)
 
 static void reset_headroom(hsusb_sched_t *s, int64_t now)
 {
+    int i;
+
     s->hmin_cur = HEADROOM_NONE;
     s->hmin_prev = HEADROOM_NONE;
     s->bucket_start_ns = now;
+    for (i = 0; i < RECENT_BUCKETS; i++) {
+        s->recent[i] = HEADROOM_NONE;
+    }
+    s->recent_index = 0;
+    s->recent_start_ns = now;
     s->stats.headroom_us = 0;
     s->stats.worst_headroom_us = 0;
 }
@@ -707,6 +723,7 @@ static void prime(hsusb_sched_t *s, int64_t now)
     s->trim_pending = 0;
     s->trim_budget_ns = 0;
     s->last_trim_ns = now;
+    s->trim_converged = 0;
     reset_headroom(s, now);
 
     if (timeline_mode(s)) {
@@ -793,6 +810,9 @@ static void sample_headroom(hsusb_sched_t *s, uint64_t cycle, int64_t host_ns)
     trim_ns = cycles_to_ns(s, s->trim_total + s->trim_pending);
     if (h - trim_ns < s->hmin_cur) {
         s->hmin_cur = h - trim_ns;
+    }
+    if (h - trim_ns < s->recent[s->recent_index]) {
+        s->recent[s->recent_index] = h - trim_ns;
     }
 }
 
@@ -1148,13 +1168,34 @@ static hsusb_result_t check_stuck(hsusb_sched_t *s, int64_t now)
     return HSUSB_OK;
 }
 
-/* The headroom control (timeline mode). */
+/* The headroom control (timeline mode). The headroom is the worst of a
+ * window of one to two buckets, and the trim holds it at L:
+ * - under the floor (or short at all in the epoch's first second, while the
+ *   anchor and a start's pile-up are taken in) the timeline steps to L at
+ *   once: writes come close to late;
+ * - short by more than 3 ms through four 100-ms buckets (300 ms or more):
+ *   time the emulation lost for good; the timeline steps to L at once, so
+ *   the next stall finds the full headroom;
+ * - short in both 0.5-s buckets by less (drift: a fast unit or sound card)
+ *   the timeline moves later by the slew. A dip the emulation catches up
+ *   from (a host hiccup: SDL2 on Windows) is gone before 300 ms (even one
+ *   straddling two buckets, and another stall) and the
+ *   writes that dipped can't be helped by a move, so there is none;
+ * - more than enough: the timeline moves earlier by the slew.
+ * The slew is fast until the trim first settles (a start's pile-up drains in
+ * seconds), then 2,000 ppm. */
 static void control_headroom(hsusb_sched_t *s, int64_t now)
 {
     int64_t trim_ns;
     int64_t min_h;
+    int64_t lasting_h;
+    int64_t recent_h;
     int64_t err;
     int64_t elapsed;
+    int64_t age;
+    int64_t floor_ns;
+    int64_t step_below;
+    int64_t ppm;
 
     if (!s->primed || !timeline_mode(s)) {
         return;
@@ -1163,6 +1204,11 @@ static void control_headroom(hsusb_sched_t *s, int64_t now)
         s->hmin_prev = s->hmin_cur;
         s->hmin_cur = HEADROOM_NONE;
         s->bucket_start_ns = now;
+    }
+    if (now - s->recent_start_ns >= RECENT_BUCKET_NS) {
+        s->recent_index = (s->recent_index + 1) % RECENT_BUCKETS;
+        s->recent[s->recent_index] = HEADROOM_NONE;
+        s->recent_start_ns = now;
     }
     elapsed = now - s->last_trim_ns;
     s->last_trim_ns = now;
@@ -1176,14 +1222,58 @@ static void control_headroom(hsusb_sched_t *s, int64_t now)
     if (s->stats.worst_headroom_us == 0 || min_h / 1000 < s->stats.worst_headroom_us) {
         s->stats.worst_headroom_us = min_h / 1000;
     }
+    /* the better of the two buckets */
+    lasting_h = s->hmin_prev == HEADROOM_NONE ? s->hmin_cur
+                : s->hmin_cur == HEADROOM_NONE ? HEADROOM_NONE
+                : i64max(s->hmin_cur, s->hmin_prev);
+    /* the best of the short buckets: short in all of them (300 ms or
+       more), the time is lost; a dip the emulation catches up from has
+       gone by then */
+    {
+        int i;
+        recent_h = HEADROOM_NONE;
+        for (i = 0; i < RECENT_BUCKETS; i++) {
+            if (s->recent[i] == HEADROOM_NONE) {
+                recent_h = HEADROOM_NONE;
+                break;
+            }
+            recent_h = recent_h == HEADROOM_NONE ? s->recent[i] : i64max(recent_h, s->recent[i]);
+        }
+    }
+    age = now - s->epoch_start_ns;
+    /* the floor: half the latency, or a package span and its way to the
+       unit, whichever is more */
+    floor_ns = i64min(s->latency_ns - TRIM_DEADBAND_NS,
+                      i64max(s->latency_ns / 2,
+                             cycles_to_ns(s, s->span_cycles) + TRIM_FLOOR_MARGIN_NS));
+    step_below = age < TRIM_ACQUIRE_NS ? s->latency_ns - TRIM_DEADBAND_NS : floor_ns;
+    ppm = !s->trim_converged && age < TRIM_FAST_NS ? TRIM_FAST_SLEW_PPM : TRIM_SLEW_PPM;
     err = min_h - s->latency_ns;
-    if (err < -TRIM_DEADBAND_NS) {
+    if (min_h < step_below) {
         /* writes come close to late: the timeline moves later at once */
         s->trim_pending += ns_to_cycles(s, -err);
         s->trim_budget_ns = 0;
         s->stats.trim_steps++;
+    } else if (recent_h != HEADROOM_NONE
+               && recent_h + trim_ns - s->latency_ns < -(TRIM_DEADBAND_NS + TRIM_LOSS_NS)) {
+        /* short all the way through the short buckets: time the emulation
+           lost for good (a stall it didn't catch up from), not a dip and
+           not drift (500 ppm is 0.15 ms in 300 ms). Stepped back to L at
+           once, as the margin is what rides out the next stall. */
+        s->trim_pending += ns_to_cycles(s, s->latency_ns - (recent_h + trim_ns));
+        s->trim_budget_ns = 0;
+        s->stats.trim_steps++;
+    } else if (lasting_h != HEADROOM_NONE
+               && lasting_h + trim_ns - s->latency_ns < -TRIM_DEADBAND_NS) {
+        /* short in both buckets, by less than a loss: drift, slewed up */
+        int64_t add;
+        s->trim_budget_ns = i64min(TRIM_BUDGET_MAX_NS, s->trim_budget_ns + elapsed * ppm / 1000000);
+        add = i64min(s->latency_ns - TRIM_DEADBAND_NS - (lasting_h + trim_ns), s->trim_budget_ns);
+        if (add > 0) {
+            s->trim_pending += ns_to_cycles(s, add);
+            s->trim_budget_ns -= add;
+        }
     } else if (err > TRIM_DEADBAND_NS) {
-        int64_t ppm = now - s->epoch_start_ns < TRIM_FAST_NS ? TRIM_FAST_SLEW_PPM : TRIM_SLEW_PPM;
         int64_t cut;
         s->trim_budget_ns = i64min(TRIM_BUDGET_MAX_NS, s->trim_budget_ns + elapsed * ppm / 1000000);
         cut = i64min(err - TRIM_DEADBAND_NS, s->trim_budget_ns);
@@ -1191,6 +1281,15 @@ static void control_headroom(hsusb_sched_t *s, int64_t now)
             s->trim_pending -= ns_to_cycles(s, cut);
             s->trim_budget_ns -= cut;
         }
+    } else if (!s->trim_converged && age >= TRIM_ACQUIRE_NS + 2 * HEADROOM_BUCKET_NS
+               && lasting_h != HEADROOM_NONE
+               && lasting_h + trim_ns - s->latency_ns <= TRIM_DEADBAND_NS) {
+        /* both buckets within the deadband (not a dip in one over an excess
+           in the other), the window begun after the start: settled */
+        s->trim_converged = 1;
+        sched_log(s, HSUSB_LOG_DEBUG, "trim settled at %lld cycles, %lld ms into the epoch (%llu steps)",
+                  (long long)(s->trim_total + s->trim_pending), (long long)(age / 1000000),
+                  (unsigned long long)s->stats.trim_steps);
     }
     s->stats.trim_cycles = s->trim_total;
 }

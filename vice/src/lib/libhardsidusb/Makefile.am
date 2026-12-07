@@ -80,5 +80,6 @@ EXTRA_DIST = \
 	tests/test_ring.c \
 	tests/test_sched.c \
 	tests/test_sequences.c \
+	tests/test_windows.c \
 	tools/Makefile \
 	tools/hsusb-probe.c
