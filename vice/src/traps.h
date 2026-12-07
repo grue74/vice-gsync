@@ -58,15 +58,4 @@ int traps_refresh(void);
 uint32_t traps_handler(void);
 int traps_checkaddr(unsigned int addr);
 
-/* Opcode fetch check (main CPU, used when USE_MMU_TRANSLATE is 0).
- *
- * Traps are written into a separate copy of the ROM ("trap ROM"). The old
- * MMU translate code fetched opcodes from that copy; without it the CPU reads
- * the clean ROM and never sees a trap. The CPU cores therefore check each
- * fetched opcode address: traps_fetch_map[] is a fast filter (non-zero where
- * a trap is installed), traps_fetch_is_trap() confirms it. Data reads keep
- * seeing the clean ROM. */
-extern uint8_t traps_fetch_map[0x10000];
-int traps_fetch_is_trap(unsigned int addr, uint8_t op0, uint8_t op1);
-
 #endif

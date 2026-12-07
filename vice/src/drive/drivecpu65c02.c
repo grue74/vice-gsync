@@ -46,7 +46,6 @@
 #include "r65c02.h"
 #include "rotation.h"
 #include "snapshot.h"
-#include "traps.h"   /* at file scope: the CPU core below is included inside a function */
 #include "types.h"
 #include "uiapi.h"
 

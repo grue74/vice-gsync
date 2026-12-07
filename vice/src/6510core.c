@@ -2320,7 +2320,7 @@ static const uint8_t rewind_fetch_tab[] = {
 #endif
 
 #endif /* !WORDS_BIGENDIAN */
-#else
+#else /* !USE_MMU_TRANSLATE */
 #if !defined WORDS_BIGENDIAN && defined ALLOW_UNALIGNED_ACCESS
 
 #define opcode_t uint32_t
@@ -2328,7 +2328,7 @@ static const uint8_t rewind_fetch_tab[] = {
 #define FETCH_OPCODE(o)                                                \
     do {                                                               \
             maincpu_stretch = 0;                                       \
-            o = LOAD(reg_pc);                                          \
+            o = LOAD_OPCODE(reg_pc);                                   \
             if (rewind_fetch_tab[o & 0xff]) {                          \
                 opcode_cycle[0] = maincpu_stretch;                     \
                 if (opcode_cycle[0] == 0) {                            \
@@ -2371,7 +2371,7 @@ static const uint8_t rewind_fetch_tab[] = {
 #define FETCH_OPCODE(o)                                                                   \
     do {                                                                                  \
             maincpu_stretch = 0;                                                          \
-            (o).ins = LOAD(reg_pc);                                                       \
+            (o).ins = LOAD_OPCODE(reg_pc);                                                \
             if (rewind_fetch_tab[(o).ins]) {                                              \
                 opcode_cycle[0] = maincpu_stretch;                                        \
                 if (opcode_cycle[0] == 0) {                                               \
@@ -2490,7 +2490,7 @@ static const uint8_t rewind_fetch_tab[] = {
 
 #define FETCH_OPCODE(o)                                        \
     do {                                                       \
-            o = LOAD(reg_pc);                                  \
+            o = LOAD_OPCODE(reg_pc);                           \
             CLK_ADD(CLK, 1);                                   \
             o |= LOAD(reg_pc + 1) << 8;                        \
             CLK_ADD(CLK, 1);                                   \
@@ -2517,7 +2517,7 @@ static const uint8_t rewind_fetch_tab[] = {
 
 #define FETCH_OPCODE(o)                                                                   \
     do {                                                                                  \
-            (o).ins = LOAD(reg_pc);                                                       \
+            (o).ins = LOAD_OPCODE(reg_pc);                                                \
             CLK_ADD(CLK, 1);                                                              \
             (o).op.op16 = LOAD(reg_pc + 1);                                               \
             CLK_ADD(CLK, 1);                                                              \
@@ -2674,15 +2674,6 @@ static const uint8_t rewind_fetch_tab[] = {
         {
             static uint8_t lastop;
             FETCH_OPCODE(opcode);
-#if !USE_MMU_TRANSLATE && !defined(DRIVE_CPU)
-            /* kernal traps: fetch the trap opcode where one is installed
-               and ROM is banked in (see traps.h) */
-            if (traps_fetch_map[reg_pc & 0xffff]
-                    && ROM_TRAP_ALLOWED()
-                    && traps_fetch_is_trap(reg_pc & 0xffff, (uint8_t)p0, (uint8_t)p1)) {
-                SET_OPCODE(TRAP_OPCODE | ((uint32_t)p2 << 8));
-            }
-#endif
             if (!CPU_IS_JAMMED) {
                 /* remember current opcode */
                 lastop = p0;

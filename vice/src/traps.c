@@ -66,9 +66,6 @@ log_t traps_log = LOG_DEFAULT;
 
 static int trapsready = 0;
 
-/* non-zero at addresses where a trap is installed (see traps.h) */
-uint8_t traps_fetch_map[0x10000];
-
 /* ------------------------------------------------------------------------- */
 
 /* Trap-related resources.  */
@@ -284,21 +281,24 @@ void traps_shutdown(void)
 static int install_trap(const trap_t *t)
 {
     int i;
+    unsigned int got = 0;
 
     for (i = 0; i < 3; i++) {
-        if ((t->readfunc)((uint16_t)(t->address + i)) != t->check[i]) {
+        if ((got = (t->readfunc)((uint16_t)(t->address + i))) != t->check[i]) {
             log_error(traps_log,
-                      "Incorrect checkbyte for trap `%s'.  Not installed.",
-                      t->name);
+                      "Incorrect checkbyte #%d '$%02x' for trap `%s'.  Not installed.",
+                      i, got, t->name);
+            for (i = 0; i < 3; i++) {
+                got = (t->readfunc)((uint16_t)(t->address + i));
+                log_error(traps_log,
+                          "#%d $%04x: got $%02x expected $%02x.", i, (unsigned)(t->address + i), got, t->check[i]);
+            }
             return -1;
         }
     }
 
     log_verbose(traps_log, "Trap '%s' installed.", t->name);
     (t->storefunc)(t->address, TRAP_OPCODE);
-    if (traps_fetch_map[t->address] < 0xff) {
-        traps_fetch_map[t->address]++;
-    }
 
     return 0;
 }
@@ -332,9 +332,6 @@ static int remove_trap(const trap_t *trap)
     log_verbose(traps_log, "Trap '%s' disabled.", trap->name);
 
     (trap->storefunc)(trap->address, trap->check[0]);
-    if (traps_fetch_map[trap->address] > 0) {
-        traps_fetch_map[trap->address]--;
-    }
     return 0;
 }
 
@@ -388,6 +385,9 @@ int traps_refresh(void)
     return res;
 }
 
+/* handle a (kernal-) ROM trap
+ * called by the CPU core(s) when they run a 0x02 opcode (which would normally JAM)
+ */
 uint32_t traps_handler(void)
 {
     traplist_t *p = traplist;
@@ -413,41 +413,7 @@ uint32_t traps_handler(void)
         p = p->next;
     }
 
-    return (uint32_t)-1;
-}
-
-/** \brief  Check whether the main CPU fetches a trap opcode at \a addr
- *
- * Called by the CPU cores for addresses marked in traps_fetch_map[], after
- * they checked that ROM is banked in there (ROM_TRAP_ALLOWED). True when an
- * installed trap has its trap opcode at \a addr in the trap ROM and the bytes
- * the CPU fetched from the ROM that is banked in are the ones the trap
- * replaces. The second test keeps a trap of one ROM from firing in another
- * ROM at the same address (x128: C128 and C64 kernal).
- *
- * \param[in]   addr    opcode address
- * \param[in]   op0     opcode byte the CPU fetched
- * \param[in]   op1     byte after it
- *
- * \return  1 when the CPU should execute the trap opcode, 0 otherwise
- */
-int traps_fetch_is_trap(unsigned int addr, uint8_t op0, uint8_t op1)
-{
-    traplist_t *p;
-
-    if (!traps_enabled) {
-        return 0;
-    }
-    for (p = traplist; p != NULL; p = p->next) {
-        const trap_t *t = p->trap;
-
-        if (t->address == addr
-                && t->check[0] == op0 && t->check[1] == op1
-                && (t->readfunc)((uint16_t)addr) == TRAP_OPCODE) {
-            return 1;
-        }
-    }
-    return 0;
+    return (uint32_t)-1;  /* failure, no trap at this PC */
 }
 
 int traps_checkaddr(unsigned int addr)
