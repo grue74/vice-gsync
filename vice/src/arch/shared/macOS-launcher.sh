@@ -45,7 +45,7 @@ ROOT_DIR="$(cd "$(dirname "$0")" && pwd -P)"
 cd "$ROOT_DIR"
 source "./bin/common-runtime.sh"
 source "./bin/ui-runtime.sh"
-cd -
+cd - >/dev/null
 
 # Unless overriden by env, set cwd to home.
 if [ -z "$VICE_INITIAL_CWD" ]; then

@@ -800,9 +800,6 @@ static void metal_destroy(video_canvas_t *canvas)
 {
     metal_context *context = canvas->renderer_context;
     if (context->view) metal_unrealize(canvas->event_box, canvas);
-    g_signal_handlers_disconnect_by_func(canvas->event_box, G_CALLBACK(metal_realize), canvas);
-    g_signal_handlers_disconnect_by_func(canvas->event_box, G_CALLBACK(metal_unrealize), canvas);
-    g_signal_handlers_disconnect_by_func(canvas->event_box, G_CALLBACK(metal_layout), canvas);
     if (context->last) render_queue_return_to_pool(context->queue, context->last);
     render_queue_destroy(context->queue);
     [context->renderer release];
