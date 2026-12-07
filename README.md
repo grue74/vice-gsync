@@ -165,7 +165,8 @@ shader enabled. macOS packages include the precompiled `Metal/vice.metallib`;
 (`xcodebuild -downloadComponent MetalToolchain`). Source builds without it
 compile the installed Metal shaders at startup.
 Turn it on and tune it on the **GPU CRT shader** settings page, or in
-**Settings → GPU CRT shader controls...**, a small window that stays open
+**Settings → GPU CRT shader controls...** (Command-Shift-G on macOS,
+Alt-Shift-G elsewhere), a small window that stays open
 beside the emulator so every change shows while it runs. Each setting is also a
 command line option (below for the C64; other machines use their chip name
 instead of `VICII`). All settings: [FORK-CHANGES.md](FORK-CHANGES.md), section 13.

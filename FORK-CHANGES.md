@@ -205,6 +205,20 @@ and real-time analyzer regressions, plus the `threads` target's two-canvas
 worker-replacement regression after configuring the GTK3 build.
 `python3 tools/gsync-feature-test.py` checks video resources and saved settings
 without a window; `--visual` guides on-screen shader, pacing and VRR checks.
+`make render-check` (macOS, no window) runs the tests' `crt` target below:
+the renderer and its CRT pipelines, from shader source and from the packaged
+library, draw offscreen and are read back.
+`make render-check-window` needs an unlocked console and opens short emulator
+windows (`X64SC=` selects another fork binary such as an app bundle's
+`Contents/Resources/bin/x64sc`) and
+checks from logs, present statistics and `scrsh` shader captures that Metal
+initialises and presents every frame in the emulator, the GPU CRT shader
+captures and changes with its parameters, frame pacing waits for targets and
+forced doubling repeats frames. Neither sees the display's scanout or VRR
+behaviour.
+`make sanitize-test` builds a headless clang ASan+UBSan x64sc under
+`vice/out/sanitize` and runs C64 suites of VICE's testprogs testbench (r46514)
+against it, comparing results with the testbench's upstream r45942 x64sc results.
 A fork build compiled with
 `CFLAGS=-DVICE_RENDERER_TEST OBJCFLAGS=-DVICE_RENDERER_TEST` supports
 `bun vice/src/arch/gtk3/tests/metal_fallback.ts <binary> <installed-data>`:
@@ -987,7 +1001,13 @@ upstream revision `10b1630ff727`, with maximum RGB byte error 3/255 and mean 0.2
 compares deterministic frames through native offscreen Metal and OpenGL,
 including afterglow, halation, masks, flips, monochrome and interlacing.
 The per-channel tolerance is 3/255 maximum and 0.25/255 mean; repeats must
-be unchanged and shader-on must differ from shader-off. The macOS package job runs the
+be unchanged, consecutive frames must differ, output must not be mostly
+black and shader-on must differ from shader-off. The target runs with the
+shader sources, with `vice.metallib` built into `OUT`, and with
+`VICE_CRT_FIXTURE=c64-frame.png`, which replaces the synthetic pattern with
+a 64x48 crop of a real x64sc frame (border, background and characters in all
+colours from `-exitscreenshot` after the monitor filled screen and colour RAM),
+scrolled two pixels per frame. The macOS package job runs the
 `crt-reference` target against the original GLSL extracted from immutable
 revision `10b1630ff727` by `tools/check-crt-reference.ts`. Package smoke loads
 the library copied out of the DMG and creates its nearest and CRT pipelines.
@@ -998,7 +1018,9 @@ with interlaced modes. Rotation isn't supported (VICE falls back to the
 normal picture).
 
 Settings: the **GPU CRT shader** page in the settings dialog (after CRT), and
-**Settings → GPU CRT shader controls...** (action `settings-crt-shader`), a
+**Settings → GPU CRT shader controls...** (action `settings-crt-shader`,
+hotkey `<Command><Shift>g` on macOS and `<Alt><Shift>g` elsewhere in
+`hotkeys-settings.vhk`), a
 small window that stays open beside the emulator for tuning while it runs.
 Both have "GPU CRT shader on" and "Reset to defaults". Resources, all with
 the chip prefix (`VICII`, `VDC`, `VIC`, `TED`, `Crtc`) and command line options

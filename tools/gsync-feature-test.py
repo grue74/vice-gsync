@@ -23,12 +23,12 @@ VISUAL = {
         "Exploratory run, not a quantitative capture: before enabling the shader, use "
         "Display > Host display > Synchronization to toggle VSync, pacing and doubling live, "
         "and try warp on/off. Nothing should hang or require restart. Restore Renderer default. "
-        "Check the startup log says Metal on macOS (or names the OpenGL initialization failure). "
+        "On macOS the log must not say 'Metal initialization failed' (that line names the failure "
+        "and the OpenGL backend used instead). "
         "In Settings > Display > GPU CRT shader, enable GPU CRT shader without restarting. "
-        "The picture must gain curvature/scanlines and the log must say enabled live, using OpenGL. "
+        "The picture must gain curvature/scanlines; on macOS Metal stays in use with the shader. "
         "Repeat while paused or in the monitor: the current picture must remain visible and gain the shader "
-        "without resuming. Toggle it off/on repeatedly; the emulator must continue running. "
-        "OpenGL stays selected for this session."),
+        "without resuming. Toggle it off/on repeatedly; the emulator must continue running."),
     "shader": (["-VICIIfilter", "3"],
         "In Settings > Display > GPU CRT shader, toggle the shader off/on. Move curvature, scanlines, mask, "
         "halation, afterglow and monitor-type controls. Each must change the picture immediately. "
@@ -70,17 +70,33 @@ def run(command, log, env=None, timeout=30, expected_exit=0):
     return result.stdout
 
 
+def bundle_resources(binary):
+    resources = binary.parent.parent
+    if binary.parent.name == "bin" and resources.name == "Resources" and resources.parent.name == "Contents":
+        return resources
+    return None
+
+
+def launcher(binary):
+    resources = bundle_resources(binary)
+    if resources is None:
+        return [str(binary)], {}
+    return [str(resources / "VICE.sh")], {"PROGRAM": binary.name, "VICE_INITIAL_CWD": os.getcwd()}
+
+
 def read_resources(path):
     return dict(re.findall(r"^(\w+)=([^\r\n]*)", path.read_text(), re.M))
 
 
 def automatic(binary, data, output):
-    base = [str(binary), "-default", "--console", "-directory", str(data)]
+    command, extra_env = launcher(binary)
+    env = dict(os.environ, **extra_env)
+    base = command + ["-default", "--console", "-directory", str(data)]
     print("STEP version and option registration")
-    version = run(base + ["--version"], output / "version.log")
+    version = run(base + ["--version"], output / "version.log", env)
     if "VICE" not in version:
         raise RuntimeError("version output does not identify VICE")
-    help_text = run(base + ["--help"], output / "help.log")
+    help_text = run(base + ["--help"], output / "help.log", env)
     for option in ("-VICIIfilter", "-VICIIcrtshaderscanlines", "-VICIIvsync",
                    "-VICIIframepacing", "-VICIIframedoubling"):
         if option not in help_text:
@@ -102,7 +118,7 @@ def automatic(binary, data, output):
     for name, options, expected in profiles:
         dump = output / f"{name}.ini"
         text = run(base + ["-sounddev", "dummy", "-limitcycles", "1000"] + options
-                   + ["-dumpconfig", str(dump)], output / f"{name}.log", expected_exit=1)
+                   + ["-dumpconfig", str(dump)], output / f"{name}.log", env, expected_exit=1)
         if "cycle limit reached" not in text:
             raise RuntimeError(f"{name}: CPU did not reach the requested cycle limit")
         actual = read_resources(dump)
@@ -114,7 +130,7 @@ def automatic(binary, data, output):
         saved = output / f"{profile}.ini"
         reloaded = output / f"reloaded-{profile}.ini"
         run(base + ["-config", str(saved), "-sounddev", "dummy", "-limitcycles", "1000",
-                    "-dumpconfig", str(reloaded)], output / f"reload-{profile}.log", expected_exit=1)
+                    "-dumpconfig", str(reloaded)], output / f"reload-{profile}.log", env, expected_exit=1)
         loaded = read_resources(reloaded)
         for resource, value in read_resources(saved).items():
             if resource.startswith("VICII") and loaded.get(resource) != value:
@@ -137,7 +153,7 @@ def automatic(binary, data, output):
     monitor_log = output / "live-resources.log"
     monitor_log.write_text("")
     run(base + ["-sounddev", "dummy", "-initbreak", "reset", "-monlogname",
-                str(monitor_log), "-monlog", "-moncommands", str(playback)], output / "live.log")
+                str(monitor_log), "-monlog", "-moncommands", str(playback)], output / "live.log", env)
     observed = re.findall(r"^VICII\w+=\d+$", monitor_log.read_text(), re.M)
     if observed != expected:
         raise RuntimeError(f"live callbacks did not match expected sequence: see {monitor_log}")
@@ -154,38 +170,52 @@ def visual(binary, data, output, program, step, dry_run):
                      ("forced", ["-VICIIframedoubling", "2"])],
         "vrr": [("fixed", []), ("variable", [])],
     }
+    launch, launch_env = launcher(binary)
+    failed = []
     for name, (options, instructions) in VISUAL.items():
         if step and name != step:
             continue
+        scored = name != "renderer"
         for variant, extra in variants.get(name, [("", [])]):
             capture = f"{name}-{variant}" if variant else name
             stats = output / f"visual-{capture}.csv"
-            command = [str(binary), "-default", "-directory", str(data)] + options + extra
+            command = launch + ["-default", "-directory", str(data)] + options + extra
             if program:
                 command += ["-autostart", str(program)]
             print(f"\nSTEP {capture}: {instructions}")
             if name == "vrr":
                 print(f"Set macOS Displays to {variant} refresh before launching this capture.")
             print("Keep the window focused for at least 30 seconds; close the emulator to finish.")
-            print(f"VICE_PRESENT_STATS={shlex.quote(str(stats))} {shlex.join(command)}")
-            if not dry_run:
-                input("Press Enter to launch this visual step, or Ctrl-C to stop: ")
-                env = dict(os.environ, VICE_PRESENT_STATS=str(stats))
+            shown_env = dict(launch_env, VICE_PRESENT_STATS=str(stats)) if scored else launch_env
+            print(" ".join(f"{key}={shlex.quote(value)}" for key, value in shown_env.items())
+                  + " " + shlex.join(command))
+            if dry_run:
+                continue
+            input("Press Enter to launch this visual step, or Ctrl-C to stop: ")
+            env = dict(os.environ, **shown_env)
+            try:
                 with (output / f"visual-{capture}.log").open("w") as log:
                     subprocess.run(command, env=env, stdout=log, stderr=subprocess.STDOUT, check=True)
+                if not scored:
+                    continue
                 files = sorted(output.glob(stats.name + "*"))
-                if files:
-                    print(run([sys.executable, str(ROOT / "vice/src/arch/gtk3/present_stats.py")]
-                        + list(map(str, files)), output / f"visual-{capture}-analysis.log"))
-                else:
+                if not files:
                     raise RuntimeError(f"no present statistics produced for {capture}")
+                print(run([sys.executable, str(ROOT / "vice/src/arch/gtk3/present_stats.py")]
+                    + list(map(str, files)), output / f"visual-{capture}-analysis.log"))
+            except (RuntimeError, subprocess.SubprocessError) as error:
+                print(f"FAIL {capture}: {error}")
+                failed.append(capture)
+    if failed:
+        raise RuntimeError("visual captures failed: " + ", ".join(failed))
 
 
 def main():
     parser = argparse.ArgumentParser(description="Test this fork's x64sc video resources without a GUI; "
         "--visual launches guided Mac display checks. No system-installed VICE is selected implicitly.")
     parser.add_argument("--binary", type=Path, default=ROOT / "vice/src/x64sc", help="built x64sc path")
-    parser.add_argument("--data", type=Path, default=ROOT / "vice/data", help="VICE data root")
+    parser.add_argument("--data", type=Path,
+                        help="VICE data root (default: the app bundle's share/vice, else vice/data)")
     parser.add_argument("--build", action="store_true", help="run make in vice first (configure beforehand)")
     parser.add_argument("--output", type=Path, help="evidence directory (default: a new temporary directory)")
     parser.add_argument("--visual", action="store_true", help="launch interactive visual checks instead of console tests")
@@ -205,7 +235,9 @@ def main():
         return
     if args.build:
         run(["make", "-C", str(ROOT / "vice"), "-j", "8"], output / "build.log", timeout=600)
-    binary, data = args.binary.resolve(), args.data.resolve()
+    binary = args.binary.resolve()
+    resources = bundle_resources(binary)
+    data = (args.data or (resources / "share/vice" if resources else ROOT / "vice/data")).resolve()
     if args.visual:
         visual(binary, data, output, args.program.resolve() if args.program else None, args.step, args.dry_run)
     else:
