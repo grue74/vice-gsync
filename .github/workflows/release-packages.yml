@@ -1,0 +1,51 @@
+name: Release packages (macOS, Linux)
+on:
+  # When a release (with its Windows zip) is published, build the macOS and
+  # Linux packages from the release tag and attach them to the same release.
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to build and attach to (e.g. v3.10-gsync-18)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-packages-${{ inputs.tag || github.event.release.tag_name }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.repository == 'grue74/vice-gsync'
+    name: ${{ matrix.name }} package
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS arm64
+            runner: macos-15
+            files: dist/*.dmg
+          - name: Linux amd64
+            runner: ubuntu-24.04
+            files: dist/*.tar.gz
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: refs/tags/${{ inputs.tag || github.event.release.tag_name }}
+          fetch-depth: 0
+      - name: Build the package
+        run: python3 vice/build/github-actions/package-gtk3.py dist --install-deps --jobs 4
+      - name: Attach it to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$RELEASE_TAG" ${{ matrix.files }} --clobber --repo "$GITHUB_REPOSITORY"
