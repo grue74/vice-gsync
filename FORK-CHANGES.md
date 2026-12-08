@@ -1818,3 +1818,20 @@ checks, live profile changes, the HardSID USB socket mapping (log of every
 case, a SID added while running; `vice/out/multisid/hsusb/hsusb_test.py`), and
 `SidProfile` load/save. The new GTK windows and the HardSID USB mapping on a
 real unit are not tested yet.
+
+## 25. Releases: macOS and Linux packages built by GitHub
+
+Files: `.github/workflows/release-packages.yml`, `.github/workflows/crt-shaders.yml`
+
+**Why:** the Windows zip is built by hand; Mac and Linux users had to build
+from source. The macOS source-build checks ran on every push and failed
+whenever GitHub had no macOS runner free (a failure mail with nothing
+compiled).
+
+**What:** when a release is published, GitHub builds a macOS arm64 `.dmg`
+and a Linux amd64 `.tar.gz` (Ubuntu 24.04) from the release tag with
+muhmi's `vice/build/github-actions/package-gtk3.py` and attaches them to the
+same release, next to the Windows zip. The `.dmg` is ad-hoc signed, not
+notarised: macOS asks for permission on the first start. It can be run by
+hand for an existing tag (Actions, "Release packages"). The CRT shader and
+macOS source-build checks now run only on published releases or by hand.
