@@ -90,6 +90,7 @@ typedef struct residfp_params_s {
     int voice_dc;
     int summer_shift;
     int summer_spread;
+    int mixer_spread;
     int curve_knots[RESIDFP_6581_CURVE_KNOTS];
     /* tables of the filter model config */
     int res_strength;
@@ -154,6 +155,7 @@ static volatile int residfp_voice_range = 1000;
 static volatile int residfp_voice_dc = 0;
 static volatile int residfp_summer_shift = 0;
 static volatile int residfp_summer_spread = 0;
+static volatile int residfp_mixer_spread = 0;
 static volatile int residfp_curve_knots[RESIDFP_6581_CURVE_KNOTS];
 
 /* cutoff curve for the UI, computed by one chip a few points per buffer */
@@ -299,6 +301,12 @@ void residfp_set_resonance_q(int q)
 void residfp_set_summer_spread(int spread)
 {
     residfp_summer_spread = spread;
+    residfp_caps_gen = residfp_caps_gen + 1;
+}
+
+void residfp_set_mixer_spread(int spread)
+{
+    residfp_mixer_spread = spread;
     residfp_caps_gen = residfp_caps_gen + 1;
 }
 
@@ -476,6 +484,7 @@ static void residfp_apply_params(sound_t *psid, const residfp_params_t *p)
     psid->sid->setFilter6581VoiceDC(p->voice_dc / 1000.0);
     psid->sid->setFilter6581SummerShift(p->summer_shift / 1000.0);
     psid->sid->setFilter6581SummerSpread(p->summer_spread / 1000.0);
+    psid->sid->setFilter6581MixerSpread(p->mixer_spread / 1000.0);
     for (i = 0; i < RESIDFP_6581_CURVE_KNOTS; i++) {
         shape[i] = p->curve_knots[i];
     }
@@ -503,6 +512,7 @@ static void residfp_global_params(residfp_params_t *p)
     p->voice_dc = residfp_voice_dc;
     p->summer_shift = residfp_summer_shift;
     p->summer_spread = residfp_summer_spread;
+    p->mixer_spread = residfp_mixer_spread;
     for (i = 0; i < RESIDFP_6581_CURVE_KNOTS; i++) {
         p->curve_knots[i] = residfp_curve_knots[i];
     }
@@ -672,6 +682,7 @@ static const residfp_param_name_t residfp_param_names[] = {
     PARAM("SidResid6581VoiceDC", voice_dc, RESIDFP_6581_VOICE_DC_MIN, RESIDFP_6581_VOICE_DC_MAX),
     PARAM("SidResid6581SummerShift", summer_shift, RESIDFP_6581_SUMMER_SHIFT_MIN, RESIDFP_6581_SUMMER_SHIFT_MAX),
     PARAM("SidResid6581SummerSpread", summer_spread, RESIDFP_6581_SUMMER_SPREAD_MIN, RESIDFP_6581_SUMMER_SPREAD_MAX),
+    PARAM("SidResid6581MixerSpread", mixer_spread, RESIDFP_6581_MIXER_SPREAD_MIN, RESIDFP_6581_MIXER_SPREAD_MAX),
     PARAM("SidResid6581CurveK0", curve_knots[0], RESIDFP_6581_CURVE_KNOT_MIN, RESIDFP_6581_CURVE_KNOT_MAX),
     PARAM("SidResid6581CurveK1", curve_knots[1], RESIDFP_6581_CURVE_KNOT_MIN, RESIDFP_6581_CURVE_KNOT_MAX),
     PARAM("SidResid6581CurveK2", curve_knots[2], RESIDFP_6581_CURVE_KNOT_MIN, RESIDFP_6581_CURVE_KNOT_MAX),

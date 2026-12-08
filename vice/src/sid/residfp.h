@@ -56,6 +56,9 @@ void residfp_set_summer_shift(int mv);
 /* Set the 6581 filter summer spread (x1000) of all reSIDfp chips, live. */
 void residfp_set_summer_spread(int spread);
 
+/* Set the 6581 audio mixer spread (x1000) of all reSIDfp chips, live. */
+void residfp_set_mixer_spread(int spread);
+
 /* Set the 6581 cutoff DAC slope (x1000) of all reSIDfp chips, live. */
 void residfp_set_dac_slope(int slope);
 

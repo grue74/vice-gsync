@@ -275,6 +275,14 @@ enum {
 #define RESIDFP_6581_SUMMER_SPREAD_ONE            1000
 #define RESIDFP_6581_SUMMER_SPREAD_DEFAULT        0
 
+/* 6581 audio mixer spread x1000: the summer spread's correction for the
+   output mixer (0 = classic reSIDfp); mixed filter modes (LP+BP, all three)
+   and several unrouted voices come out quieter, as on real chips */
+#define RESIDFP_6581_MIXER_SPREAD_MIN             0
+#define RESIDFP_6581_MIXER_SPREAD_MAX             2000
+#define RESIDFP_6581_MIXER_SPREAD_ONE             1000
+#define RESIDFP_6581_MIXER_SPREAD_DEFAULT         0
+
 /* resonance strength x1000 (both models): the resonance ladder gain is divided
    by it, so 2000 doubles Q (on the 6581 not at resonance 15) */
 #define RESIDFP_RESONANCE_STRENGTH_MIN            250

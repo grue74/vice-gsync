@@ -559,6 +559,22 @@ reSIDfp used one value for both capacitors.
   part matched already. Without the spread the fit could only follow it
   by moving the wave offset to its limit (1784), which broke the tunes
   with fewer filtered voices.
+- **6581 mixer spread** (mixed filter modes, 2026-12-08): the same
+  correction for the audio mixer, whose table also treats its "on" inputs
+  (unrouted voices and the selected filter outputs) as one transistor.
+  Applied per sample when the mixer has two or more inputs
+  (`Filter::spreadIndex`, shared with the summer spread). Resource
+  `SidResid6581MixerSpread` (x1000, 0..2000, default 0 = bit-identical;
+  option `-resid6581mixerspread`), per chip and live; sliders next to the
+  summer spread; part of the chip profiles (a profile without it sets 0).
+  Found with the fork's SID test program 18 (a sawtooth through LP, BP,
+  HP and their mixes, on four real 6581s): the chips mix LP+BP, LP+HP and
+  all three modes quieter than the model, and their all-modes notch is
+  deeper (chip 13: 10.2 dB below the parts' power sum, the model 7.9).
+  "6581R4AR 3488 grue map" was refitted with it (0.45, with voice range,
+  summer spread and the cutoff map; warm tunes 2.839 -> 2.721 against
+  "6581R4AR 3488 grue") and approved by ear; the other profiles keep 0
+  until they are refitted.
 - **6581 voice range**: the swing of the voice signals at the filter
   summer and the mixer, as a multiple of reSIDfp's 1.5 V (its source says
   "FIXME should theoretically be ~3,571V"). Resource

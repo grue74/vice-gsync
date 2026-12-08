@@ -100,6 +100,16 @@ private:
      */
     double summerSpread = 0.;
 
+    /**
+     * Mixer spread strength (0 = off): the same correction for the audio
+     * mixer, whose table also treats its "on" inputs (unrouted voices and
+     * the selected filter outputs) as one transistor. Real chips mix
+     * several filter modes quieter than the plain sum (fork test program
+     * 18, 2026-12-08). nMixIn = the mixer's input count.
+     */
+    double mixerSpread = 0.;
+    int nMixIn = 0;
+
     /// op-amp output loading (6581): strength (0 = off) and the tables
     float opampLoad = 0.f;
     const float* loadInvHead = nullptr;
@@ -202,6 +212,7 @@ protected:
 
     /// summer table index with the input spread taken into account
     int32_t spreadSummerIndex(const int32_t* in, int n, int32_t sum) const;
+    int32_t spreadIndex(const int32_t* in, int n, int32_t sum, double strength) const;
 
 public:
     /**
@@ -237,6 +248,12 @@ public:
     void setSummerSpread(double strength)
     {
         summerSpread = strength < 0. ? 0. : (strength > 4. ? 4. : strength);
+        nVddt = m_fmc.getNormalizedVddt();
+    }
+
+    void setMixerSpread(double strength)
+    {
+        mixerSpread = strength < 0. ? 0. : (strength > 4. ? 4. : strength);
         nVddt = m_fmc.getNormalizedVddt();
     }
 
@@ -389,6 +406,20 @@ uint16_t Filter::clock(Voice& voice1, Voice& voice2, Voice& voice3)
     Vmix += (filt3 || voice3off) ? 0 : getNormalizedMixerVoice(wav3, env3);
     Vmix += filtE ? 0 : getNormalizedMixerVoice(extin, 0);
     Vmix += Vfilt;
+
+    if (unlikely(mixerSpread > 0.) && nMixIn > 1)
+    {
+        int32_t in[7];
+        int n = 0;
+        if (!filt1) in[n++] = getNormalizedMixerVoice(wav1, env1);
+        if (!filt2) in[n++] = getNormalizedMixerVoice(wav2, env2);
+        if (!(filt3 || voice3off)) in[n++] = getNormalizedMixerVoice(wav3, env3);
+        if (!filtE) in[n++] = getNormalizedMixerVoice(extin, 0);
+        if (lp) in[n++] = Vlp;
+        if (bp) in[n++] = Vbp;
+        if (hp) in[n++] = Vhp;
+        Vmix = spreadIndex(in, n, Vmix, mixerSpread);
+    }
 
     if (unlikely(leakOn))
     {

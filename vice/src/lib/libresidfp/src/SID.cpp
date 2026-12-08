@@ -761,6 +761,11 @@ void SID::setFilter6581SummerSpread(double strength)
     filter6581->setSummerSpread(strength);
 }
 
+void SID::setFilter6581MixerSpread(double strength)
+{
+    filter6581->setMixerSpread(strength);
+}
+
 void SID::setFilter6581VoiceRange(double scale)
 {
     config6581->setVoiceRange(scale);

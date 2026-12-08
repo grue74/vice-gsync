@@ -564,6 +564,13 @@ public:
     void setFilter6581SummerSpread(double strength);
 
     /**
+     * 6581 audio mixer input spread (0 = classic model): the summer spread's
+     * correction for the mixer; mixed filter modes and several unrouted
+     * voices come out quieter. Per chip, live.
+     */
+    void setFilter6581MixerSpread(double strength);
+
+    /**
      * Set strong P+S for 6581 model.
      */
     void enableStrongPS(bool enable);

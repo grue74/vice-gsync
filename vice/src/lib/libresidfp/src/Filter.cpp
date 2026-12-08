@@ -72,9 +72,15 @@ void Filter::updateMixing()
     if (hp) Nmix++;
 
     currentMixer = mixer + mixerIdx[Nmix];
+    nMixIn = Nmix;
 }
 
 int32_t Filter::spreadSummerIndex(const int32_t* in, int n, int32_t sum) const
+{
+    return spreadIndex(in, n, sum, summerSpread);
+}
+
+int32_t Filter::spreadIndex(const int32_t* in, int n, int32_t sum, double strength) const
 {
     // The table for n inputs is indexed by n * (average input). Find the
     // effective input vi' with n (b - vi')^2 = sum (b - v_k)^2, i.e.
@@ -87,7 +93,7 @@ int32_t Filter::spreadSummerIndex(const int32_t* in, int n, int32_t sum) const
         spread += d * d;
     }
     const double b_avg = nVddt - avg;
-    const double eff = nVddt - std::sqrt(b_avg * b_avg + summerSpread * spread / n);
+    const double eff = nVddt - std::sqrt(b_avg * b_avg + strength * spread / n);
     int32_t idx = static_cast<int32_t>(eff * n + 0.5);
     const int32_t top = (n << 16) - 1;
     if (idx < 0) idx = 0;

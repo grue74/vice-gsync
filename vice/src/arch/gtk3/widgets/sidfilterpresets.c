@@ -62,7 +62,7 @@ static const char *preset_resources[] = {
     "SidResidFilterC1", "SidResidFilterC2", "SidResid6581DacRatio",
     "SidResid6581Snake", "SidResidResonanceStrength", "SidResid6581OpampGain",
     "SidResid6581ResonanceQ", "SidResid6581WaveOffset", "SidResid6581VoiceRange",
-    "SidResid6581SummerSpread",
+    "SidResid6581SummerSpread", "SidResid6581MixerSpread",
     "SidResid6581CurveK0", "SidResid6581CurveK1", "SidResid6581CurveK2",
     "SidResid6581CurveK3", "SidResid6581CurveK4", "SidResid6581CurveK5",
     "SidResid6581CurveK6", "SidResid6581CurveK7", "SidResid6581CurveK8",
@@ -507,7 +507,7 @@ static const char * const profile_resources[] = {
     "SidResid6581FilterCurve", "SidResid6581FilterRange", "SidResid6581DacRatio",
     "SidResid6581Snake", "SidResid6581OpampGain", "SidResid6581ResonanceQ",
     "SidResid6581WaveOffset", "SidResid6581VoiceRange", "SidResid6581SummerSpread",
-    "SidResidResonanceStrength",
+    "SidResid6581MixerSpread", "SidResidResonanceStrength",
     "SidResidCombinedWaveformStrength", "SidResidFilterC1", "SidResidFilterC2",
     "SidResid6581CurveK0", "SidResid6581CurveK1", "SidResid6581CurveK2",
     "SidResid6581CurveK3", "SidResid6581CurveK4", "SidResid6581CurveK5",
@@ -821,18 +821,22 @@ static const chip_profile_t chip_profiles[] = {
       "SidResid6581DacSaturation=0" },
     /* The same chip with its cutoff map (snake, curve knots) refitted on 7 Dec
      * 2026 to the cutoff at resonance 0 and the resonance-15 sweeps of a warm test
-     * v10 recording; everything else as "6581R4AR 3488 grue". Warm tunes (17, Dune
-     * left out) 2.864 -> 2.786 (BMX 2.42 -> 1.97; Wizball, Gloria and Hard Track
-     * still a little better with "6581R4AR 3488 grue"). */
+     * v10 recording. 8 Dec 2026: refitted again with the mixer spread (mixed
+     * filter modes, test program 18), voice range and summer spread (drive),
+     * map and drive together; approved by ear. Warm tunes (18) 2.839 -> 2.721
+     * against "6581R4AR 3488 grue" (Dune 2.60 -> 2.12, Narzod 3.04 -> 2.50,
+     * BMX 2.53 -> 2.06; Wizball the same, Gloria scores a little worse but
+     * sounds closer). */
     { "6581R4AR 3488 grue map",
       "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;"
       "SidResid6581DacRatio=2120;SidResid6581DacSlope=1750;"
-      "SidResid6581VthOffset=1;SidResid6581Snake=816;SidResid6581OpampLoad=300;"
+      "SidResid6581VthOffset=1;SidResid6581Snake=801;SidResid6581OpampLoad=300;"
       "SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
-      "SidResid6581VoiceRange=1608;SidResid6581SummerSpread=1209;"
+      "SidResid6581VoiceRange=1705;SidResid6581SummerSpread=1491;"
+      "SidResid6581MixerSpread=450;"
       "SidResid6581CurveK0=325;SidResid6581CurveK1=-76;"
-      "SidResid6581CurveK2=-346;SidResid6581CurveK3=-491;"
-      "SidResid6581CurveK4=-653;SidResid6581CurveK5=-804;"
+      "SidResid6581CurveK2=-334;SidResid6581CurveK3=-491;"
+      "SidResid6581CurveK4=-669;SidResid6581CurveK5=-810;"
       "SidResid6581CurveK6=-836;SidResid6581CurveK7=69;"
       "SidResid6581CurveK8=-207;SidResid6581DacSaturation=0" },
     /* The user's own MOS 6581R4AR 3488, long dead: the user recorded it in

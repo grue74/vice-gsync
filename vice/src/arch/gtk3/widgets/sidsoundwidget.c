@@ -54,6 +54,7 @@
  * $VICERES SidResid6581WaveOffset      all
  * $VICERES SidResid6581VoiceRange      all
  * $VICERES SidResid6581SummerSpread    all
+ * $VICERES SidResid6581MixerSpread     all
  * $VICERES SidResidResonanceStrength   all
  *
  * $VICERES Sid2AddressStart            all
@@ -225,6 +226,10 @@ static const slider_t fp_sliders_6581[] = {
       (double)RESIDFP_6581_SUMMER_SPREAD_MIN / RESIDFP_6581_SUMMER_SPREAD_ONE,
       (double)RESIDFP_6581_SUMMER_SPREAD_MAX / RESIDFP_6581_SUMMER_SPREAD_ONE,
       RESIDFP_6581_SUMMER_SPREAD_MIN, RESIDFP_6581_SUMMER_SPREAD_MAX, 0.01f },
+    { "6581 mixer spread", "SidResid6581MixerSpread",        "%1.2f",
+      (double)RESIDFP_6581_MIXER_SPREAD_MIN / RESIDFP_6581_MIXER_SPREAD_ONE,
+      (double)RESIDFP_6581_MIXER_SPREAD_MAX / RESIDFP_6581_MIXER_SPREAD_ONE,
+      RESIDFP_6581_MIXER_SPREAD_MIN, RESIDFP_6581_MIXER_SPREAD_MAX, 0.01f },
     { NULL,            NULL,                     NULL,          0,    0, 0,    0, 0 }
 };
 

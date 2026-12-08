@@ -28,6 +28,7 @@
  * $VICERES SidResid6581WaveOffset  vsid
  * $VICERES SidResid6581VoiceRange  vsid
  * $VICERES SidResid6581SummerSpread  vsid
+ * $VICERES SidResid6581MixerSpread   vsid
  * $VICERES SidFilters              vsid
  * $VICERES SidEngine               vsid
  * $VICERES SidModel                vsid
@@ -260,6 +261,13 @@ static const mixer_scale_t fp_scales_6581[] = {
       " its own: extra distortion that grows with how different the inputs"
       " are, so with several voices through the filter. 0.73 fits real 6581R4"
       " chips driven hard (6581R4 Distorted). Applies while playing." },
+    { "Mixer spread", "SidResid6581MixerSpread", "%1.2f",
+      RESIDFP_6581_MIXER_SPREAD_MIN, RESIDFP_6581_MIXER_SPREAD_MAX,
+      (double)RESIDFP_6581_MIXER_SPREAD_MIN / RESIDFP_6581_MIXER_SPREAD_ONE,
+      (double)RESIDFP_6581_MIXER_SPREAD_MAX / RESIDFP_6581_MIXER_SPREAD_ONE, 0.01,
+      "The same for the 6581 output mixer: higher mixes several filter modes"
+      " (LP+BP, all three) and several unfiltered voices quieter, as real"
+      " chips do. Applies while playing." },
     { NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL }
 };
 

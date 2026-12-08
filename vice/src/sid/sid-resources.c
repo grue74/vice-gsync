@@ -105,6 +105,7 @@ static int sid_residfp_6581_voice_dc;
 static int sid_residfp_6581_dac_saturation;
 static int sid_residfp_6581_summer_shift;
 static int sid_residfp_6581_summer_spread;
+static int sid_residfp_6581_mixer_spread;
 static int sid_residfp_6581_resonance_q;
 static int sid_residfp_6581_wave_offset;
 static int sid_residfp_6581_curve_knot[RESIDFP_6581_CURVE_KNOTS];
@@ -660,6 +661,19 @@ static int set_sid_residfp_6581_summer_spread(int val, void *param)
     return 0;
 }
 
+/* 6581 audio mixer spread: live */
+static int set_sid_residfp_6581_mixer_spread(int val, void *param)
+{
+    if (val < RESIDFP_6581_MIXER_SPREAD_MIN) {
+        val = RESIDFP_6581_MIXER_SPREAD_MIN;
+    } else if (val > RESIDFP_6581_MIXER_SPREAD_MAX) {
+        val = RESIDFP_6581_MIXER_SPREAD_MAX;
+    }
+    sid_residfp_6581_mixer_spread = val;
+    residfp_set_mixer_spread(val);
+    return 0;
+}
+
 /* 6581 snake resistor W/L scale: applied live, no SID re-init */
 static int set_sid_residfp_6581_snake(int val, void *param)
 {
@@ -934,6 +948,8 @@ static const resource_int_t residfp_resources_int[] = {
       &sid_residfp_6581_summer_shift, set_sid_residfp_6581_summer_shift, NULL },
     { "SidResid6581SummerSpread", RESIDFP_6581_SUMMER_SPREAD_DEFAULT, RES_EVENT_NO, NULL,
       &sid_residfp_6581_summer_spread, set_sid_residfp_6581_summer_spread, NULL },
+    { "SidResid6581MixerSpread", RESIDFP_6581_MIXER_SPREAD_DEFAULT, RES_EVENT_NO, NULL,
+      &sid_residfp_6581_mixer_spread, set_sid_residfp_6581_mixer_spread, NULL },
     { "SidResid6581ResonanceQ", RESIDFP_6581_RESONANCE_Q_DEFAULT, RES_EVENT_NO, NULL,
       &sid_residfp_6581_resonance_q, set_sid_residfp_6581_resonance_q, NULL },
     { "SidResid6581WaveOffset", RESIDFP_6581_WAVE_OFFSET_DEFAULT, RES_EVENT_NO, NULL,
