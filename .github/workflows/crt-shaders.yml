@@ -1,8 +1,9 @@
 name: CRT shaders and macOS source builds
 on:
-  push:
-    branches: [main]
-  pull_request:
+  # Only when a release (with its Windows binary) is published, or by hand:
+  # macOS runners are scarce, and every push was failing in the queue.
+  release:
+    types: [published]
   workflow_dispatch:
 
 permissions:
