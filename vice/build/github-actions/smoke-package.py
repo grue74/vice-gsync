@@ -17,6 +17,18 @@ def smoke(directory, binaries):
         run(*prefix, str(binaries / name), "--version", cwd=directory)
 
 
+# Ref: https://svn.code.sf.net/p/vice-emu/code/testprogs/SID (busvalue, osc3-wave0); each exits 0 via -debugcart
+# when the SID reads match the chosen engine. The testbench runs every test with -warp.
+SID_READS_IN_WARP = {"busvalue.prg": 5500000, "osc3-wave0.prg": 15000000}
+
+
+def sid_reads_in_warp(directory, binaries):
+    testprogs = Path(__file__).resolve().with_name("testprogs")
+    for name, cycles in SID_READS_IN_WARP.items():
+        run("xvfb-run", "-a", str(binaries / "x64sc"), "-default", "-warp", "-debugcart", "-console",
+            "-sounddev", "dummy", "-limitcycles", str(cycles), str(testprogs / name), cwd=directory)
+
+
 def check_metal_library(library, work):
     renderer = Path(__file__).resolve().parents[2] / "src/arch/gtk3"
     probe = work / "metal-library-test"
@@ -39,6 +51,7 @@ def main():
             run("tar", "-xzf", str(asset), "-C", str(work))
             directory, = work.iterdir()
             smoke(directory, directory / "bin")
+            sid_reads_in_warp(directory, directory / "bin")
         elif asset.name.endswith(".tar.gz") and platform.system() == "Darwin":
             run("tar", "-xzf", str(asset), "-C", str(work))
             app, = work.glob("*/VICE.app")

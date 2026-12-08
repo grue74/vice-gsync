@@ -1,0 +1,31 @@
+name: Homebrew tap freshness
+on:
+  release:
+    types: [published]
+  pull_request:
+    paths:
+      - .github/workflows/tap-freshness.yml
+      - vice/build/github-actions/check-tap.py
+      - vice/build/github-actions/test_check_tap.py
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.repository == 'muhmi/vice-gsync' && !startsWith(github.event.release.tag_name, 'brew-tap-test-')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: python3 -m unittest discover -s vice/build/github-actions -p test_check_tap.py
+      - name: Require tap main to match the published release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          if [ -n "$RELEASE_TAG" ]; then
+            python3 vice/build/github-actions/check-tap.py "$RELEASE_TAG"
+          else
+            python3 vice/build/github-actions/check-tap.py
+          fi

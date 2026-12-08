@@ -109,10 +109,10 @@ static GtkWidget *warp_fastsid_row(void)
         "Use the fast FastSID engine in warp mode (warp much faster with reSID / reSIDfp)");
     gtk_widget_set_tooltip_text(check,
         "While warp runs, the SID is emulated by FastSID instead of reSID or "
-        "reSIDfp: warp runs about 70 % faster with reSIDfp, and the SID still "
-        "answers its registers (random numbers from voice 3 keep working), "
-        "unlike with sound emulation off in warp. The chosen engine comes back "
-        "when warp ends. Hardware SIDs are not affected.");
+        "reSIDfp: warp runs faster with reSIDfp, but reads of the SID (voice 3 "
+        "oscillator and envelope, open bus) come from FastSID, so programs "
+        "that read them can behave differently in warp. The chosen engine "
+        "comes back when warp ends. Hardware SIDs are not affected.");
     gtk_widget_set_margin_top(check, 8);
     return check;
 }
