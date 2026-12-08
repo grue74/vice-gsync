@@ -703,6 +703,22 @@ static const chip_profile_t chip_profiles[] = {
       "SidResid6581CurveK5=-79;SidResid6581CurveK6=145;SidResid6581CurveK7=1000;"
       "SidResid6581CurveK8=1000;SidResid6581DacSlope=1839;SidResid6581VthOffset=-220;"
       "SidResid6581DacSaturation=0" },
+    /* The same chip refitted on 8 Dec 2026: the cutoff map (snake, curve knots),
+     * the drive (voice range, summer spread) and the mixer spread (mixed filter
+     * modes, test program 18) together, to a warm test v10 recording; approved
+     * by ear. Warm tunes (18) 2.289 -> 2.095 against "6581 1185 grue", better
+     * on 17 (Game Over 1.85 -> 1.28, Dune 2.60 -> 2.11, Wizball 2.81 -> 2.45,
+     * Gloria 2.31 -> 2.01; 4-Mat's Filter 3.00 -> 3.18). */
+    { "6581 1185 grue map",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2238;"
+      "SidResid6581Snake=1164;SidResid6581OpampGain=909;SidResid6581ResonanceQ=1195;"
+      "SidResid6581WaveOffset=1600;SidResid6581VoiceRange=1703;"
+      "SidResid6581SummerSpread=1688;SidResid6581MixerSpread=1000;"
+      "SidResid6581CurveK0=425;SidResid6581CurveK1=149;"
+      "SidResid6581CurveK2=-127;SidResid6581CurveK3=-365;SidResid6581CurveK4=-528;"
+      "SidResid6581CurveK5=-679;SidResid6581CurveK6=-755;SidResid6581CurveK7=1000;"
+      "SidResid6581CurveK8=1000;SidResid6581DacSlope=1839;SidResid6581VthOffset=-220;"
+      "SidResid6581DacSaturation=0" },
     /* A real MOS 6581 CBM 2185; KOREA AH195852 3 (chip 11 of the fork's test
      * recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: the
      * 1983-85 chips' shared circuit fit with this chip's own values. Filter test

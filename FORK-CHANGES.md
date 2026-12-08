@@ -573,8 +573,10 @@ reSIDfp used one value for both capacitors.
   deeper (chip 13: 10.2 dB below the parts' power sum, the model 7.9).
   "6581R4AR 3488 grue map" was refitted with it (0.45, with voice range,
   summer spread and the cutoff map; warm tunes 2.839 -> 2.721 against
-  "6581R4AR 3488 grue") and approved by ear; the other profiles keep 0
-  until they are refitted.
+  "6581R4AR 3488 grue") and approved by ear. New profile "6581 1185 grue
+  map" (chip 6) refitted the same way (mixer spread 1.0; warm tunes 2.289
+  -> 2.095 against "6581 1185 grue", better on 17 of 18), also approved by
+  ear; the other profiles keep 0 until they are refitted.
 - **6581 voice range**: the swing of the voice signals at the filter
   summer and the mixer, as a multiple of reSIDfp's 1.5 V (its source says
   "FIXME should theoretically be ~3,571V"). Resource
