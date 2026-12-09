@@ -42,13 +42,15 @@
  *
  * Level 1: vice-gsync 3.10-gsync-16 (the 31 resources of profile_resources[]
  * on 3 Dec 2026, DAC saturation setting included).
+ * Level 2: vice-gsync 3.10-gsync-20 (+ SidResid6581MixerSpread, 8 Dec 2026; a
+ * level 1 file sets it to 0 = the old sound).
  */
-#define SID_PROFILE_LEVEL 1
+#define SID_PROFILE_LEVEL 2
 
 /** \brief  First vice-gsync release with this level (written into exported
  *          files, shown by older builds that refuse them): keep in step with
  *          SID_PROFILE_LEVEL */
-#define SID_PROFILE_RELEASE "3.10-gsync-16"
+#define SID_PROFILE_RELEASE "3.10-gsync-20"
 
 /** \brief  Largest profile file read (bytes) */
 #define SID_PROFILE_MAX_FILE    65536

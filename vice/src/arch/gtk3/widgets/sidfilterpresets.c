@@ -842,18 +842,24 @@ static const chip_profile_t chip_profiles[] = {
      * map and drive together; approved by ear. Warm tunes (18) 2.839 -> 2.721
      * against "6581R4AR 3488 grue" (Dune 2.60 -> 2.12, Narzod 3.04 -> 2.50,
      * BMX 2.53 -> 2.06; Wizball the same, Gloria scores a little worse but
-     * sounds closer). */
+     * sounds closer). 9 Dec 2026: polished against period doubling (the model
+     * dropped Wizball's lead an octave, a real 6581 doesn't): a penalty for a
+     * half-frequency undertone in the mixed filter-mode test (program 17),
+     * which the real chip never shows; snake, drive and knots moved a little.
+     * Warm tunes 2.721 -> 2.691, better on 11 of 18; Wizball's undertone
+     * bursts weaker (11-13 s -20 -> -35 dB re the lead, real -40..-44; 5 s
+     * -26 -> -30, real -60); approved by ear. */
     { "6581R4AR 3488 grue map",
       "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;"
       "SidResid6581DacRatio=2120;SidResid6581DacSlope=1750;"
-      "SidResid6581VthOffset=1;SidResid6581Snake=801;SidResid6581OpampLoad=300;"
+      "SidResid6581VthOffset=1;SidResid6581Snake=865;SidResid6581OpampLoad=300;"
       "SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
-      "SidResid6581VoiceRange=1705;SidResid6581SummerSpread=1491;"
+      "SidResid6581VoiceRange=1640;SidResid6581SummerSpread=1622;"
       "SidResid6581MixerSpread=450;"
-      "SidResid6581CurveK0=325;SidResid6581CurveK1=-76;"
-      "SidResid6581CurveK2=-334;SidResid6581CurveK3=-491;"
-      "SidResid6581CurveK4=-669;SidResid6581CurveK5=-810;"
-      "SidResid6581CurveK6=-836;SidResid6581CurveK7=69;"
+      "SidResid6581CurveK0=244;SidResid6581CurveK1=24;"
+      "SidResid6581CurveK2=-308;SidResid6581CurveK3=-486;"
+      "SidResid6581CurveK4=-659;SidResid6581CurveK5=-804;"
+      "SidResid6581CurveK6=-848;SidResid6581CurveK7=69;"
       "SidResid6581CurveK8=-207;SidResid6581DacSaturation=0" },
     /* The user's own MOS 6581R4AR 3488, long dead: the user recorded it in
      * 2008 and Antti Lankila analysed the recording into a cutoff curve

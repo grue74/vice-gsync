@@ -577,6 +577,15 @@ reSIDfp used one value for both capacitors.
   map" (chip 6) refitted the same way (mixer spread 1.0; warm tunes 2.289
   -> 2.095 against "6581 1185 grue", better on 17 of 18), also approved by
   ear; the other profiles keep 0 until they are refitted.
+  2026-12-09: "6581R4AR 3488 grue map" polished against period doubling.
+  The model sometimes dropped Wizball's lead an octave (a half-frequency
+  undertone; reported for a 6581R3 4383 at
+  https://locu64.github.io/wizball-4383-report/); real chips never show it
+  in test program 17. A penalty for that undertone in the fit moved the
+  snake, voice range, summer spread and knots a little: warm tunes 2.721
+  -> 2.691 (better on 11 of 18), Wizball's undertone bursts weaker (-20
+  -> -35 dB re the lead at 11-13 s; the one at 5 s -26 -> -30, the real
+  chip -60), approved by ear.
 - **6581 voice range**: the swing of the voice signals at the filter
   summer and the mixer, as a multiple of reSIDfp's 1.5 V (its source says
   "FIXME should theoretically be ~3,571V"). Resource
@@ -739,7 +748,8 @@ reSIDfp used one value for both capacitors.
   setting is written, defaults too), so custom profiles can be shared; the
   file is read back with the same checks before it is written.
   **Compatibility:** each build has a profile level (`SID_PROFILE_LEVEL` in
-  `sidprofilefile.h`, 1 = this release); a file that needs a higher level is
+  `sidprofilefile.h`; 1 = 3.10-gsync-16, 2 = 3.10-gsync-20, which added the
+  mixer spread); a file that needs a higher level is
   refused with the release it needs, so an older VICE never plays a newer
   profile with a different sound. The level goes up whenever a profile
   setting is added or a setting's range, scale or sound changes. A file is

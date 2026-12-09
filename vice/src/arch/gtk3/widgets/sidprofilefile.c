@@ -6,7 +6,7 @@
  *
  * \code
  * <?xml version="1.0" encoding="UTF-8"?>
- * <vice-sid-profile level="1" release="3.10-gsync-16">
+ * <vice-sid-profile level="2" release="3.10-gsync-20">
  *   <name>6581 0784 Trurl</name>
  *   <chip>MOS 6581 0784 KOREA AH065103</chip>
  *   <description>Free text.</description>
