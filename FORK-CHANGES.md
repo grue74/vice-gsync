@@ -725,6 +725,14 @@ reSIDfp used one value for both capacitors.
   Hard Track still a little better with the released profile), 1283 2.511 ->
   2.456. The 0586 map is fitted to Rixa's v10 recording (cutoff error at
   resonance 0 0.17 -> 0.05 octaves); no tunes of that chip to check it on.
+- **6581R4AR 4486 Trurl** chip profile (2026-12-10): chip 25, a MOS
+  6581R4AR 4486 recorded by Trurl in a PAL C128 with SID TEST V11.
+  Started from "6581R4AR 3488 grue map"; the cutoff map, the summer spread
+  and the mixer spread fitted to the recording (fit error 0.50 -> 0.26,
+  where the other chips' fits reach 0.10-0.14: the drive and band-pass
+  rows stay furthest off). The highest cutoff floor of the R4ARs measured,
+  then a slow rise. No tunes recorded on the chip; Wizball #4 renders
+  without period doubling.
 - **Fix: the 8580 filter curve setting (SidResid8580FilterCurve) did
   nothing** on a plain 8580 (2026-12-03): upstream's `residfp_init()` passed
   it to the 6581 filter for model 1, so only "8580 + digi boost" used it.

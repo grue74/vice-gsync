@@ -878,6 +878,27 @@ static const chip_profile_t chip_profiles[] = {
       "SidResid6581CurveK1=-101;SidResid6581CurveK2=-277;SidResid6581CurveK3=-472;"
       "SidResid6581CurveK4=-603;SidResid6581CurveK5=-954;SidResid6581CurveK6=-855;"
       "SidResid6581CurveK7=-156;SidResid6581CurveK8=93;SidResid6581DacSaturation=0" },
+    /* A real MOS 6581R4AR 4486 14 105; HONG KONG HH422105 HC-30 (chip 25 of
+     * the fork's test recordings), recorded by Trurl in a PAL C128 (board
+     * REV 7) with SID TEST V11, 9 Dec 2026. Started from "6581R4AR 3488 grue
+     * map" (the same type); the cutoff map (snake, curve knots), the drive
+     * (summer spread) and the mixer spread fitted to the recording, the rest
+     * kept: fit error 0.50 -> 0.26 (the other chips' fits reach 0.10-0.14; the
+     * drive and bandpass rows stay furthest off). The highest cutoff floor of
+     * the R4ARs measured (FC 256 ~770 Hz, chip 13 ~400 Hz), then a slow rise.
+     * No tune recordings of this chip; Wizball #4 shows no period doubling. */
+    { "6581R4AR 4486 Trurl",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;"
+      "SidResid6581DacRatio=2120;SidResid6581DacSlope=1750;"
+      "SidResid6581VthOffset=1;SidResid6581Snake=1884;SidResid6581OpampLoad=300;"
+      "SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
+      "SidResid6581VoiceRange=1640;SidResid6581SummerSpread=1903;"
+      "SidResid6581MixerSpread=1300;"
+      "SidResid6581CurveK0=144;SidResid6581CurveK1=124;"
+      "SidResid6581CurveK2=-108;SidResid6581CurveK3=-311;"
+      "SidResid6581CurveK4=-609;SidResid6581CurveK5=-829;"
+      "SidResid6581CurveK6=-848;SidResid6581CurveK7=169;"
+      "SidResid6581CurveK8=-207;SidResid6581DacSaturation=0" },
     { NULL, NULL }
 };
 
