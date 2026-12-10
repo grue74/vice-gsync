@@ -742,6 +742,28 @@ reSIDfp used one value for both capacitors.
   rows stay furthest off). The highest cutoff floor of the R4ARs measured,
   then a slow rise. No tunes recorded on the chip; Wizball #4 renders
   without period doubling.
+- **Filter windows: an "Experimental" section** (2026-12-10). The reSIDfp
+  settings that no chip profile uses are in a closed "Experimental (no chip
+  profile uses these)" section at the bottom of the filter windows (VSID,
+  Settings > Audio > SID > Filter settings..., and the extra SIDs' editor):
+  6581 filter curve (the curve knots replaced it), resonance strength,
+  filter capacitors C1/C2 with their presets, and the old 2200 pF
+  capacitors. The settings work as before. Also fixed: the VSID filter
+  window had room for 12 sliders but 13 since "Mixer spread", so the C2
+  slider was missing there.
+- **Profile list cut from 29 to 16: one profile per measured chip**
+  (2026-12-10, after v3.10-gsync-21). Retired: the eight profiles fitted
+  to music alone before the test program existed (6581R3, 6581R3
+  Spijkerhoek, 6581R3 (5 tunes), 6581R3 Wizball, 6581R4, 6581R4 Barbarian,
+  6581R4 Hard Track, 6581R4 Distorted; "6581R4" also dropped Wizball #4's
+  lead an octave), and the first fits of the five chips that have a later
+  refit. Those refits lose the " map" suffix: "6581 1283 grue", "6581 1185
+  grue", "6581 2185 grue", "6581 0586 Rixa" and "6581R4AR 3488 grue" are
+  now what "... map" was in gsync-18..21. A saved profile name that is
+  gone only clears the name shown; the filter settings themselves are
+  saved separately and stay (so after an update, pick the
+  profile again to get the refit). Every retired profile is still an XML file
+  to import (sidtest page).
 - **Fix: the 8580 filter curve setting (SidResid8580FilterCurve) did
   nothing** on a plain 8580 (2026-12-03): upstream's `residfp_init()` passed
   it to the 6581 filter for model 1, so only "8580 + digi boost" used it.

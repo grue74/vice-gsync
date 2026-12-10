@@ -521,88 +521,29 @@ static const char * const profile_resources[] = {
 
 /** \brief  Chip profiles, fitted to recordings of real chips
  *
- * Fitted with the fork's fit tools (vice/out/fitwork): reSIDfp renders of the
- * tunes compared with the recordings, first 50 s of each, spectrum over time.
+ * Each one is a real chip, fitted with the fork's fit tools
+ * (vice/out/fitwork) to its recording of the frame-exact SID test program.
  */
 static const chip_profile_t chip_profiles[] = {
     { "reSIDfp default", "" },
-    /* 6581R3: F1 Simulator, Lightforce (Rob Hubbard), Shades (Chris Huelsbeck);
-     * snake resistor set by ear to x0.50 (the fit gave x1.52) */
-    { "6581R3",
-      "SidResid6581Snake=500;SidResid6581OpampGain=909;SidResid6581CurveK1=100;"
-      "SidResid6581CurveK2=-200;SidResid6581CurveK3=-200" },
-    /* 6581R3 fitted to Spijkerhoek alone (Edwin van Santen), started from the
-     * 6581R3 fit: score 2.166 vs 2.298 (6581R3) and 2.643 (reSIDfp default) */
-    { "6581R3 Spijkerhoek",
-      "SidResid6581Snake=1521;SidResid6581OpampGain=954;SidResid6581CurveK1=-400;"
-      "SidResid6581CurveK2=-300;SidResid6581CurveK3=-200" },
-    /* 6581R3 fitted to all five 6581R1 recordings together (F1 Simulator,
-     * Lightforce, Shades, Spijkerhoek, Wizball #4), started from the Wizball
-     * fit: mean 2.756 vs 3.022 ("6581R3") and 3.077 (reSIDfp default) */
-    { "6581R3 (5 tunes)",
-      "SidResid6581FilterRange=460;SidResid6581DacRatio=2300;SidResid6581Snake=2313;"
-      "SidResid6581OpampGain=826;SidResid6581ResonanceQ=1464;SidResid6581WaveOffset=1344;"
-      "SidResid6581CurveK1=-700;SidResid6581CurveK2=-550;SidResid6581CurveK3=-200;"
-      "SidResid6581VoiceRange=1949;SidResid6581SummerSpread=150" },
-    /* 6581R3 fitted to Wizball #4 alone (Martin Galway; one voice through all
-     * three filter outputs at resonance 15; the recording's tempo is 2.6 %
-     * slower than the rip): score 3.472 vs 4.620 (reSIDfp default) */
-    { "6581R3 Wizball",
-      "SidResid6581FilterRange=460;SidResid6581DacRatio=2300;SidResid6581OpampGain=826;"
-      "SidResid6581ResonanceQ=1464;SidResid6581WaveOffset=1280;SidResid6581CurveK1=-700;"
-      "SidResid6581CurveK2=-550;SidResid6581VoiceRange=1949" },
-    /* 6581R4: Hard Track, Dune's K Remix, BMX Kidz #4 ("6581R4 (3 tunes, v2)") */
-    { "6581R4",
-      "SidResid6581FilterCurve=57;SidResid6581FilterRange=749;SidResid6581DacRatio=2250;"
-      "SidResid6581Snake=778;SidResid6581OpampGain=868;SidResid6581ResonanceQ=1277;"
-      "SidResid6581WaveOffset=544;SidResid6581CurveK1=100;SidResid6581CurveK2=100;"
-      "SidResid6581CurveK3=-150;SidResid6581CurveK4=-25;SidResid6581CurveK5=-12;"
-      "SidResid6581CurveK6=50;SidResid6581CurveK8=25" },
-    /* 6581R4 fitted to Barbarian #3 alone (Richard Joseph; one voice through
-     * the lowpass, mostly at resonance 0; the recording's tempo wanders,
-     * ~0.7 % faster than the rip), started from "6581R4": score 2.573 vs
-     * 2.848 ("6581R4") and 3.255 (reSIDfp default) */
-    { "6581R4 Barbarian",
-      "SidResid6581FilterCurve=57;SidResid6581FilterRange=749;SidResid6581DacRatio=2250;"
-      "SidResid6581Snake=677;SidResid6581OpampGain=868;SidResid6581ResonanceQ=1405;"
-      "SidResid6581WaveOffset=544;SidResid6581CurveK1=-100;SidResid6581CurveK2=-100;"
-      "SidResid6581CurveK3=-150;SidResid6581CurveK4=-25;SidResid6581CurveK5=-12;"
-      "SidResid6581CurveK6=50;SidResid6581CurveK8=25;SidResid6581VoiceRange=1611" },
-    /* 6581R4 fitted to Hard Track alone ("Hard Track R4") */
-    { "6581R4 Hard Track",
-      "SidResid6581FilterCurve=57;SidResid6581FilterRange=749;SidResid6581DacRatio=2250;"
-      "SidResid6581Snake=778;SidResid6581OpampGain=816;SidResid6581ResonanceQ=1277;"
-      "SidResid6581WaveOffset=768" },
-    /* 6581R4 with a filter driven hard (several voices through it, resonance
-     * 15): Anal'ogue, Ode to C64 (Jeff), Gloria (Mitch & Dane). Fitted with
-     * the summer spread and voice range: score 2.569 vs 2.903 without them
-     * and 3.156 with "6581R4" */
-    { "6581R4 Distorted",
-      "SidResid6581FilterCurve=57;SidResid6581FilterRange=749;SidResid6581DacRatio=2400;"
-      "SidResid6581Snake=724;SidResid6581OpampGain=932;SidResid6581ResonanceQ=914;"
-      "SidResid6581WaveOffset=864;SidResid6581CurveK1=200;SidResid6581CurveK2=200;"
-      "SidResid6581CurveK3=100;SidResid6581CurveK4=75;SidResid6581CurveK5=-12;"
-      "SidResid6581CurveK6=-100;SidResid6581CurveK8=25;SidResid6581VoiceRange=788;"
-      "SidResid6581SummerSpread=725" },
+    /* Retired on 10 Dec 2026 (after v3.10-gsync-21): the eight profiles fitted
+     * to music alone, before the test program ("6581R3", "6581R3 Spijkerhoek",
+     * "6581R3 (5 tunes)", "6581R3 Wizball", "6581R4", "6581R4 Barbarian",
+     * "6581R4 Hard Track", "6581R4 Distorted"), and the first fits of the
+     * five chips that were refitted later. Those refits were called
+     * "... map" up to gsync-21 and have the plain name now. Every retired
+     * profile is still an XML file to import (sidtest page, and the gsync-21
+     * sources). */
     /* A real MOS 6581 1283; KOREA AH112716 (chip 3 of the fork's test
      * recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: fitted
      * to the frame-exact filter test. Filter test 4.05 -> 1.75 dB; six tunes
      * recorded on the chip, not used in the fit, 3.68 -> 2.59 dB (reSIDfp
      * default -> this). */
-    { "6581 1283 grue",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2288;"
-      "SidResid6581Snake=1069;SidResid6581OpampGain=826;SidResid6581ResonanceQ=1195;"
-      "SidResid6581WaveOffset=1648;SidResid6581VoiceRange=1429;"
-      "SidResid6581SummerSpread=1125;SidResid6581CurveK0=200;SidResid6581CurveK1=174;"
-      "SidResid6581CurveK2=-27;SidResid6581CurveK3=-278;SidResid6581CurveK4=-403;"
-      "SidResid6581CurveK5=221;SidResid6581CurveK6=145;SidResid6581CurveK7=1000;"
-      "SidResid6581CurveK8=1000;SidResid6581DacSlope=1839;SidResid6581VthOffset=-95;"
-      "SidResid6581DacSaturation=0" },
     /* The same chip with its cutoff map (filter range, snake, curve knots) refitted
      * on 7 Dec 2026 to the cutoff at resonance 0 and the resonance-15 sweeps of a
-     * warm test v10 recording; everything else as "6581 1283 grue". Warm tunes
+     * warm test v10 recording; everything else as the first fit. Warm tunes
      * (17, Dune left out) 2.511 -> 2.456. */
-    { "6581 1283 grue map",
+    { "6581 1283 grue",
       "SidResid6581FilterCurve=0;SidResid6581FilterRange=660;"
       "SidResid6581DacRatio=2288;SidResid6581Snake=954;"
       "SidResid6581OpampGain=826;SidResid6581ResonanceQ=1195;"
@@ -694,22 +635,13 @@ static const chip_profile_t chip_profiles[] = {
      * to the frame-exact filter test. Filter test 5.33 -> 1.93 dB; six tunes
      * recorded on the chip, not used in the fit, 4.43 -> 2.33 dB (reSIDfp
      * default -> this). */
-    { "6581 1185 grue",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2238;"
-      "SidResid6581Snake=1039;SidResid6581OpampGain=909;SidResid6581ResonanceQ=1195;"
-      "SidResid6581WaveOffset=1600;SidResid6581VoiceRange=1772;"
-      "SidResid6581SummerSpread=1350;SidResid6581CurveK0=400;SidResid6581CurveK1=124;"
-      "SidResid6581CurveK2=-177;SidResid6581CurveK3=-390;SidResid6581CurveK4=-728;"
-      "SidResid6581CurveK5=-79;SidResid6581CurveK6=145;SidResid6581CurveK7=1000;"
-      "SidResid6581CurveK8=1000;SidResid6581DacSlope=1839;SidResid6581VthOffset=-220;"
-      "SidResid6581DacSaturation=0" },
     /* The same chip refitted on 8 Dec 2026: the cutoff map (snake, curve knots),
      * the drive (voice range, summer spread) and the mixer spread (mixed filter
      * modes, test program 18) together, to a warm test v10 recording; approved
-     * by ear. Warm tunes (18) 2.289 -> 2.095 against "6581 1185 grue", better
+     * by ear. Warm tunes (18) 2.289 -> 2.095 against the first fit, better
      * on 17 (Game Over 1.85 -> 1.28, Dune 2.60 -> 2.11, Wizball 2.81 -> 2.45,
      * Gloria 2.31 -> 2.01; 4-Mat's Filter 3.00 -> 3.18). */
-    { "6581 1185 grue map",
+    { "6581 1185 grue",
       "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2238;"
       "SidResid6581Snake=1164;SidResid6581OpampGain=909;SidResid6581ResonanceQ=1195;"
       "SidResid6581WaveOffset=1600;SidResid6581VoiceRange=1703;"
@@ -724,20 +656,11 @@ static const chip_profile_t chip_profiles[] = {
      * 1983-85 chips' shared circuit fit with this chip's own values. Filter test
      * 4.86 -> 2.30 dB; six tunes recorded on the chip, not used in the fit, 4.51
      * -> 2.67 dB (reSIDfp default -> this). */
-    { "6581 2185 grue",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=300;SidResid6581DacRatio=2238;"
-      "SidResid6581Snake=2122;SidResid6581OpampGain=909;SidResid6581ResonanceQ=988;"
-      "SidResid6581WaveOffset=1568;SidResid6581VoiceRange=1772;"
-      "SidResid6581SummerSpread=1200;SidResid6581CurveK0=200;SidResid6581CurveK1=-76;"
-      "SidResid6581CurveK2=-227;SidResid6581CurveK3=-278;SidResid6581CurveK4=-303;"
-      "SidResid6581CurveK5=321;SidResid6581CurveK6=145;SidResid6581CurveK7=69;"
-      "SidResid6581CurveK8=-207;SidResid6581DacSlope=1839;SidResid6581VthOffset=-80;"
-      "SidResid6581DacSaturation=0" },
     /* The same chip with its cutoff map (snake, curve knots) refitted on 7 Dec
      * 2026 to the cutoff at resonance 0 and the resonance-15 sweeps of a warm test
-     * v10 recording; everything else as "6581 2185 grue". Warm tunes (17, Dune
+     * v10 recording; everything else as the first fit. Warm tunes (17, Dune
      * left out) 2.673 -> 2.512 (BMX 1.84 -> 1.75, Hard Track 2.93 -> 2.24). */
-    { "6581 2185 grue map",
+    { "6581 2185 grue",
       "SidResid6581FilterCurve=0;SidResid6581FilterRange=300;"
       "SidResid6581DacRatio=2238;SidResid6581Snake=1705;"
       "SidResid6581OpampGain=909;SidResid6581ResonanceQ=988;"
@@ -752,20 +675,11 @@ static const chip_profile_t chip_profiles[] = {
     /* A real MOS 6581 0586 (chip 19 of the fork's test recordings, recorded by
      * Rixa), 2026-12-03: fitted to the frame-exact filter test. Filter test 5.05
      * -> 1.84 dB (reSIDfp default -> this). */
-    { "6581 0586 Rixa",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2213;"
-      "SidResid6581Snake=923;SidResid6581OpampGain=826;SidResid6581ResonanceQ=1141;"
-      "SidResid6581WaveOffset=1584;SidResid6581VoiceRange=1572;"
-      "SidResid6581SummerSpread=1275;SidResid6581CurveK0=200;SidResid6581CurveK1=74;"
-      "SidResid6581CurveK2=-2;SidResid6581CurveK3=-228;SidResid6581CurveK4=-403;"
-      "SidResid6581CurveK5=-603;SidResid6581CurveK6=-753;SidResid6581CurveK7=-903;"
-      "SidResid6581CurveK8=-703;SidResid6581DacSlope=1839;SidResid6581VthOffset=20;"
-      "SidResid6581DacSaturation=0" },
     /* The same chip with its cutoff map (snake, curve knots) refitted on 7 Dec
      * 2026 to Rixa's test v10 recording (SIDFX, PAL C64 250425): cutoff error at
      * resonance 0 0.17 -> 0.05 octaves, resonance-15 sweeps as before; everything
-     * else as "6581 0586 Rixa". No tune recordings of this chip to check it on. */
-    { "6581 0586 Rixa map",
+     * else as the first fit. No tune recordings of this chip to check it on. */
+    { "6581 0586 Rixa",
       "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;"
       "SidResid6581DacRatio=2213;SidResid6581Snake=794;"
       "SidResid6581OpampGain=826;SidResid6581ResonanceQ=1141;"
@@ -826,21 +740,12 @@ static const chip_profile_t chip_profiles[] = {
      * with the level as on the chip). Filter test 5.50 -> 2.30 dB; whole
      * songs on nine real 6581R4 recordings of other chips 5.77 -> 4.23 dB
      * (reSIDfp default -> this) */
-    { "6581R4AR 3488 grue",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2120;"
-      "SidResid6581DacSlope=1750;SidResid6581VthOffset=1;SidResid6581Snake=1106;"
-      "SidResid6581OpampLoad=300;SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
-      "SidResid6581VoiceRange=1608;SidResid6581SummerSpread=1209;"
-      "SidResid6581CurveK0=300;SidResid6581CurveK1=-101;SidResid6581CurveK2=-277;"
-      "SidResid6581CurveK3=-472;SidResid6581CurveK4=-653;SidResid6581CurveK5=-879;"
-      "SidResid6581CurveK6=-405;SidResid6581CurveK7=69;SidResid6581CurveK8=-207;"
-      "SidResid6581DacSaturation=0" },
     /* The same chip with its cutoff map (snake, curve knots) refitted on 7 Dec
      * 2026 to the cutoff at resonance 0 and the resonance-15 sweeps of a warm test
      * v10 recording. 8 Dec 2026: refitted again with the mixer spread (mixed
      * filter modes, test program 18), voice range and summer spread (drive),
      * map and drive together; approved by ear. Warm tunes (18) 2.839 -> 2.721
-     * against "6581R4AR 3488 grue" (Dune 2.60 -> 2.12, Narzod 3.04 -> 2.50,
+     * against the first fit (Dune 2.60 -> 2.12, Narzod 3.04 -> 2.50,
      * BMX 2.53 -> 2.06; Wizball the same, Gloria scores a little worse but
      * sounds closer). 9 Dec 2026: polished against period doubling (the model
      * dropped Wizball's lead an octave, a real 6581 doesn't): a penalty for a
@@ -849,7 +754,7 @@ static const chip_profile_t chip_profiles[] = {
      * Warm tunes 2.721 -> 2.691, better on 11 of 18; Wizball's undertone
      * bursts weaker (11-13 s -20 -> -35 dB re the lead, real -40..-44; 5 s
      * -26 -> -30, real -60); approved by ear. */
-    { "6581R4AR 3488 grue map",
+    { "6581R4AR 3488 grue",
       "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;"
       "SidResid6581DacRatio=2120;SidResid6581DacSlope=1750;"
       "SidResid6581VthOffset=1;SidResid6581Snake=865;SidResid6581OpampLoad=300;"
@@ -880,7 +785,7 @@ static const chip_profile_t chip_profiles[] = {
       "SidResid6581CurveK7=-156;SidResid6581CurveK8=93;SidResid6581DacSaturation=0" },
     /* A real MOS 6581R4AR 5286 14; HONG KONG HH482121 HC-30 (chip 24 of the
      * fork's test recordings), recorded by Trurl in a PAL C128 (board REV 9)
-     * with SID TEST V11, 8 Dec 2026. Started from "6581R4AR 3488 grue map"
+     * with SID TEST V11, 8 Dec 2026. Started from "6581R4AR 3488 grue"
      * (the same type); the cutoff map (snake, curve knots), the drive (voice
      * range, summer spread) and the mixer spread fitted to the recording: fit
      * error 0.30 -> 0.136. That fit dropped Wizball #4's lead an octave in
@@ -902,8 +807,8 @@ static const chip_profile_t chip_profiles[] = {
       "SidResid6581CurveK8=-207;SidResid6581DacSaturation=0" },
     /* A real MOS 6581R4AR 4486 14 105; HONG KONG HH422105 HC-30 (chip 25 of
      * the fork's test recordings), recorded by Trurl in a PAL C128 (board
-     * REV 7) with SID TEST V11, 9 Dec 2026. Started from "6581R4AR 3488 grue
-     * map" (the same type); the cutoff map (snake, curve knots), the drive
+     * REV 7) with SID TEST V11, 9 Dec 2026. Started from "6581R4AR 3488 grue"
+     * (the same type); the cutoff map (snake, curve knots), the drive
      * (summer spread) and the mixer spread fitted to the recording, the rest
      * kept: fit error 0.50 -> 0.26 (the other chips' fits reach 0.10-0.14; the
      * drive and bandpass rows stay furthest off). The highest cutoff floor of

@@ -191,10 +191,6 @@ static const vice_gtk3_radiogroup_entry_t resid_sampling_modes[] = {
  * touching the text.
  */
 static const slider_t fp_sliders_6581[] = {
-    { "6581 filter curve", "SidResid6581FilterCurve",       "%1.2f",
-      RESIDFP_6581_FILTER_CURVE_MIN / RESIDFP_6581_FILTER_CURVE_ONE,
-      RESIDFP_6581_FILTER_CURVE_MAX / RESIDFP_6581_FILTER_CURVE_ONE,
-      RESIDFP_6581_FILTER_CURVE_MIN, RESIDFP_6581_FILTER_CURVE_MAX, 0.01f },
     { "6581 filter range", "SidResid6581FilterRange",       "%1.2f",
       RESIDFP_6581_FILTER_RANGE_MIN / RESIDFP_6581_FILTER_RANGE_ONE,
       RESIDFP_6581_FILTER_RANGE_MAX / RESIDFP_6581_FILTER_RANGE_ONE,
@@ -233,6 +229,17 @@ static const slider_t fp_sliders_6581[] = {
     { NULL,            NULL,                     NULL,          0,    0, 0,    0, 0 }
 };
 
+/** \brief  ReSIDfp 6581 sliders of the "Experimental" section (no chip
+ *          profile uses them: the curve knots replaced the filter curve)
+ */
+static const slider_t fp_sliders_6581_exp[] = {
+    { "6581 filter curve", "SidResid6581FilterCurve",       "%1.2f",
+      RESIDFP_6581_FILTER_CURVE_MIN / RESIDFP_6581_FILTER_CURVE_ONE,
+      RESIDFP_6581_FILTER_CURVE_MAX / RESIDFP_6581_FILTER_CURVE_ONE,
+      RESIDFP_6581_FILTER_CURVE_MIN, RESIDFP_6581_FILTER_CURVE_MAX, 0.01f },
+    { NULL,            NULL,                     NULL,          0,    0, 0,    0, 0 }
+};
+
 /** \brief  ReSIDfp filter sliders for 8580 */
 static const slider_t fp_sliders_8580[] = {
     { "8580 filter curve", "SidResid8580FilterCurve",   "%1.2f",
@@ -251,6 +258,11 @@ static const slider_t fp_sliders_common[] = {
       RESIDFP_COMBINED_WAVEFORM_STRENGTH_MIN / RESIDFP_COMBINED_WAVEFORM_STRENGTH_ONE,
       RESIDFP_COMBINED_WAVEFORM_STRENGTH_MAX / RESIDFP_COMBINED_WAVEFORM_STRENGTH_ONE,
       RESIDFP_COMBINED_WAVEFORM_STRENGTH_MIN, RESIDFP_COMBINED_WAVEFORM_STRENGTH_MAX, 1.00f },
+    { NULL,            NULL,                     NULL,          0,    0,0,    0,  0 }
+};
+
+/** \brief  ReSIDfp sliders for both models in the "Experimental" section */
+static const slider_t fp_sliders_resonance[] = {
     { "Resonance strength", "SidResidResonanceStrength",
       "\xc3\x97%1.2f",
       (double)RESIDFP_RESONANCE_STRENGTH_MIN / RESIDFP_RESONANCE_STRENGTH_ONE,
@@ -332,6 +344,15 @@ static GtkWidget *residfp_8580_grid;
 
 /** \brief  ReSIDfp sliders for both models */
 static GtkWidget *residfp_common_grid;
+
+/** \brief  ReSIDfp "Experimental" section (settings no chip profile uses) */
+static GtkWidget *residfp_experimental;
+
+/** \brief  ReSIDfp 6581 sliders in the "Experimental" section */
+static GtkWidget *residfp_6581_exp_grid;
+
+/** \brief  ReSIDfp resonance strength slider in the "Experimental" section */
+static GtkWidget *residfp_resonance_grid;
 
 /** \brief  ReSIDfp filter capacitors C1/C2 block */
 static GtkWidget *residfp_caps_grid;
@@ -601,6 +622,9 @@ static void update_filter_widgets(void)
         gtk_widget_set_visible(residfp_8580_grid, engine == SID_ENGINE_RESIDFP && has_8580);
         gtk_widget_set_visible(residfp_common_grid, engine == SID_ENGINE_RESIDFP);
         gtk_widget_set_visible(residfp_caps_grid, engine == SID_ENGINE_RESIDFP);
+        gtk_widget_set_visible(residfp_experimental, engine == SID_ENGINE_RESIDFP);
+        gtk_widget_set_visible(residfp_6581_exp_grid, engine == SID_ENGINE_RESIDFP && has_6581);
+        gtk_widget_set_visible(residfp_resonance_grid, engine == SID_ENGINE_RESIDFP);
         /* the profile and the capacitors are about the 6581 */
         chip_profile_set_visible(engine == SID_ENGINE_RESIDFP && has_6581);
         gtk_widget_set_visible(residfp_oldcaps, engine == SID_ENGINE_RESIDFP && has_6581);
@@ -725,6 +749,8 @@ static void engine_model_changed_callback(int engine, int model)
     gtk_widget_set_sensitive(residfp_8580_grid, is_residfp);
     gtk_widget_set_sensitive(residfp_common_grid, is_residfp);
     gtk_widget_set_sensitive(residfp_caps_grid, is_residfp);
+    gtk_widget_set_sensitive(residfp_6581_exp_grid, is_residfp);
+    gtk_widget_set_sensitive(residfp_resonance_grid, is_residfp);
     if (chip_profile_label != NULL) {
         gtk_widget_set_sensitive(chip_profile, is_residfp);
     }
@@ -1012,11 +1038,13 @@ static GtkWidget *create_sliders(const slider_t *slider_decls,
     grid = gtk_grid_new();
     gtk_grid_set_column_spacing(GTK_GRID(grid), 16);
 
-    g_snprintf(buffer, sizeof buffer, "<b>%s</b>", title);
-    label = label_helper(buffer);
-    gtk_widget_set_margin_bottom(label, 8);
-    gtk_grid_attach(GTK_GRID(grid), label, 0, row, 3, 1);
-    row++;
+    if (title != NULL) {
+        g_snprintf(buffer, sizeof buffer, "<b>%s</b>", title);
+        label = label_helper(buffer);
+        gtk_widget_set_margin_bottom(label, 8);
+        gtk_grid_attach(GTK_GRID(grid), label, 0, row, 3, 1);
+        row++;
+    }
 
     for (i = 0; slider_decls[i].label != NULL; i++) {
         GtkWidget      *scale;
@@ -1608,9 +1636,7 @@ GtkWidget *sid_sound_widget_create(void)
 #ifdef HAVE_RESIDFP
     residfp_oldcaps = vice_gtk3_resource_check_button_new("SidResid6581OldCaps",
                                                         "Old 6581 2200pf filter capacitors");
-    gtk_widget_set_margin_top(residfp_oldcaps, 16);
-    gtk_widget_set_margin_bottom(residfp_oldcaps, 16);
-    gtk_grid_attach(GTK_GRID(filter_grid), residfp_oldcaps, 1, 0, 1, 1);
+    gtk_widget_set_margin_top(residfp_oldcaps, 8);
     gtk_widget_set_sensitive(residfp_oldcaps, current_engine == SID_ENGINE_RESIDFP);
 
     if (chip_profile == NULL) {
@@ -1641,8 +1667,31 @@ GtkWidget *sid_sound_widget_create(void)
     gtk_grid_attach(GTK_GRID(filter_grid), residfp_common_grid, 0, 4, 3, 1);
     gtk_widget_set_no_show_all(residfp_common_grid, TRUE);
     residfp_caps_grid = create_residfp_caps_widget();
-    gtk_grid_attach(GTK_GRID(filter_grid), residfp_caps_grid, 0, 5, 3, 1);
     gtk_widget_set_no_show_all(residfp_caps_grid, TRUE);
+    {
+        /* the settings no chip profile uses: out of the way, closed at first */
+        GtkWidget *box = gtk_box_new(GTK_ORIENTATION_VERTICAL, 0);
+
+        residfp_6581_exp_grid = create_sliders(fp_sliders_6581_exp, NULL);
+        residfp_resonance_grid = create_sliders(fp_sliders_resonance, NULL);
+        gtk_widget_set_no_show_all(residfp_6581_exp_grid, TRUE);
+        gtk_widget_set_no_show_all(residfp_resonance_grid, TRUE);
+        gtk_widget_set_sensitive(residfp_6581_exp_grid, current_engine == SID_ENGINE_RESIDFP);
+        gtk_widget_set_sensitive(residfp_resonance_grid, current_engine == SID_ENGINE_RESIDFP);
+        gtk_box_pack_start(GTK_BOX(box), residfp_6581_exp_grid, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(box), residfp_resonance_grid, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(box), residfp_caps_grid, FALSE, FALSE, 0);
+        gtk_box_pack_start(GTK_BOX(box), residfp_oldcaps, FALSE, FALSE, 0);
+        gtk_widget_set_margin_top(box, 8);
+        residfp_experimental = gtk_expander_new(NULL);
+        {
+            GtkWidget *title = label_helper("<b>Experimental (no chip profile uses these)</b>");
+            gtk_expander_set_label_widget(GTK_EXPANDER(residfp_experimental), title);
+        }
+        gtk_container_add(GTK_CONTAINER(residfp_experimental), box);
+        gtk_widget_set_margin_top(residfp_experimental, 8);
+        gtk_grid_attach(GTK_GRID(filter_grid), residfp_experimental, 0, 5, 3, 1);
+    }
     gtk_widget_set_sensitive(residfp_caps_grid, current_engine == SID_ENGINE_RESIDFP);
 #endif
 

@@ -123,7 +123,7 @@
    "}"
 
 /** \brief  Most sliders on the panel at once */
-#define MAX_SCALES  12
+#define MAX_SCALES  16
 
 /** \brief  CSS provider for a label */
 static GtkCssProvider *label_css_provider;
@@ -196,11 +196,6 @@ static const mixer_scale_t scales_8580[] = {
 
 #ifdef HAVE_RESIDFP
 static const mixer_scale_t fp_scales_6581[] = {
-    { "Filter curve", "SidResid6581FilterCurve", "%1.2f",
-      RESIDFP_6581_FILTER_CURVE_MIN, RESIDFP_6581_FILTER_CURVE_MAX,
-      RESIDFP_6581_FILTER_CURVE_MIN / RESIDFP_6581_FILTER_CURVE_ONE,
-      RESIDFP_6581_FILTER_CURVE_MAX / RESIDFP_6581_FILTER_CURVE_ONE, 0.01,
-      "Shifts the 6581 cutoff curve (chips differ a lot)" },
     { "Filter range", "SidResid6581FilterRange", "%1.2f",
       RESIDFP_6581_FILTER_RANGE_MIN, RESIDFP_6581_FILTER_RANGE_MAX,
       RESIDFP_6581_FILTER_RANGE_MIN / RESIDFP_6581_FILTER_RANGE_ONE,
@@ -260,7 +255,7 @@ static const mixer_scale_t fp_scales_6581[] = {
       " treats them as one fed the average (0.00). Higher lets each conduct on"
       " its own: extra distortion that grows with how different the inputs"
       " are, so with several voices through the filter. 0.73 fits real 6581R4"
-      " chips driven hard (6581R4 Distorted). Applies while playing." },
+      " chips driven hard. Applies while playing." },
     { "Mixer spread", "SidResid6581MixerSpread", "%1.2f",
       RESIDFP_6581_MIXER_SPREAD_MIN, RESIDFP_6581_MIXER_SPREAD_MAX,
       (double)RESIDFP_6581_MIXER_SPREAD_MIN / RESIDFP_6581_MIXER_SPREAD_ONE,
@@ -268,6 +263,19 @@ static const mixer_scale_t fp_scales_6581[] = {
       "The same for the 6581 output mixer: higher mixes several filter modes"
       " (LP+BP, all three) and several unfiltered voices quieter, as real"
       " chips do. Applies while playing." },
+    { NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL }
+};
+
+/** \brief  6581 sliders of the "Experimental" section (no chip profile uses
+ *          them: the curve knots replaced the filter curve)
+ */
+static const mixer_scale_t fp_scales_6581_exp[] = {
+    { "Filter curve", "SidResid6581FilterCurve", "%1.2f",
+      RESIDFP_6581_FILTER_CURVE_MIN, RESIDFP_6581_FILTER_CURVE_MAX,
+      RESIDFP_6581_FILTER_CURVE_MIN / RESIDFP_6581_FILTER_CURVE_ONE,
+      RESIDFP_6581_FILTER_CURVE_MAX / RESIDFP_6581_FILTER_CURVE_ONE, 0.01,
+      "Shifts the 6581 cutoff curve: reSIDfp's own setting. The chip profiles"
+      " leave it at 0.00 and shape the curve with the knots in the graph." },
     { NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL }
 };
 
@@ -339,6 +347,35 @@ static void on_reset_clicked(GtkWidget *widget, gpointer data)
     }
 }
 
+/** \brief  Slider labels of the panel being built: as wide in the main
+ *          part and in the "Experimental" section, so the sliders line up
+ */
+static GtkSizeGroup *label_group = NULL;
+
+/** \brief  The "Experimental" section is open (kept over rebuilds) */
+static gboolean experimental_open = FALSE;
+
+/** \brief  The "Experimental" section was opened or closed */
+static void on_experimental_toggled(GObject *expander, GParamSpec *pspec, gpointer data)
+{
+    experimental_open = gtk_expander_get_expanded(GTK_EXPANDER(expander));
+}
+
+/** \brief  Create the grid of an "Experimental" section
+ *
+ * \param[in]   like    grid of the main part (for the spacing)
+ */
+static GtkWidget *create_experimental_grid(GtkWidget *like)
+{
+    GtkWidget *sub = gtk_grid_new();
+
+    gtk_grid_set_column_spacing(GTK_GRID(sub), gtk_grid_get_column_spacing(GTK_GRID(like)));
+    gtk_grid_set_row_spacing(GTK_GRID(sub), gtk_grid_get_row_spacing(GTK_GRID(like)));
+    gtk_widget_set_hexpand(sub, TRUE);
+    gtk_widget_set_margin_top(sub, 4);
+    return sub;
+}
+
 /** \brief  Create a left-aligned label using Pango markup */
 static GtkWidget *create_label(const char *markup)
 {
@@ -364,6 +401,9 @@ static int add_scales(GtkWidget *grid, int row, const mixer_scale_t *scales)
         GtkWidget *scale;
 
         label = create_label(scales[i].label);
+        if (label_group != NULL) {
+            gtk_size_group_add_widget(label_group, label);
+        }
         scale = vice_gtk3_resource_scale_custom_new(scales[i].resource_name,
                                                     GTK_ORIENTATION_HORIZONTAL,
                                                     scales[i].resource_low,
@@ -571,6 +611,7 @@ static void populate(GtkWidget *grid)
     shown_model = model;
     is_8580 = (model == SID_MODEL_8580 || model == SID_MODEL_8580D);
     scale_count = 0;
+    label_group = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
 #ifdef HAVE_RESIDFP
     cap_scales[0] = NULL;
     cap_scales[1] = NULL;
@@ -615,24 +656,36 @@ static void populate(GtkWidget *grid)
         gtk_grid_attach(GTK_GRID(grid), widget, 1, row++, 1, 1);
 
         if (!is_8580) {
-            widget = vice_gtk3_resource_check_button_new("SidResid6581OldCaps",
-                                                         "Old 2200 pF filter capacitors");
-            gtk_grid_attach(GTK_GRID(grid), widget, 1, row++, 1, 1);
+            gtk_grid_attach(GTK_GRID(grid), sid_curve_widget_create(), 0, row++, 2, 1);
         }
 
-        row = add_scales(grid, row, fp_scales_resonance);
-
+        /* the settings no chip profile uses: out of the way, closed at first */
         {
-            int first = scale_count;
-            row = add_scales(grid, row, fp_scales_caps);
+            GtkWidget *expander = gtk_expander_new("Experimental (no chip profile uses these)");
+            GtkWidget *sub = create_experimental_grid(grid);
+            int subrow = 0;
+            int first;
+
+            if (!is_8580) {
+                subrow = add_scales(sub, subrow, fp_scales_6581_exp);
+            }
+            subrow = add_scales(sub, subrow, fp_scales_resonance);
+            first = scale_count;
+            subrow = add_scales(sub, subrow, fp_scales_caps);
             cap_scales[0] = scale_widgets[first];
             cap_scales[1] = scale_widgets[first + 1];
-        }
-        widget = create_cap_presets();
-        gtk_grid_attach(GTK_GRID(grid), widget, 1, row++, 1, 1);
-
-        if (!is_8580) {
-            gtk_grid_attach(GTK_GRID(grid), sid_curve_widget_create(), 0, row++, 2, 1);
+            gtk_grid_attach(GTK_GRID(sub), create_cap_presets(), 1, subrow++, 1, 1);
+            if (!is_8580) {
+                widget = vice_gtk3_resource_check_button_new("SidResid6581OldCaps",
+                                                             "Old 2200 pF filter capacitors");
+                gtk_grid_attach(GTK_GRID(sub), widget, 1, subrow++, 1, 1);
+            }
+            gtk_container_add(GTK_CONTAINER(expander), sub);
+            gtk_expander_set_expanded(GTK_EXPANDER(expander), experimental_open);
+            g_signal_connect(G_OBJECT(expander), "notify::expanded",
+                             G_CALLBACK(on_experimental_toggled), NULL);
+            gtk_widget_set_margin_top(expander, 4);
+            gtk_grid_attach(GTK_GRID(grid), expander, 0, row++, 2, 1);
         }
     }
 #endif
@@ -655,6 +708,8 @@ static void populate(GtkWidget *grid)
         gtk_grid_attach(GTK_GRID(grid), widget, 0, row++, 2, 1);
     }
 
+    g_object_unref(label_group);
+    label_group = NULL;
     gtk_widget_show_all(grid);
 }
 
@@ -1101,11 +1156,15 @@ typedef struct profile_editor_s {
 static profile_editor_t *editors[SOUND_SIDS_MAX];
 
 /** \brief  Slider tables of the editor (all reSIDfp 6581 profile settings with
- *          a slider on SID #1's window)
+ *          a slider on SID #1's window); the first EDITOR_MAIN_TABLES are the
+ *          main part, the rest go into the "Experimental" section
  */
 static const mixer_scale_t * const editor_tables[] = {
-    fp_scales_6581, fp_scales_resonance, fp_scales_caps, NULL
+    fp_scales_6581, fp_scales_6581_exp, fp_scales_resonance, fp_scales_caps, NULL
 };
+
+/** \brief  Number of editor tables in the main part */
+#define EDITOR_MAIN_TABLES 1
 
 /** \brief  Take "Resource=value;..." (all settings) as the editor's values */
 static void editor_parse(profile_editor_t *ed, const char *full)
@@ -1420,10 +1479,14 @@ void sid_profile_editor_open(int chipno, GtkWidget *from, void (*on_changed)(voi
     GtkWidget *scroll;
     GtkWidget *buttons;
     GtkWidget *widget;
+    GtkWidget *expander;
+    GtkWidget *sub;
+    GtkSizeGroup *group;
     const char *name = NULL;
     char *full;
     char *title;
     int row = 0;
+    int subrow = 0;
     int t;
 
     if (chipno < 1 || chipno >= SOUND_SIDS_MAX) {
@@ -1477,8 +1540,12 @@ void sid_profile_editor_open(int chipno, GtkWidget *from, void (*on_changed)(voi
     gtk_grid_set_column_spacing(GTK_GRID(grid), 8);
     gtk_grid_set_row_spacing(GTK_GRID(grid), 2);
     gtk_widget_set_hexpand(grid, TRUE);
+    sub = create_experimental_grid(grid);
+    group = gtk_size_group_new(GTK_SIZE_GROUP_HORIZONTAL);
     for (t = 0; editor_tables[t] != NULL; t++) {
         const mixer_scale_t *d;
+        GtkWidget *to = t < EDITOR_MAIN_TABLES ? grid : sub;
+        int *to_row = t < EDITOR_MAIN_TABLES ? &row : &subrow;
 
         for (d = editor_tables[t]; d->label != NULL && ed->nscales < EDITOR_MAX_SCALES; d++) {
             GtkWidget *scale = gtk_scale_new_with_range(GTK_ORIENTATION_HORIZONTAL,
@@ -1496,8 +1563,10 @@ void sid_profile_editor_open(int chipno, GtkWidget *from, void (*on_changed)(voi
                                       G_CALLBACK(on_editor_format_value), NULL);
             g_signal_connect(G_OBJECT(scale), "value-changed",
                              G_CALLBACK(on_editor_scale_changed), ed);
-            gtk_grid_attach(GTK_GRID(grid), create_label(d->label), 0, row, 1, 1);
-            gtk_grid_attach(GTK_GRID(grid), scale, 1, row++, 1, 1);
+            widget = create_label(d->label);
+            gtk_size_group_add_widget(group, widget);
+            gtk_grid_attach(GTK_GRID(to), widget, 0, *to_row, 1, 1);
+            gtk_grid_attach(GTK_GRID(to), scale, 1, (*to_row)++, 1, 1);
             ed->decl[ed->nscales] = d;
             ed->scale[ed->nscales++] = scale;
         }
@@ -1511,6 +1580,11 @@ void sid_profile_editor_open(int chipno, GtkWidget *from, void (*on_changed)(voi
                      G_CALLBACK(on_editor_combined_changed), ed);
     gtk_grid_attach(GTK_GRID(grid), create_label("Combined waves"), 0, row, 1, 1);
     gtk_grid_attach(GTK_GRID(grid), ed->combined, 1, row++, 1, 1);
+    g_object_unref(group);
+    expander = gtk_expander_new("Experimental (no chip profile uses these)");
+    gtk_container_add(GTK_CONTAINER(expander), sub);
+    gtk_widget_set_margin_top(expander, 4);
+    gtk_grid_attach(GTK_GRID(grid), expander, 0, row++, 2, 1);
     widget = gtk_label_new("The curve knots and the settings without a slider keep their"
                            " values (from SID #1 or the profile this started from).");
     gtk_label_set_line_wrap(GTK_LABEL(widget), TRUE);
