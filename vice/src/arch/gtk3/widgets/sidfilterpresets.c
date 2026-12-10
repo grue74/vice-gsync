@@ -753,18 +753,27 @@ static const chip_profile_t chip_profiles[] = {
      * which the real chip never shows; snake, drive and knots moved a little.
      * Warm tunes 2.721 -> 2.691, better on 11 of 18; Wizball's undertone
      * bursts weaker (11-13 s -20 -> -35 dB re the lead, real -40..-44; 5 s
-     * -26 -> -30, real -60); approved by ear. */
+     * -26 -> -30, real -60); approved by ear.
+     * 10 Dec 2026: refitted with SID TEST V12's music-like part. The real
+     * chip turned out to period-double itself there (three lead notes drop
+     * an octave for 0.2-0.4 s: pulse width 81 %, cutoff near FC 320-360),
+     * while it stays clean in Wizball. The fit now matches the chip's own
+     * undertone per lead note and keeps Wizball clean: lead notes real /
+     * before / now -13 / -44 / -28, -26 / -40 / -26, -17 / -33 / -16 dB;
+     * Wizball 5 s -36/-30 -> -60/-53 (real -60), 11.5 s -34 -> -46 (real
+     * -44). Warm tunes 2.691 -> 2.726 (BMX 1.95 -> 2.47, Alien 5.30 ->
+     * 5.04); approved by ear. */
     { "6581R4AR 3488 grue",
       "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;"
       "SidResid6581DacRatio=2120;SidResid6581DacSlope=1750;"
-      "SidResid6581VthOffset=1;SidResid6581Snake=865;SidResid6581OpampLoad=300;"
+      "SidResid6581VthOffset=1;SidResid6581Snake=878;SidResid6581OpampLoad=300;"
       "SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
-      "SidResid6581VoiceRange=1640;SidResid6581SummerSpread=1622;"
-      "SidResid6581MixerSpread=450;"
-      "SidResid6581CurveK0=244;SidResid6581CurveK1=24;"
-      "SidResid6581CurveK2=-308;SidResid6581CurveK3=-486;"
-      "SidResid6581CurveK4=-659;SidResid6581CurveK5=-804;"
-      "SidResid6581CurveK6=-848;SidResid6581CurveK7=69;"
+      "SidResid6581VoiceRange=1577;SidResid6581SummerSpread=1650;"
+      "SidResid6581MixerSpread=500;"
+      "SidResid6581CurveK0=88;SidResid6581CurveK1=-176;"
+      "SidResid6581CurveK2=-246;SidResid6581CurveK3=-464;"
+      "SidResid6581CurveK4=-659;SidResid6581CurveK5=-785;"
+      "SidResid6581CurveK6=-860;SidResid6581CurveK7=69;"
       "SidResid6581CurveK8=-207;SidResid6581DacSaturation=0" },
     /* The user's own MOS 6581R4AR 3488, long dead: the user recorded it in
      * 2008 and Antti Lankila analysed the recording into a cutoff curve
@@ -774,15 +783,23 @@ static const chip_profile_t chip_profiles[] = {
      * slope and the upper curve knots fitted: curve 1.54 -> 0.19 octaves
      * RMS (chip 13 -> this). A dark chip; tops out near 15 kHz (the chip
      * ~19 kHz). Real R4 recordings, not used in the fit, mostly closer than
-     * with chip 13: Anal'ogue (maybe this very chip) 3.80 -> 3.14 */
+     * with chip 13: Anal'ogue (maybe this very chip) 3.80 -> 3.14.
+     * 10 Dec 2026: refitted so that Wizball #4's lead no longer drops an
+     * octave (bursts of -17..-25 dB re the lead; now -46 or lower, like
+     * every chip recorded in Wizball). Filter range, snake and the curve
+     * knots fitted to Antti's curve and the Wizball undertone together. The
+     * price is a higher cutoff floor: about 365 Hz at FC 0-512 where the
+     * chip measured 215-270 Hz (curve 0.19 -> 0.35 octaves RMS, all of it
+     * below FC 768). No Wizball recording of this chip exists; approved by
+     * ear. */
     { "6581R4AR 3488 grue (dead)",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=412;SidResid6581DacRatio=2120;"
-      "SidResid6581DacSlope=1825;SidResid6581VthOffset=121;SidResid6581Snake=1106;"
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=437;SidResid6581DacRatio=2120;"
+      "SidResid6581DacSlope=1825;SidResid6581VthOffset=121;SidResid6581Snake=1406;"
       "SidResid6581OpampLoad=300;SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
-      "SidResid6581VoiceRange=1608;SidResid6581SummerSpread=1209;SidResid6581CurveK0=300;"
-      "SidResid6581CurveK1=-101;SidResid6581CurveK2=-277;SidResid6581CurveK3=-472;"
-      "SidResid6581CurveK4=-603;SidResid6581CurveK5=-954;SidResid6581CurveK6=-855;"
-      "SidResid6581CurveK7=-156;SidResid6581CurveK8=93;SidResid6581DacSaturation=0" },
+      "SidResid6581VoiceRange=1608;SidResid6581SummerSpread=1209;SidResid6581CurveK0=375;"
+      "SidResid6581CurveK1=-1;SidResid6581CurveK2=-677;SidResid6581CurveK3=-672;"
+      "SidResid6581CurveK4=-728;SidResid6581CurveK5=-975;SidResid6581CurveK6=-905;"
+      "SidResid6581CurveK7=-406;SidResid6581CurveK8=393;SidResid6581DacSaturation=0" },
     /* A real MOS 6581R4AR 5286 14; HONG KONG HH482121 HC-30 (chip 24 of the
      * fork's test recordings), recorded by Trurl in a PAL C128 (board REV 9)
      * with SID TEST V11, 8 Dec 2026. Started from "6581R4AR 3488 grue"
@@ -825,6 +842,31 @@ static const chip_profile_t chip_profiles[] = {
       "SidResid6581CurveK2=-108;SidResid6581CurveK3=-311;"
       "SidResid6581CurveK4=-609;SidResid6581CurveK5=-829;"
       "SidResid6581CurveK6=-848;SidResid6581CurveK7=169;"
+      "SidResid6581CurveK8=-207;SidResid6581DacSaturation=0" },
+    /* A real CSG 6581R4AR 3789 14 119; HONG KONG HH342116 HC-30 (chip 26 of
+     * the fork's test recordings), recorded by Trurl on a C64 (board 250425)
+     * with a DualSID board, SID TEST V12, 10 Dec 2026. The darkest working
+     * R4AR measured (LP/HP crossing at FC 1024 ~2.1 kHz, chip 13 ~3.4 kHz).
+     * Started from "6581R4AR 3488 grue" as it was in gsync-21; cutoff map,
+     * voice range, summer spread and mixer spread fitted to the recording
+     * (fit error 0.27 -> 0.10). That fit dropped lead notes an octave where
+     * the chip does not (V12's music-like part: -16 / -20 / -14 dB re the
+     * note, the chip -37 / -47 / -46), so it was polished against the
+     * chip's own undertone per lead note and Wizball #4's: now -42 dB or
+     * lower in the lead part, Wizball -41 or lower; fit error 0.10 -> 0.12
+     * on the test (cutoff curve 0.12 -> 0.16). No tune recordings of this
+     * chip. */
+    { "6581R4AR 3789 Trurl",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;"
+      "SidResid6581DacRatio=2120;SidResid6581DacSlope=1750;"
+      "SidResid6581VthOffset=1;SidResid6581Snake=865;SidResid6581OpampLoad=300;"
+      "SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
+      "SidResid6581VoiceRange=1641;SidResid6581SummerSpread=2000;"
+      "SidResid6581MixerSpread=750;"
+      "SidResid6581CurveK0=169;SidResid6581CurveK1=-301;"
+      "SidResid6581CurveK2=-433;SidResid6581CurveK3=-599;"
+      "SidResid6581CurveK4=-772;SidResid6581CurveK5=-1000;"
+      "SidResid6581CurveK6=-1000;SidResid6581CurveK7=69;"
       "SidResid6581CurveK8=-207;SidResid6581DacSaturation=0" },
     { NULL, NULL }
 };

@@ -742,6 +742,25 @@ reSIDfp used one value for both capacitors.
   rows stay furthest off). The highest cutoff floor of the R4ARs measured,
   then a slow rise. No tunes recorded on the chip; Wizball #4 renders
   without period doubling.
+- **New profile "6581R4AR 3789 Trurl"** (2026-12-11; chip 26, a CSG
+  6581R4AR 3789 14 119, HONG KONG HH342116, recorded by Trurl on a C64 with
+  a DualSID board, SID TEST V12). The darkest working R4AR measured. The
+  first profile checked against its own chip in V12's music-like part: the
+  plain fit (error 0.27 -> 0.10) dropped lead notes an octave where the
+  chip does not, so it was polished against the chip's own lead notes and
+  Wizball #4 (now -42 dB or lower; fit 0.12 on the test). No tunes
+  recorded on the chip. 17 profiles now.
+- **Profiles "6581R4AR 3488 grue" and "6581R4AR 3488 grue (dead)" refitted**
+  (2026-12-10, after v3.10-gsync-22). SID TEST V12's music-like part showed
+  that the real chip 13 period-doubles itself: three lead notes drop an
+  octave for 0.2-0.4 s (pulse width 81 %, cutoff near FC 320-360), while
+  the chip stays clean in Wizball #4. "6581R4AR 3488 grue" is refitted to
+  the chip's own undertone per lead note with Wizball kept clean (lead
+  notes real / before / now -13 / -44 / -28, -26 / -40 / -26, -17 / -33 /
+  -16 dB; Wizball's bursts at 5 s -36/-30 -> -60/-53, real -60). "(dead)"
+  no longer drops Wizball's lead an octave (-17..-25 -> -46 dB or lower);
+  its cutoff floor is higher for it (about 365 Hz at FC 0-512, the chip
+  measured 215-270 Hz). Both approved by ear.
 - **Filter windows: an "Experimental" section** (2026-12-10). The reSIDfp
   settings that no chip profile uses are in a closed "Experimental (no chip
   profile uses these)" section at the bottom of the filter windows (VSID,

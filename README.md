@@ -123,7 +123,7 @@ Audio (reSIDfp):
 - 6581 cutoff curve shape with nine knots and a live curve graph.
 - Every filter setting can be changed live while a tune plays.
 - Named filter settings: save every filter value under a name, load it later.
-- 6581 chip profiles: got rid of the cluttered list of 58 artist-name profiles (each only set the filter range) and replaced it with full profiles of real chips, each fitted to its recording of the SID test program (16 chips, e.g. 6581 1283 grue, 6581R4AR 3488 grue).
+- 6581 chip profiles: got rid of the cluttered list of 58 artist-name profiles (each only set the filter range) and replaced it with full profiles of real chips, each fitted to its recording of the SID test program (17 chips, e.g. 6581 1283 grue, 6581R4AR 3488 grue).
 - VSID window fits laptop screens (the SID panel scrolls).
 - Slider guide: [reSIDfp-6581-filter-guide.html](reSIDfp-6581-filter-guide.html).
 - Fix: no `std::call_once`, which crashed MinGW PGO builds.
