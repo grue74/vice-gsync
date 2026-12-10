@@ -878,6 +878,28 @@ static const chip_profile_t chip_profiles[] = {
       "SidResid6581CurveK1=-101;SidResid6581CurveK2=-277;SidResid6581CurveK3=-472;"
       "SidResid6581CurveK4=-603;SidResid6581CurveK5=-954;SidResid6581CurveK6=-855;"
       "SidResid6581CurveK7=-156;SidResid6581CurveK8=93;SidResid6581DacSaturation=0" },
+    /* A real MOS 6581R4AR 5286 14; HONG KONG HH482121 HC-30 (chip 24 of the
+     * fork's test recordings), recorded by Trurl in a PAL C128 (board REV 9)
+     * with SID TEST V11, 8 Dec 2026. Started from "6581R4AR 3488 grue map"
+     * (the same type); the cutoff map (snake, curve knots), the drive (voice
+     * range, summer spread) and the mixer spread fitted to the recording: fit
+     * error 0.30 -> 0.136. That fit dropped Wizball #4's lead an octave in
+     * two bursts (undertone -22 dB re the lead, real 6581s -40..-44), which
+     * the test never showed; polished on 10 Dec 2026 with a penalty for that
+     * undertone in Wizball against four real chips: -46/-43 dB, test fit
+     * 0.136 -> 0.139. No tune recordings of this chip. */
+    { "6581R4AR 5286 Trurl",
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;"
+      "SidResid6581DacRatio=2120;SidResid6581DacSlope=1750;"
+      "SidResid6581VthOffset=1;SidResid6581Snake=1085;SidResid6581OpampLoad=300;"
+      "SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
+      "SidResid6581VoiceRange=1406;SidResid6581SummerSpread=1472;"
+      "SidResid6581MixerSpread=400;"
+      "SidResid6581CurveK0=244;SidResid6581CurveK1=-76;"
+      "SidResid6581CurveK2=-20;SidResid6581CurveK3=-286;"
+      "SidResid6581CurveK4=-472;SidResid6581CurveK5=-604;"
+      "SidResid6581CurveK6=2;SidResid6581CurveK7=369;"
+      "SidResid6581CurveK8=-207;SidResid6581DacSaturation=0" },
     /* A real MOS 6581R4AR 4486 14 105; HONG KONG HH422105 HC-30 (chip 25 of
      * the fork's test recordings), recorded by Trurl in a PAL C128 (board
      * REV 7) with SID TEST V11, 9 Dec 2026. Started from "6581R4AR 3488 grue

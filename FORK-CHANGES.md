@@ -725,6 +725,15 @@ reSIDfp used one value for both capacitors.
   Hard Track still a little better with the released profile), 1283 2.511 ->
   2.456. The 0586 map is fitted to Rixa's v10 recording (cutoff error at
   resonance 0 0.17 -> 0.05 octaves); no tunes of that chip to check it on.
+- **6581R4AR 5286 Trurl** chip profile (2026-12-10): chip 24, a MOS
+  6581R4AR 5286 recorded by Trurl in a PAL C128 with SID TEST V11.
+  Started from "6581R4AR 3488 grue map"; the cutoff map, voice range,
+  summer spread and mixer spread fitted to the recording (fit error 0.30
+  -> 0.136). That fit dropped Wizball #4's lead an octave in two bursts,
+  which the test never showed, so it was polished with a penalty for the
+  undertone in Wizball itself, against four real chips' recordings
+  (-22 -> -46 dB re the lead, real chips -40..-44; test fit 0.136 ->
+  0.139). No tunes recorded on the chip.
 - **6581R4AR 4486 Trurl** chip profile (2026-12-10): chip 25, a MOS
   6581R4AR 4486 recorded by Trurl in a PAL C128 with SID TEST V11.
   Started from "6581R4AR 3488 grue map"; the cutoff map, the summer spread
