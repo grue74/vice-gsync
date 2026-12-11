@@ -691,18 +691,26 @@ static const chip_profile_t chip_profiles[] = {
     /* The same chip with its cutoff map (snake, curve knots) refitted on 7 Dec
      * 2026 to the cutoff at resonance 0 and the resonance-15 sweeps of a warm test
      * v10 recording; everything else as the first fit. Warm tunes (17, Dune
-     * left out) 2.673 -> 2.512 (BMX 1.84 -> 1.75, Hard Track 2.93 -> 2.24). */
+     * left out) 2.673 -> 2.512 (BMX 1.84 -> 1.75, Hard Track 2.93 -> 2.24).
+     * 11 Dec 2026: refitted with the least-squares fitter (all settings at
+     * once, octave-drop checks in its model): test error 0.179 -> 0.120,
+     * Wizball's octave-drop term 0.154 -> 0, no octave drops the chip does
+     * not have. Warm tunes 3.159 -> 3.147, better on 12 of 18 (Gloria 2.70
+     * -> 2.53, Wizball 2.73 -> 2.64). Fitting on to 0.101 (more drive)
+     * made the tunes worse (3.198), so it stops here. Knot K7 at its limit
+     * (+1000). */
     { "6581 2185 grue",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=300;"
-      "SidResid6581DacRatio=2238;SidResid6581Snake=1705;"
-      "SidResid6581OpampGain=909;SidResid6581ResonanceQ=988;"
-      "SidResid6581WaveOffset=1568;SidResid6581VoiceRange=1772;"
-      "SidResid6581SummerSpread=1200;SidResid6581CurveK0=300;"
-      "SidResid6581CurveK1=-51;SidResid6581CurveK2=-177;"
-      "SidResid6581CurveK3=-366;SidResid6581CurveK4=-403;"
-      "SidResid6581CurveK5=-279;SidResid6581CurveK6=570;"
-      "SidResid6581CurveK7=969;SidResid6581CurveK8=-207;"
-      "SidResid6581DacSlope=1839;SidResid6581VthOffset=-80;"
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=297;"
+      "SidResid6581DacRatio=2238;SidResid6581Snake=1716;"
+      "SidResid6581OpampGain=879;SidResid6581ResonanceQ=1010;"
+      "SidResid6581WaveOffset=1676;SidResid6581VoiceRange=1764;"
+      "SidResid6581SummerSpread=1333;SidResid6581SummerShift=1;"
+      "SidResid6581MixerSpread=73;SidResid6581CurveK0=365;"
+      "SidResid6581CurveK1=-31;SidResid6581CurveK2=-184;"
+      "SidResid6581CurveK3=-406;SidResid6581CurveK4=-457;"
+      "SidResid6581CurveK5=-333;SidResid6581CurveK6=546;"
+      "SidResid6581CurveK7=1000;SidResid6581CurveK8=-141;"
+      "SidResid6581DacSlope=1881;SidResid6581VthOffset=-80;"
       "SidResid6581DacSaturation=0" },
     /* A real MOS 6581 0586 (chip 19 of the fork's test recordings, recorded by
      * Rixa), 2026-12-03: fitted to the frame-exact filter test. Filter test 5.05
