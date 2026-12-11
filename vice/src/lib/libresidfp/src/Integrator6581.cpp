@@ -123,25 +123,44 @@ int32_t Integrator6581::solveVth(int32_t vi) const
         * ((Vgst_2 - Vgdt_2) >> 15);
     const int32_t n_I_snake = static_cast<int32_t>(n_I_snake64 >> 6);
 
-    // VCR gate voltage, exact: Vg = Vddt - sqrt(((Vddt - Vw)^2 + Vgdt^2)/2)
-    const double dVw = static_cast<double>(Vddt - lastVw);
-    const double nVgd = static_cast<double>(Vddt)
-        - std::sqrt((dVw * dVw + static_cast<double>(Vgdt_2)) * 0.5);
-    const int32_t nVg = static_cast<int32_t>(nVgd + 0.5);
-    // EKV slope factor n on the gate's MOVEMENT only (slopeMilli = n x
-    // 1000): the gate follows the signal through its bias circuit (Vgdt),
-    // and with n > 1 that tracking moves the channel 1/n as much. Around the
-    // rest point (vi at the op-amp working point) the gate drive is the
-    // classic one, so the cutoff calibration stays; louder signals open the
-    // VCR more (a real 6581's resonance peak rises ~2.4x from sustain 3 to
-    // 15, the classic model's ~1.75x).
-    int32_t nVgEff = nVg;
-    if (slopeMilli != 1000)
+    if (gateVw != lastVw || gateVddt != Vddt)
     {
-        const double qVgdt = static_cast<double>(Vddt - nVrest);
-        const double nVgq = static_cast<double>(Vddt)
-            - std::sqrt((dVw * dVw + qVgdt * qVgdt) * 0.5);
-        nVgEff = static_cast<int32_t>(nVgq + (nVgd - nVgq) * 1000. / slopeMilli + 0.5);
+        gateGen++;
+        gateVw = lastVw;
+        gateVddt = static_cast<int32_t>(Vddt);
+    }
+    // key: generation (>= 1) above Vgdt (< 2^32), never 0 = an empty slot
+    const int64_t gateKey = (gateGen << 32) | static_cast<int64_t>(static_cast<uint32_t>(Vgdt));
+    GateMemo& memo = gateMemo[static_cast<uint32_t>(Vgdt) & (GATE_MEMO_SIZE - 1)];
+    int32_t nVgEff;
+    if (memo.key == gateKey)
+    {
+        nVgEff = memo.nVgEff;
+    }
+    else
+    {
+        // VCR gate voltage, exact: Vg = Vddt - sqrt(((Vddt - Vw)^2 + Vgdt^2)/2)
+        const double dVw = static_cast<double>(Vddt - lastVw);
+        const double nVgd = static_cast<double>(Vddt)
+            - std::sqrt((dVw * dVw + static_cast<double>(Vgdt_2)) * 0.5);
+        const int32_t nVg = static_cast<int32_t>(nVgd + 0.5);
+        // EKV slope factor n on the gate's MOVEMENT only (slopeMilli = n x
+        // 1000): the gate follows the signal through its bias circuit (Vgdt),
+        // and with n > 1 that tracking moves the channel 1/n as much. Around the
+        // rest point (vi at the op-amp working point) the gate drive is the
+        // classic one, so the cutoff calibration stays; louder signals open the
+        // VCR more (a real 6581's resonance peak rises ~2.4x from sustain 3 to
+        // 15, the classic model's ~1.75x).
+        nVgEff = nVg;
+        if (slopeMilli != 1000)
+        {
+            const double qVgdt = static_cast<double>(Vddt - nVrest);
+            const double nVgq = static_cast<double>(Vddt)
+                - std::sqrt((dVw * dVw + qVgdt * qVgdt) * 0.5);
+            nVgEff = static_cast<int32_t>(nVgq + (nVgd - nVgq) * 1000. / slopeMilli + 0.5);
+        }
+        memo.key = gateKey;
+        memo.nVgEff = nVgEff;
     }
     const int32_t kVgt = (nVgEff - nVtShifted) - nVmin;
 

@@ -399,22 +399,22 @@ uint16_t Filter::clock(Voice& voice1, Voice& voice2, Voice& voice3)
     if (hp) Vfilt += Vhp;
 
     // Voltage summer for mixer input
-    int32_t Vmix = 0;
-    Vmix += filt1 ? 0 : getNormalizedMixerVoice(wav1, env1);
-    Vmix += filt2 ? 0 : getNormalizedMixerVoice(wav2, env2);
+    // each voice's mixer level once (the mixer spread needs them again)
+    const int32_t vmix1 = filt1 ? 0 : getNormalizedMixerVoice(wav1, env1);
+    const int32_t vmix2 = filt2 ? 0 : getNormalizedMixerVoice(wav2, env2);
     // Voice 3 is silenced by voice3off if it is not routed through the filter
-    Vmix += (filt3 || voice3off) ? 0 : getNormalizedMixerVoice(wav3, env3);
-    Vmix += filtE ? 0 : getNormalizedMixerVoice(extin, 0);
-    Vmix += Vfilt;
+    const int32_t vmix3 = (filt3 || voice3off) ? 0 : getNormalizedMixerVoice(wav3, env3);
+    const int32_t vmixE = filtE ? 0 : getNormalizedMixerVoice(extin, 0);
+    int32_t Vmix = vmix1 + vmix2 + vmix3 + vmixE + Vfilt;
 
     if (unlikely(mixerSpread > 0.) && nMixIn > 1)
     {
         int32_t in[7];
         int n = 0;
-        if (!filt1) in[n++] = getNormalizedMixerVoice(wav1, env1);
-        if (!filt2) in[n++] = getNormalizedMixerVoice(wav2, env2);
-        if (!(filt3 || voice3off)) in[n++] = getNormalizedMixerVoice(wav3, env3);
-        if (!filtE) in[n++] = getNormalizedMixerVoice(extin, 0);
+        if (!filt1) in[n++] = vmix1;
+        if (!filt2) in[n++] = vmix2;
+        if (!(filt3 || voice3off)) in[n++] = vmix3;
+        if (!filtE) in[n++] = vmixE;
         if (lp) in[n++] = Vlp;
         if (bp) in[n++] = Vbp;
         if (hp) in[n++] = Vhp;

@@ -208,6 +208,17 @@ private:
     /// last cutoff DAC voltage (to redo nVddt_Vw_2 when Vth moves)
     uint16_t lastVw;
 
+    /// solveVth's effective gate voltage memo: for a given Vw and Vddt it
+    /// depends on Vgdt only, and Vgdt stays in a narrow range while a sound
+    /// plays. Direct-mapped by Vgdt; the key holds a generation that moves
+    /// whenever Vw or Vddt changes, so a hit is always the same arithmetic.
+    struct GateMemo { int64_t key; int32_t nVgEff; };
+    static constexpr int GATE_MEMO_SIZE = 4096;
+    mutable GateMemo gateMemo[GATE_MEMO_SIZE];
+    mutable int64_t gateGen;
+    mutable int32_t gateVw;
+    mutable int32_t gateVddt;
+
     FilterModelConfig6581& fmc;
 
 public:
@@ -227,6 +238,10 @@ public:
         slopeMilli(readSlope()),
         nVrest(new_fmc.getNormalizedValue(4.54)),
         lastVw(0),
+        gateMemo{},
+        gateGen(0),
+        gateVw(-1),
+        gateVddt(0),
         fmc(new_fmc) {}
 
     void setVw(uint16_t Vw)

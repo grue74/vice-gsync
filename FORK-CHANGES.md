@@ -1921,3 +1921,20 @@ same release, next to the Windows zip. The `.dmg` is ad-hoc signed, not
 notarised: macOS asks for permission on the first start. It can be run by
 hand for an existing tag (Actions, "Release packages"). The CRT shader and
 macOS source-build checks now run only on published releases or by hand.
+
+
+## 26. reSIDfp-grue: faster 6581 filter with fitted profiles (same output)
+
+Files: `src/lib/libresidfp/src/` (Filter.h, Integrator6581.h/.cpp)
+
+**Why:** the fitted chip profiles switch on the fork's extra 6581 model
+features (mixer/summer spread, Vth offset ...), which made reSIDfp about 2.5x
+slower than with upstream's defaults; that costs CPU when the profiles play and
+slows the profile fits.
+
+**What:** each voice's mixer level is computed once per cycle (the mixer spread
+needed it twice), and the Vth-offset integrator keeps its VCR gate voltage in a
+small memo table (it depends on one value that stays in a narrow range while a
+sound plays; cleared when the cutoff changes). The arithmetic is unchanged:
+output is bit-identical to before (checked on the four fit test programs with
+seven profiles and the defaults), about 14 % faster with a profile.
