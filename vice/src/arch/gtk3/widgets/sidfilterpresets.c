@@ -883,18 +883,22 @@ static const chip_profile_t chip_profiles[] = {
      * their limits (K5/K6 -1000), so the cutoff map was refitted with the
      * DAC slope free (1750 -> 1465): fit error 0.162 -> 0.148, every knot
      * off its limit, undertone checks still clean (Wizball -37 dB or
-     * lower). No tune recordings of this chip. */
+     * lower). Then the resonance settings freed as well (op-amp gain,
+     * resonance Q, wave offset, summer shift): 0.148 -> 0.136, the lead
+     * notes -44 dB or lower, Wizball -37; the summer spread just off its
+     * limit (1995), knot K7 now at +1000. No tune recordings of this chip. */
     { "6581R4AR 3789 Trurl",
       "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;"
       "SidResid6581DacRatio=2120;SidResid6581DacSlope=1465;"
-      "SidResid6581VthOffset=1;SidResid6581Snake=865;SidResid6581OpampLoad=300;"
-      "SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
-      "SidResid6581VoiceRange=1655;SidResid6581SummerSpread=2000;"
-      "SidResid6581MixerSpread=725;"
-      "SidResid6581CurveK0=169;SidResid6581CurveK1=-207;"
-      "SidResid6581CurveK2=-240;SidResid6581CurveK3=-318;"
-      "SidResid6581CurveK4=-422;SidResid6581CurveK5=-547;"
-      "SidResid6581CurveK6=-576;SidResid6581CurveK7=924;"
+      "SidResid6581VthOffset=1;SidResid6581Snake=865;"
+      "SidResid6581OpampLoad=300;SidResid6581OpampGain=980;"
+      "SidResid6581ResonanceQ=860;SidResid6581WaveOffset=1516;"
+      "SidResid6581VoiceRange=1655;SidResid6581SummerSpread=1995;"
+      "SidResid6581SummerShift=-50;SidResid6581MixerSpread=725;"
+      "SidResid6581CurveK0=162;SidResid6581CurveK1=-182;"
+      "SidResid6581CurveK2=-190;SidResid6581CurveK3=-318;"
+      "SidResid6581CurveK4=-416;SidResid6581CurveK5=-553;"
+      "SidResid6581CurveK6=-576;SidResid6581CurveK7=1000;"
       "SidResid6581CurveK8=542;SidResid6581DacSaturation=0" },
     { NULL, NULL }
 };
