@@ -854,20 +854,23 @@ static const chip_profile_t chip_profiles[] = {
      * note, the chip -37 / -47 / -46), so it was polished against the
      * chip's own undertone per lead note and Wizball #4's: now -42 dB or
      * lower in the lead part, Wizball -41 or lower; fit error 0.10 -> 0.12
-     * on the test (cutoff curve 0.12 -> 0.16). No tune recordings of this
-     * chip. */
+     * on the test (cutoff curve 0.12 -> 0.16). 11 Dec: the knots sat at
+     * their limits (K5/K6 -1000), so the cutoff map was refitted with the
+     * DAC slope free (1750 -> 1465): fit error 0.162 -> 0.148, every knot
+     * off its limit, undertone checks still clean (Wizball -37 dB or
+     * lower). No tune recordings of this chip. */
     { "6581R4AR 3789 Trurl",
       "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;"
-      "SidResid6581DacRatio=2120;SidResid6581DacSlope=1750;"
+      "SidResid6581DacRatio=2120;SidResid6581DacSlope=1465;"
       "SidResid6581VthOffset=1;SidResid6581Snake=865;SidResid6581OpampLoad=300;"
       "SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
-      "SidResid6581VoiceRange=1641;SidResid6581SummerSpread=2000;"
-      "SidResid6581MixerSpread=750;"
-      "SidResid6581CurveK0=169;SidResid6581CurveK1=-301;"
-      "SidResid6581CurveK2=-433;SidResid6581CurveK3=-599;"
-      "SidResid6581CurveK4=-772;SidResid6581CurveK5=-1000;"
-      "SidResid6581CurveK6=-1000;SidResid6581CurveK7=69;"
-      "SidResid6581CurveK8=-207;SidResid6581DacSaturation=0" },
+      "SidResid6581VoiceRange=1655;SidResid6581SummerSpread=2000;"
+      "SidResid6581MixerSpread=725;"
+      "SidResid6581CurveK0=169;SidResid6581CurveK1=-207;"
+      "SidResid6581CurveK2=-240;SidResid6581CurveK3=-318;"
+      "SidResid6581CurveK4=-422;SidResid6581CurveK5=-547;"
+      "SidResid6581CurveK6=-576;SidResid6581CurveK7=924;"
+      "SidResid6581CurveK8=542;SidResid6581DacSaturation=0" },
     { NULL, NULL }
 };
 
