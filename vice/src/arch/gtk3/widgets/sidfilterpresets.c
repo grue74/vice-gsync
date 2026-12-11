@@ -718,17 +718,23 @@ static const chip_profile_t chip_profiles[] = {
     /* The same chip with its cutoff map (snake, curve knots) refitted on 7 Dec
      * 2026 to Rixa's test v10 recording (SIDFX, PAL C64 250425): cutoff error at
      * resonance 0 0.17 -> 0.05 octaves, resonance-15 sweeps as before; everything
-     * else as the first fit. No tune recordings of this chip to check it on. */
+     * else as the first fit.
+     * 11 Dec 2026: refitted with the least-squares fitter (all settings at
+     * once, octave-drop checks in its model): test error 0.161 -> 0.104
+     * (bandpass and drive), Wizball still clean, no octave drops the chip
+     * does not have. Rixa's two tune recordings of the chip: Gloria 2.62 ->
+     * 2.38, 4mat 4.08 -> 3.66. Knot K7 at its limit (-1000) as before. */
     { "6581 0586 Rixa",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;"
-      "SidResid6581DacRatio=2213;SidResid6581Snake=794;"
-      "SidResid6581OpampGain=826;SidResid6581ResonanceQ=1141;"
-      "SidResid6581WaveOffset=1584;SidResid6581VoiceRange=1572;"
-      "SidResid6581SummerSpread=1275;SidResid6581CurveK0=300;"
-      "SidResid6581CurveK1=-26;SidResid6581CurveK2=23;SidResid6581CurveK3=-260;"
-      "SidResid6581CurveK4=-428;SidResid6581CurveK5=-666;"
-      "SidResid6581CurveK6=-803;SidResid6581CurveK7=-1000;"
-      "SidResid6581CurveK8=-703;SidResid6581DacSlope=1839;"
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=659;"
+      "SidResid6581DacRatio=2213;SidResid6581Snake=844;"
+      "SidResid6581OpampGain=852;SidResid6581ResonanceQ=987;"
+      "SidResid6581WaveOffset=1608;SidResid6581VoiceRange=1395;"
+      "SidResid6581SummerSpread=1934;SidResid6581SummerShift=66;"
+      "SidResid6581MixerSpread=469;SidResid6581CurveK0=497;"
+      "SidResid6581CurveK1=212;SidResid6581CurveK2=76;SidResid6581CurveK3=-236;"
+      "SidResid6581CurveK4=-428;SidResid6581CurveK5=-656;"
+      "SidResid6581CurveK6=-813;SidResid6581CurveK7=-1000;"
+      "SidResid6581CurveK8=-947;SidResid6581DacSlope=1868;"
       "SidResid6581VthOffset=20;SidResid6581DacSaturation=0" },
     /* A real 6581R3 4885, the rest of the markings painted over (chip 21 of
      * the fork's test recordings, recorded by Rixa in a PAL C128),
