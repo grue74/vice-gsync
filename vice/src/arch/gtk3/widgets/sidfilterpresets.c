@@ -574,17 +574,20 @@ static const chip_profile_t chip_profiles[] = {
      * still clean, no octave drops the chip does not have. Warm tunes
      * 3.289 -> 3.148, better on 17 of 18 (BMX 2.14 -> 1.83, Dune 3.66 ->
      * 3.26, Wizball 3.24 -> 2.89). The DAC slope is at its limit (2000). */
+    /* 11 Dec 2026: refitted with the least-squares fitter to the test v12
+     * recording (all settings at once): test error 0.114 -> 0.085 (with the music part), tunes on this chip
+     * 3.72 -> 3.11 (Alien 16.3 -> 5.5). */
     { "6581 1283 grue",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=670;"
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=671;"
       "SidResid6581DacRatio=2288;SidResid6581Snake=971;"
-      "SidResid6581OpampGain=842;SidResid6581ResonanceQ=1065;"
-      "SidResid6581WaveOffset=1430;SidResid6581VoiceRange=1404;"
-      "SidResid6581SummerSpread=1662;SidResid6581SummerShift=-1;"
-      "SidResid6581MixerSpread=585;SidResid6581CurveK0=473;"
-      "SidResid6581CurveK1=127;SidResid6581CurveK2=-134;"
-      "SidResid6581CurveK3=-432;SidResid6581CurveK4=-582;"
-      "SidResid6581CurveK5=-772;SidResid6581CurveK6=-732;"
-      "SidResid6581CurveK7=-605;SidResid6581CurveK8=754;"
+      "SidResid6581OpampGain=843;SidResid6581ResonanceQ=1058;"
+      "SidResid6581WaveOffset=1376;SidResid6581VoiceRange=1404;"
+      "SidResid6581SummerSpread=1679;SidResid6581SummerShift=-1;"
+      "SidResid6581MixerSpread=638;SidResid6581CurveK0=574;"
+      "SidResid6581CurveK1=128;SidResid6581CurveK2=-130;"
+      "SidResid6581CurveK3=-431;SidResid6581CurveK4=-581;"
+      "SidResid6581CurveK5=-763;SidResid6581CurveK6=-720;"
+      "SidResid6581CurveK7=-604;SidResid6581CurveK8=754;"
       "SidResid6581DacSlope=2000;SidResid6581VthOffset=-95;"
       "SidResid6581DacSaturation=0" },
     /* A real MOS 6581 23/83; KOREA AH215709 (chip 4 of the fork's test
@@ -592,56 +595,79 @@ static const chip_profile_t chip_profiles[] = {
      * to the frame-exact filter test. Filter test 5.30 -> 1.90 dB; six tunes
      * recorded on the chip, not used in the fit, 4.85 -> 3.17 dB (reSIDfp
      * default -> this). */
+    /* 11 Dec 2026: refitted with the least-squares fitter to the test v12
+     * recording (all settings at once): test error 0.259 -> 0.156, tunes on this chip 3.30 -> 3.02 (Wizball
+     * 13.8 -> 9.8): it now drops an octave on the same lead notes as the
+     * real chip does. */
     { "6581 2383 grue",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2263;"
-      "SidResid6581Snake=930;SidResid6581OpampGain=909;SidResid6581ResonanceQ=988;"
-      "SidResid6581WaveOffset=1752;SidResid6581VoiceRange=1750;"
-      "SidResid6581SummerSpread=1181;SidResid6581CurveK0=200;SidResid6581CurveK1=-26;"
-      "SidResid6581CurveK2=-102;SidResid6581CurveK3=-328;SidResid6581CurveK4=-403;"
-      "SidResid6581CurveK5=-603;SidResid6581CurveK6=-503;SidResid6581CurveK7=-653;"
-      "SidResid6581CurveK8=-803;SidResid6581DacSlope=1839;SidResid6581VthOffset=50;"
-      "SidResid6581DacSaturation=0" },
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=612;"
+      "SidResid6581DacRatio=2263;SidResid6581Snake=1010;"
+      "SidResid6581OpampGain=871;SidResid6581ResonanceQ=978;"
+      "SidResid6581WaveOffset=1738;SidResid6581VoiceRange=1758;"
+      "SidResid6581SummerSpread=1619;SidResid6581SummerShift=173;"
+      "SidResid6581MixerSpread=538;SidResid6581CurveK0=419;"
+      "SidResid6581CurveK1=161;SidResid6581CurveK2=53;SidResid6581CurveK3=-139;"
+      "SidResid6581CurveK4=-228;SidResid6581CurveK5=-298;"
+      "SidResid6581CurveK6=-9;SidResid6581CurveK7=1000;"
+      "SidResid6581CurveK8=-762;SidResid6581DacSlope=1823;"
+      "SidResid6581VthOffset=50;SidResid6581DacSaturation=0" },
     /* A real MOS 6581 3284; THAILAND TH285562 (chip 5 of the fork's test
      * recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: fitted
      * to the frame-exact filter test. Filter test 4.87 -> 1.75 dB; six tunes
      * recorded on the chip, not used in the fit, 4.01 -> 2.62 dB (reSIDfp
      * default -> this). */
+    /* 11 Dec 2026: refitted with the least-squares fitter to the test v12
+     * recording (all settings at once): test error 0.226 -> 0.082, tunes on this chip 4.35 -> 4.19. */
     { "6581 3284 grue",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581Snake=981;"
-      "SidResid6581OpampGain=909;SidResid6581ResonanceQ=1141;SidResid6581WaveOffset=1552;"
-      "SidResid6581VoiceRange=1688;SidResid6581SummerSpread=975;SidResid6581CurveK0=350;"
-      "SidResid6581CurveK1=124;SidResid6581CurveK2=-127;SidResid6581CurveK3=-378;"
-      "SidResid6581CurveK4=-653;SidResid6581CurveK5=121;SidResid6581CurveK6=145;"
-      "SidResid6581CurveK7=1000;SidResid6581CurveK8=1000;SidResid6581DacSlope=1839;"
-      "SidResid6581VthOffset=-200;SidResid6581DacSaturation=0" },
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=592;"
+      "SidResid6581Snake=918;SidResid6581OpampGain=916;"
+      "SidResid6581ResonanceQ=990;SidResid6581WaveOffset=1075;"
+      "SidResid6581VoiceRange=1600;SidResid6581SummerSpread=1435;"
+      "SidResid6581SummerShift=6;SidResid6581MixerSpread=699;"
+      "SidResid6581CurveK0=430;SidResid6581CurveK1=207;SidResid6581CurveK2=-54;"
+      "SidResid6581CurveK3=-256;SidResid6581CurveK4=-391;"
+      "SidResid6581CurveK5=-386;SidResid6581CurveK6=-328;"
+      "SidResid6581CurveK7=576;SidResid6581CurveK8=992;"
+      "SidResid6581DacSlope=1743;SidResid6581VthOffset=-200;"
+      "SidResid6581DacSaturation=0" },
     /* A real MOS 6581 3384; TAIWAN GH315165 (chip 9 of the fork's test
      * recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: fitted
      * to the frame-exact filter test. Filter test 4.15 -> 1.83 dB; six tunes
      * recorded on the chip, not used in the fit, 4.39 -> 2.90 dB (reSIDfp
      * default -> this). */
+    /* 11 Dec 2026: refitted with the least-squares fitter to the test v12
+     * recording (all settings at once): test error 0.180 -> 0.106, tunes on this chip 4.54 -> 4.37. */
     { "6581 3384 grue",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2188;"
-      "SidResid6581Snake=927;SidResid6581OpampGain=920;SidResid6581ResonanceQ=1087;"
-      "SidResid6581WaveOffset=1696;SidResid6581VoiceRange=1572;"
-      "SidResid6581SummerSpread=1050;SidResid6581CurveK0=200;SidResid6581CurveK1=124;"
-      "SidResid6581CurveK2=-2;SidResid6581CurveK3=-240;SidResid6581CurveK4=-403;"
-      "SidResid6581CurveK5=-403;SidResid6581CurveK6=-553;SidResid6581CurveK7=-703;"
-      "SidResid6581CurveK8=-853;SidResid6581DacSlope=1839;SidResid6581VthOffset=15;"
-      "SidResid6581DacSaturation=0" },
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=651;"
+      "SidResid6581DacRatio=2188;SidResid6581Snake=872;"
+      "SidResid6581OpampGain=910;SidResid6581ResonanceQ=916;"
+      "SidResid6581WaveOffset=1451;SidResid6581VoiceRange=1759;"
+      "SidResid6581SummerSpread=1862;SidResid6581SummerShift=7;"
+      "SidResid6581MixerSpread=1006;SidResid6581CurveK0=329;"
+      "SidResid6581CurveK1=145;SidResid6581CurveK2=1;SidResid6581CurveK3=-283;"
+      "SidResid6581CurveK4=-444;SidResid6581CurveK5=-538;"
+      "SidResid6581CurveK6=-506;SidResid6581CurveK7=877;"
+      "SidResid6581CurveK8=-1000;SidResid6581DacSlope=1916;"
+      "SidResid6581VthOffset=15;SidResid6581DacSaturation=0" },
     /* A real MOS 6581 3484; TAIWAN GH331166 2 (chip 10 of the fork's test
      * recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: fitted
      * to the frame-exact filter test. Filter test 10.31 -> 2.12 dB; six tunes
      * recorded on the chip, not used in the fit, 7.03 -> 3.11 dB (reSIDfp
      * default -> this). */
+    /* 11 Dec 2026: refitted with the least-squares fitter to the test v12
+     * recording (all settings at once): test error 0.162 -> 0.099, tunes on this chip 4.79 -> 4.67. */
     { "6581 3484 grue",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2038;"
-      "SidResid6581Snake=737;SidResid6581OpampGain=909;SidResid6581ResonanceQ=1141;"
-      "SidResid6581WaveOffset=1632;SidResid6581VoiceRange=1772;"
-      "SidResid6581SummerSpread=1350;SidResid6581CurveK0=200;SidResid6581CurveK1=-76;"
-      "SidResid6581CurveK2=-127;SidResid6581CurveK3=-278;SidResid6581CurveK4=-303;"
-      "SidResid6581CurveK5=-379;SidResid6581CurveK6=-455;SidResid6581CurveK7=1000;"
-      "SidResid6581CurveK8=1000;SidResid6581DacSlope=1751;SidResid6581VthOffset=260;"
-      "SidResid6581DacSaturation=0" },
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=693;"
+      "SidResid6581DacRatio=2038;SidResid6581Snake=734;"
+      "SidResid6581OpampGain=818;SidResid6581ResonanceQ=1148;"
+      "SidResid6581WaveOffset=1557;SidResid6581VoiceRange=1503;"
+      "SidResid6581SummerSpread=1729;SidResid6581SummerShift=-3;"
+      "SidResid6581MixerSpread=574;SidResid6581CurveK0=327;"
+      "SidResid6581CurveK1=422;SidResid6581CurveK2=93;SidResid6581CurveK3=-146;"
+      "SidResid6581CurveK4=-436;SidResid6581CurveK5=-637;"
+      "SidResid6581CurveK6=-775;SidResid6581CurveK7=-464;"
+      "SidResid6581CurveK8=800;SidResid6581DacSlope=1960;"
+      "SidResid6581VthOffset=260;SidResid6581DacSaturation=0" },
     /* A real MOS 6581 0784 (Korea; chip 18 of the fork's test recordings,
      * recorded by Trurl on his C64, board 250407 rev C), 2026-12-03:
      * fitted to the frame-exact filter test. A very dark chip: the cutoff
@@ -740,43 +766,62 @@ static const chip_profile_t chip_profiles[] = {
      * the fork's test recordings, recorded by Rixa in a PAL C128),
      * 2026-12-04: fitted to the frame-exact filter test. Filter test 6.49
      * -> 1.99 dB (reSIDfp default -> this). */
+    /* 11 Dec 2026: refitted with the least-squares fitter to the test v12
+     * recording (all settings at once): test error 0.199 -> 0.110, Wizball clean. No tune recordings. */
     { "6581R3 4885 Rixa",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;"
-      "SidResid6581DacRatio=2213;SidResid6581Snake=859;SidResid6581OpampGain=909;"
-      "SidResid6581ResonanceQ=1141;SidResid6581WaveOffset=1568;"
-      "SidResid6581VoiceRange=1945;SidResid6581SummerSpread=1425;"
-      "SidResid6581CurveK0=200;SidResid6581CurveK1=-76;SidResid6581CurveK2=-77;"
-      "SidResid6581CurveK3=-228;SidResid6581CurveK4=-303;SidResid6581CurveK5=-503;"
-      "SidResid6581CurveK6=-403;SidResid6581CurveK7=-303;SidResid6581CurveK8=-453;"
-      "SidResid6581DacSlope=1885;SidResid6581VthOffset=120;"
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=620;"
+      "SidResid6581DacRatio=2213;SidResid6581Snake=901;"
+      "SidResid6581OpampGain=845;SidResid6581ResonanceQ=1030;"
+      "SidResid6581WaveOffset=1767;SidResid6581VoiceRange=1543;"
+      "SidResid6581SummerSpread=2000;SidResid6581SummerShift=86;"
+      "SidResid6581MixerSpread=630;SidResid6581CurveK0=592;"
+      "SidResid6581CurveK1=404;SidResid6581CurveK2=184;"
+      "SidResid6581CurveK3=-102;SidResid6581CurveK4=-288;"
+      "SidResid6581CurveK5=-437;SidResid6581CurveK6=-302;"
+      "SidResid6581CurveK7=683;SidResid6581CurveK8=-690;"
+      "SidResid6581DacSlope=1971;SidResid6581VthOffset=120;"
       "SidResid6581DacSaturation=0" },
     /* A real MOS 6581R3 4885; KOREA AH457861 HC-30 (chip 2 of the fork's test
      * recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: fitted
      * to the frame-exact filter test. Filter test 5.02 -> 1.77 dB; six tunes
      * recorded on the chip, not used in the fit, 4.64 -> 2.86 dB (reSIDfp
      * default -> this). */
+    /* 11 Dec 2026: refitted with the least-squares fitter to the test v12
+     * recording (all settings at once): test error 0.198 -> 0.110, tunes on this chip 3.15 -> 3.13 (mixed: Dune,
+     * Game Over better, Gloria worse), octave drops close to the chip. */
     { "6581R3 4885 grue",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;SidResid6581DacRatio=2226;"
-      "SidResid6581Snake=952;SidResid6581OpampGain=909;SidResid6581ResonanceQ=1087;"
-      "SidResid6581WaveOffset=1632;SidResid6581VoiceRange=1501;"
-      "SidResid6581SummerSpread=1425;SidResid6581CurveK0=200;SidResid6581CurveK1=174;"
-      "SidResid6581CurveK2=23;SidResid6581CurveK3=-228;SidResid6581CurveK4=-403;"
-      "SidResid6581CurveK5=-603;SidResid6581CurveK6=-753;SidResid6581CurveK7=-903;"
-      "SidResid6581CurveK8=-303;SidResid6581DacSlope=1839;SidResid6581VthOffset=20;"
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=693;"
+      "SidResid6581DacRatio=2226;SidResid6581Snake=935;"
+      "SidResid6581OpampGain=905;SidResid6581ResonanceQ=1060;"
+      "SidResid6581WaveOffset=1593;SidResid6581VoiceRange=1413;"
+      "SidResid6581SummerSpread=1908;SidResid6581SummerShift=1;"
+      "SidResid6581MixerSpread=560;SidResid6581CurveK0=411;"
+      "SidResid6581CurveK1=326;SidResid6581CurveK2=120;"
+      "SidResid6581CurveK3=-149;SidResid6581CurveK4=-303;"
+      "SidResid6581CurveK5=-451;SidResid6581CurveK6=-423;"
+      "SidResid6581CurveK7=-502;SidResid6581CurveK8=-696;"
+      "SidResid6581DacSlope=1833;SidResid6581VthOffset=20;"
       "SidResid6581DacSaturation=0" },
     /* A real MOS 6581R3 0686; HONG KONG HH021863 HC-30 (chip 12 of the fork's
      * test recordings, grue's chip, recorded on an Ultimate 64), 2026-12-03: the
      * 1983-85 chips' shared circuit fit with this chip's own values. Filter test
      * 6.75 -> 3.44 dB; six tunes recorded on the chip, not used in the fit, 4.71
      * -> 2.87 dB (reSIDfp default -> this). */
+    /* 11 Dec 2026: refitted with the least-squares fitter to the test v12
+     * recording (all settings at once): test error 0.168 -> 0.069, tunes on this chip 4.55 -> 4.22, one
+     * false octave row gone. */
     { "6581R3 0686 grue",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=390;SidResid6581DacRatio=2238;"
-      "SidResid6581Snake=2122;SidResid6581OpampGain=909;SidResid6581ResonanceQ=988;"
-      "SidResid6581WaveOffset=1568;SidResid6581VoiceRange=1772;"
-      "SidResid6581SummerSpread=1200;SidResid6581CurveK0=200;SidResid6581CurveK1=-76;"
-      "SidResid6581CurveK2=-227;SidResid6581CurveK3=-278;SidResid6581CurveK4=-303;"
-      "SidResid6581CurveK5=321;SidResid6581CurveK6=145;SidResid6581CurveK7=69;"
-      "SidResid6581CurveK8=-207;SidResid6581DacSlope=1839;SidResid6581VthOffset=-390;"
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=643;"
+      "SidResid6581DacRatio=2238;SidResid6581Snake=1198;"
+      "SidResid6581OpampGain=922;SidResid6581ResonanceQ=995;"
+      "SidResid6581WaveOffset=785;SidResid6581VoiceRange=1285;"
+      "SidResid6581SummerSpread=1034;SidResid6581SummerShift=19;"
+      "SidResid6581MixerSpread=466;SidResid6581CurveK0=166;"
+      "SidResid6581CurveK1=-9;SidResid6581CurveK2=-191;"
+      "SidResid6581CurveK3=-326;SidResid6581CurveK4=-390;"
+      "SidResid6581CurveK5=-417;SidResid6581CurveK6=-489;"
+      "SidResid6581CurveK7=-541;SidResid6581CurveK8=1000;"
+      "SidResid6581DacSlope=1553;SidResid6581VthOffset=-390;"
       "SidResid6581DacSaturation=0" },
     /* A real MOS 6581R4AR 3488 (chip 13 of the fork's test recordings, grue's
      * chip, on an Ultimate 64), 2026-12-03: fitted to the frame-exact filter test, the
@@ -863,18 +908,21 @@ static const chip_profile_t chip_profiles[] = {
      * the test never showed; polished on 10 Dec 2026 with a penalty for that
      * undertone in Wizball against four real chips: -46/-43 dB, test fit
      * 0.136 -> 0.139. No tune recordings of this chip. */
+    /* 11 Dec 2026: refitted with the least-squares fitter to the test v12
+     * recording (all settings at once): test error 0.141 -> 0.132, Wizball clean. No tune recordings. */
     { "6581R4AR 5286 Trurl",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;"
-      "SidResid6581DacRatio=2120;SidResid6581DacSlope=1750;"
-      "SidResid6581VthOffset=1;SidResid6581Snake=1085;SidResid6581OpampLoad=300;"
-      "SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
-      "SidResid6581VoiceRange=1406;SidResid6581SummerSpread=1472;"
-      "SidResid6581MixerSpread=400;"
-      "SidResid6581CurveK0=244;SidResid6581CurveK1=-76;"
-      "SidResid6581CurveK2=-20;SidResid6581CurveK3=-286;"
-      "SidResid6581CurveK4=-472;SidResid6581CurveK5=-604;"
-      "SidResid6581CurveK6=2;SidResid6581CurveK7=369;"
-      "SidResid6581CurveK8=-207;SidResid6581DacSaturation=0" },
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=762;"
+      "SidResid6581DacRatio=2120;SidResid6581Snake=944;"
+      "SidResid6581OpampGain=954;SidResid6581ResonanceQ=855;"
+      "SidResid6581WaveOffset=1455;SidResid6581VoiceRange=1461;"
+      "SidResid6581SummerSpread=1509;SidResid6581SummerShift=25;"
+      "SidResid6581MixerSpread=495;SidResid6581CurveK0=315;"
+      "SidResid6581CurveK1=-70;SidResid6581CurveK2=22;SidResid6581CurveK3=-244;"
+      "SidResid6581CurveK4=-420;SidResid6581CurveK5=-549;"
+      "SidResid6581CurveK6=-140;SidResid6581CurveK7=401;"
+      "SidResid6581CurveK8=1000;SidResid6581DacSlope=1705;"
+      "SidResid6581VthOffset=1;SidResid6581OpampLoad=300;"
+      "SidResid6581DacSaturation=0" },
     /* A real MOS 6581R4AR 4486 14 105; HONG KONG HH422105 HC-30 (chip 25 of
      * the fork's test recordings), recorded by Trurl in a PAL C128 (board
      * REV 7) with SID TEST V11, 9 Dec 2026. Started from "6581R4AR 3488 grue"
@@ -884,18 +932,21 @@ static const chip_profile_t chip_profiles[] = {
      * drive and bandpass rows stay furthest off). The highest cutoff floor of
      * the R4ARs measured (FC 256 ~770 Hz, chip 13 ~400 Hz), then a slow rise.
      * No tune recordings of this chip; Wizball #4 shows no period doubling. */
+    /* 11 Dec 2026: refitted with the least-squares fitter to the test v12
+     * recording (all settings at once): test error 0.264 -> 0.222, Wizball clean. No tune recordings. */
     { "6581R4AR 4486 Trurl",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;"
-      "SidResid6581DacRatio=2120;SidResid6581DacSlope=1750;"
-      "SidResid6581VthOffset=1;SidResid6581Snake=1884;SidResid6581OpampLoad=300;"
-      "SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
-      "SidResid6581VoiceRange=1640;SidResid6581SummerSpread=1903;"
-      "SidResid6581MixerSpread=1300;"
-      "SidResid6581CurveK0=144;SidResid6581CurveK1=124;"
-      "SidResid6581CurveK2=-108;SidResid6581CurveK3=-311;"
-      "SidResid6581CurveK4=-609;SidResid6581CurveK5=-829;"
-      "SidResid6581CurveK6=-848;SidResid6581CurveK7=169;"
-      "SidResid6581CurveK8=-207;SidResid6581DacSaturation=0" },
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=697;"
+      "SidResid6581DacRatio=2120;SidResid6581Snake=1718;"
+      "SidResid6581OpampGain=978;SidResid6581ResonanceQ=1510;"
+      "SidResid6581WaveOffset=1340;SidResid6581VoiceRange=1313;"
+      "SidResid6581SummerSpread=2000;SidResid6581SummerShift=173;"
+      "SidResid6581MixerSpread=1791;SidResid6581CurveK0=657;"
+      "SidResid6581CurveK1=363;SidResid6581CurveK2=-28;"
+      "SidResid6581CurveK3=-333;SidResid6581CurveK4=-695;"
+      "SidResid6581CurveK5=-995;SidResid6581CurveK6=-1000;"
+      "SidResid6581CurveK7=-1000;SidResid6581CurveK8=-218;"
+      "SidResid6581DacSlope=1875;SidResid6581VthOffset=1;"
+      "SidResid6581OpampLoad=300;SidResid6581DacSaturation=0" },
     /* A real CSG 6581R4AR 3789 14 119; HONG KONG HH342116 HC-30 (chip 26 of
      * the fork's test recordings), recorded by Trurl on a C64 (board 250425)
      * with a DualSID board, SID TEST V12, 10 Dec 2026. The darkest working
