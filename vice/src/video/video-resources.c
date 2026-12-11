@@ -1277,6 +1277,15 @@ int video_resources_chip_init(const char *chipname,
         resources_chip_crtemu[1].value_ptr = &((*canvas)->videoconfig->video_resources.pal_blur);
         resources_chip_crtemu[2].value_ptr = &((*canvas)->videoconfig->video_resources.audioleak);
 
+        /* the fork's VIC-II defaults: the user's tuned CRT look (2026-12-11);
+           the table is shared by every chip, so set both ways */
+        resources_chip_crtemu[0].factory_value = 750;   /* scanline shade */
+        resources_chip_crtemu[1].factory_value = 500;   /* blur */
+        if (!strcmp(chipname, "VICII")) {
+            resources_chip_crtemu[0].factory_value = 819;
+            resources_chip_crtemu[1].factory_value = 0;
+        }
+
         if (resources_register_int(resources_chip_crtemu) < 0) {
             return -1;
         }
@@ -1307,7 +1316,7 @@ int video_resources_chip_init(const char *chipname,
                 resources_chip_crtemu_palntsc[1].factory_value = 1125; /* oddlines offset */
             } else if (!strcmp(chipname, "VICII")) {
                 resources_chip_crtemu_palntsc[0].factory_value = 1250; /* oddlines phase */
-                resources_chip_crtemu_palntsc[1].factory_value = 750; /* oddlines offset */
+                resources_chip_crtemu_palntsc[1].factory_value = 932; /* oddlines offset (fork) */
             } else if (!strcmp(chipname, "TED")) {
                 resources_chip_crtemu_palntsc[0].factory_value = 1250; /* oddlines phase */
                 resources_chip_crtemu_palntsc[1].factory_value = 750; /* oddlines offset */
@@ -1341,6 +1350,14 @@ int video_resources_chip_init(const char *chipname,
         resources_chip_rendermode[0].value_ptr
             = &((*canvas)->videoconfig->filter);
         resources_chip_rendermode[0].param = *canvas;
+        resources_chip_rendermode[0].factory_value = VIDEO_FILTER_CRT;
+#ifdef USE_GTK3UI
+        /* the fork's VIC-II default: GPU CRT shader (GTK3 only, the SDL UI
+           has no shader) */
+        if (!strcmp(chipname, "VICII")) {
+            resources_chip_rendermode[0].factory_value = VIDEO_FILTER_GPU;
+        }
+#endif
         if (resources_register_int(resources_chip_rendermode) < 0) {
             lib_free(resources_chip_rendermode[0].name);
             return -1;
@@ -1407,6 +1424,14 @@ int video_resources_chip_init(const char *chipname,
         resources_chip_gloptions_int[25].value_ptr = &((*canvas)->videoconfig->crt_shader_pal_emulation);
         resources_chip_gloptions_int[26].value_ptr = &((*canvas)->videoconfig->frame_pacing);
         resources_chip_gloptions_int[27].value_ptr = &((*canvas)->videoconfig->frame_doubling);
+
+        /* beam simulation persistence/decay: the fork's VIC-II defaults */
+        resources_chip_gloptions_int[7].factory_value = 50;
+        resources_chip_gloptions_int[8].factory_value = 25;
+        if (!strcmp(chipname, "VICII")) {
+            resources_chip_gloptions_int[7].factory_value = 100;
+            resources_chip_gloptions_int[8].factory_value = 100;
+        }
 
         res = resources_register_int(resources_chip_gloptions_int);
         i = 0;

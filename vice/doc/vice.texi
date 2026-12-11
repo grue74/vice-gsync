@@ -12501,7 +12501,9 @@ Boolean specifying whether to enable/disable video to audio leak emulation.
 @vindex VICIIFilter
 @item VICIIFilter
 Integer specifying rendering filter.
-(0: None, 1: CRT emulation, 2: Scale2x)
+(0: None, 1: CRT emulation, 2: Scale2x, 3: GPU CRT shader). The GTK3 UI
+starts with the GPU CRT shader on the VIC-II (with scan line shade 819, blur
+0, odd line offset 932); other chips and UIs start with CRT emulation.
 
 @vindex VICIIBorderMode
 @item VICIIBorderMode

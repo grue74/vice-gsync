@@ -1200,6 +1200,13 @@ Optional **WebAssembly** builds (`wasm/`) use the GLSL ES shaders. Checked on
 Windows by the user before the merge (build gsync37-pr2): the DirectX CRT looks
 the same as before.
 
+**Defaults (2026-12-11):** the VIC-II (x64sc, x64, x128's VIC-II window,
+xscpu64) starts with the GPU CRT shader in the GTK3 UI, with the user's tuned
+CRT values: scan line shade 819 (upstream 750), blur 0 (500), odd line offset
+932 (750); beam simulation persistence and decay 100 (50, 25; used only with
+the beam simulation on). Other chips, the SDL UI and the headless build keep
+upstream's defaults. Values saved in vice.ini still win.
+
 ## 14. GTK3 on Windows: keep the GUI fonts cached
 
 File: `src/arch/gtk3/ui.c`
