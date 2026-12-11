@@ -787,19 +787,26 @@ static const chip_profile_t chip_profiles[] = {
      * before / now -13 / -44 / -28, -26 / -40 / -26, -17 / -33 / -16 dB;
      * Wizball 5 s -36/-30 -> -60/-53 (real -60), 11.5 s -34 -> -46 (real
      * -44). Warm tunes 2.691 -> 2.726 (BMX 1.95 -> 2.47, Alien 5.30 ->
-     * 5.04); approved by ear. */
+     * 5.04); approved by ear.
+     * 11 Dec 2026: refitted with the least-squares fitter (all settings at
+     * once, octave-drop checks in its model): test error 0.169 -> 0.134;
+     * lead notes real / before / now -13 / -28 / -14, -26 / -26 / -23,
+     * -17 / -16 / -17 dB; Wizball unchanged, no octave drops the chip does
+     * not have. Warm tunes 2.726 -> 2.691, better on 12 of 18 (Wizball
+     * 3.44 -> 3.12, BMX 2.47 -> 2.26). */
     { "6581R4AR 3488 grue",
-      "SidResid6581FilterCurve=0;SidResid6581FilterRange=700;"
-      "SidResid6581DacRatio=2120;SidResid6581DacSlope=1750;"
-      "SidResid6581VthOffset=1;SidResid6581Snake=878;SidResid6581OpampLoad=300;"
-      "SidResid6581ResonanceQ=857;SidResid6581WaveOffset=1520;"
-      "SidResid6581VoiceRange=1577;SidResid6581SummerSpread=1650;"
-      "SidResid6581MixerSpread=500;"
-      "SidResid6581CurveK0=88;SidResid6581CurveK1=-176;"
-      "SidResid6581CurveK2=-246;SidResid6581CurveK3=-464;"
-      "SidResid6581CurveK4=-659;SidResid6581CurveK5=-785;"
-      "SidResid6581CurveK6=-860;SidResid6581CurveK7=69;"
-      "SidResid6581CurveK8=-207;SidResid6581DacSaturation=0" },
+      "SidResid6581FilterCurve=0;SidResid6581FilterRange=732;"
+      "SidResid6581DacRatio=2120;SidResid6581DacSlope=1742;"
+      "SidResid6581VthOffset=1;SidResid6581Snake=924;SidResid6581OpampLoad=300;"
+      "SidResid6581OpampGain=988;"
+      "SidResid6581ResonanceQ=887;SidResid6581WaveOffset=1446;"
+      "SidResid6581VoiceRange=1635;SidResid6581SummerSpread=1633;"
+      "SidResid6581SummerShift=19;SidResid6581MixerSpread=597;"
+      "SidResid6581CurveK0=177;SidResid6581CurveK1=-149;"
+      "SidResid6581CurveK2=-241;SidResid6581CurveK3=-464;"
+      "SidResid6581CurveK4=-634;SidResid6581CurveK5=-786;"
+      "SidResid6581CurveK6=-877;SidResid6581CurveK7=-156;"
+      "SidResid6581CurveK8=-670;SidResid6581DacSaturation=0" },
     /* The user's own MOS 6581R4AR 3488, long dead: the user recorded it in
      * 2008 and Antti Lankila analysed the recording into a cutoff curve
      * (reSID-fp fc-curves grue/6581r4ar.txt). Fitted to that curve, VICE
